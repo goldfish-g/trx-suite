@@ -173,6 +173,8 @@ export async function runSession(options: SessionOptions): Promise<number> {
                     onStage({ kind: 'running' });
                     stopClock ??= startPlayClock(label);
                     pass();
+                    // Past the saves from the cloud, which it would slow down on a slow connection.
+                    loaded.cacheForNextStart();
                 },
             }),
         onStorageMod: (mod) => void noteStorageMod(profile.id, mod),

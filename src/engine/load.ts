@@ -23,6 +23,12 @@ export interface LoadedEngine {
      * as the engine starts its threads from it.
      */
     releaseStartupFiles(): void;
+    /**
+     * Brings the WebAssembly back into the HTTP cache, in the background,
+     * when the engine started from the copy kept here because the cache had
+     * let go of it.
+     */
+    cacheForNextStart(): void;
 }
 
 export interface LoadEngineOptions {
@@ -39,8 +45,8 @@ const TYPES: Record<(typeof FILES)[number], string> = {
 };
 
 /**
- * Where the engine fetches its WebAssembly from: the address of the version,
- * whenever the browser can fetch it there, else nowhere (null), for the copy
+ * Where the engine fetches its WebAssembly from: the address of the version
+ * while the browser's HTTP cache holds it, else nowhere (null), for the copy
  * kept in IndexedDB to play instead.
  *
  * Chrome keeps the machine code it compiles from a module, the optimized
@@ -49,16 +55,43 @@ const TYPES: Record<(typeof FILES)[number], string> = {
  * functions take gigabytes to optimize while it starts, enough for a phone
  * or a busy computer to give up the page ("Aw, Snap!"). With the code kept,
  * that happens once per engine version, not on every start.
+ *
+ * Never from the network, though, even when the server answers: the copy
+ * kept here is the same file, and the HTTP cache lets go of files as it
+ * fills up. The engine would then download all 32 MB again before it
+ * started, which on a slow connection, a plane's Wi-Fi say, held the game
+ * on "Starting the engine" for half an hour.
  */
 async function cachedAddress(file: StoredDownload): Promise<string | null> {
-    if (file.reachable) return file.url;
-    // Offline, the version's address works while the HTTP cache still has it.
     try {
         const response = await fetch(file.url, { cache: 'only-if-cached', mode: 'same-origin' });
         await response.body?.cancel();
         return response.ok ? file.url : null;
     } catch {
         return null;
+    }
+}
+
+/** How long bringing the WebAssembly back into the HTTP cache may take before a slow connection gives it up. */
+const REFILL_MS = 90_000;
+
+/**
+ * Brings the version's WebAssembly back into the HTTP cache, for the next
+ * start to take its compiled code from there. It runs while the game plays,
+ * and stops on a connection too slow to finish in time, to try again on the
+ * next start.
+ */
+async function refillHttpCache(url: string): Promise<void> {
+    try {
+        const response = await fetch(url, { signal: AbortSignal.timeout(REFILL_MS), priority: 'low' });
+        const reader = response.body?.getReader();
+        if (reader === undefined) return;
+        // The cache keeps only a whole answer: read to the end, keeping nothing.
+        while (!(await reader.read()).done) {
+            // Next part.
+        }
+    } catch {
+        // Next time, then.
     }
 }
 
@@ -98,7 +131,11 @@ export async function loadEngine(version: string, options: LoadEngineOptions = {
     const adapterUrl = blobUrl(adapter.blob, 'trx-adapter.js');
     const jsUrl = blobUrl(enginePackage.script, 'trx-engine.js');
     const dataUrl = blobUrl(enginePackage.data, 'TRX.data');
-    const wasmUrl = (await cachedAddress(wasm)) ?? blobUrl(wasm.blob, 'TRX.wasm');
+    const cached = await cachedAddress(wasm);
+    const wasmUrl = cached ?? blobUrl(wasm.blob, 'TRX.wasm');
+    // Only a version the server still has: offline, or for an older one, there is nothing to fetch.
+    let refill = cached === null && wasm.reachable ? wasm.url : null;
+    console.info(`[engine] ${version} starts from ${cached !== null ? 'the HTTP cache' : 'the copy kept here'}${refill !== null ? ', and goes back into the HTTP cache once the game plays' : ''}`);
     try {
         const module = (await import(/* @vite-ignore */ adapterUrl)) as { createTRX?: unknown };
         if (typeof module.createTRX !== 'function') {
@@ -113,6 +150,10 @@ export async function loadEngine(version: string, options: LoadEngineOptions = {
             releaseStartupFiles() {
                 if (wasmUrl.startsWith('blob:')) URL.revokeObjectURL(wasmUrl);
                 URL.revokeObjectURL(dataUrl);
+            },
+            cacheForNextStart() {
+                if (refill !== null) void refillHttpCache(refill);
+                refill = null;
             },
         };
     } finally {

@@ -70,7 +70,9 @@ menu, store sign-in and offline support.
   their own copy instead, bought anywhere, which never leave the device.
 - **Offline.** A service worker keeps the app and the background levels;
   engine builds and game files stay in the browser (IndexedDB). Downloads
-  resume after a reload or a dropped connection.
+  resume after a reload or a dropped connection. On a slow connection a game
+  starts from the files the browser keeps, as offline; only a new engine
+  build the server moved on to downloads first.
 - **Dressed like the games' menus**, and the player picks which: Tomb
   Raider, II or III, under Settings → Look. Titles and button labels are in
   that game's in-game lettering and the prompts show its controller and
