@@ -60,7 +60,7 @@ const BUILDER_SETTINGS = {
 
 // A game laid out as a whole TRX 1.10 is, as Temple of Orca's archive is:
 // TRX.exe and cfg/ above games/tr3/, which holds the game and its audio.
-function wholeTRX(extra: MappedFile[] = []): MappedFile[] {
+function wholeTRX(extra: MappedFile[] = [], flow: Record<string, unknown> = {}): MappedFile[] {
     return [
         { path: 'CAC/TRX.exe', data: executable('TRX 1.10.2-304-g1f5f941') },
         { path: 'CAC/cfg/TR3X.json5', data: json(BUILDER_SETTINGS) },
@@ -69,6 +69,7 @@ function wholeTRX(extra: MappedFile[] = []): MappedFile[] {
             title: { path: 'title.tr2', sequence: [{ type: 'exit_to_title' }] },
             injections: ['lara_outfits.bin'],
             levels: [{ path: 'antarc.tr2', lara_outfit: 'tr3_antarctica_beta', sequence: [{ type: 'loop_game' }] }],
+            ...flow,
         }) },
         { path: 'CAC/games/tr3/levels/title.tr2', data: TR3_LEVEL },
         { path: 'CAC/games/tr3/levels/antarc.tr2', data: TR3_LEVEL },
@@ -185,5 +186,35 @@ describe('the settings presets a game came with', () => {
     it('stay out where an archive has none', async () => {
         const { read } = await convert(wholeTRX(), 'custom-nopresets');
         expect(read('presets/tr3-pc.json5')).toBeUndefined();
+    });
+});
+
+// Temple of Orca's game flow hides nearly every setting, the touch controls'
+// among them, which on a phone are the only controls there are.
+describe("the touch controls' settings", () => {
+    it('stay in the settings menu and the player\'s hands, whatever the game flow hides or enforces', async () => {
+        const { read, notes } = await convert(wholeTRX([], {
+            hidden_config: ['backend', 'save_crystal_mode', 'enable_touch_controls', 'input.touch_opacity', 'touch_button_scale', 'touch_dpad_scale', 'touch_dpad_deadzone', 'touch_layout', 'texture_filter'],
+            enforced_config: { enable_touch_controls: false, 'input.backend': 'keyboard', touch_opacity: 0.5, save_crystal_mode: 'off' },
+        }), 'custom-touch');
+        const gameflow = JSON.parse(read('gameflow.json5')!);
+        expect(gameflow.hidden_config).toEqual(['save_crystal_mode', 'texture_filter']);
+        expect(gameflow.enforced_config).toEqual({ save_crystal_mode: 'off' });
+        expect(notes.join('\n')).toContain('Left 10 touch control settings');
+    });
+
+    it("are left out of a builder's settings presets", async () => {
+        const { read } = await convert(wholeTRX([
+            { path: 'CAC/cfg/presets/my-look.json5', data: json({ name_gs: 'dynamic/config_presets/my_look', config: { upscaling_factor: 3, enable_touch_controls: false, touch_opacity: 0.2 } }) },
+        ]), 'custom-touch-presets');
+        expect(JSON.parse(read('presets/my-look.json5')!).config).toEqual({ upscaling_factor: 3 });
+    });
+
+    it('leave a game flow that hides and enforces none of them as it was', async () => {
+        const { read, notes } = await convert(wholeTRX([], { hidden_config: ['save_crystal_mode'], enforced_config: { save_crystal_mode: 'off' } }), 'custom-no-touch');
+        const gameflow = JSON.parse(read('gameflow.json5')!);
+        expect(gameflow.hidden_config).toEqual(['save_crystal_mode']);
+        expect(gameflow.enforced_config).toEqual({ save_crystal_mode: 'off' });
+        expect(notes.join('\n')).not.toContain('touch control setting');
     });
 });
