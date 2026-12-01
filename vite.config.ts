@@ -18,6 +18,9 @@ const crossOriginIsolationHeaders = {
 
 const root = fileURLToPath(new URL('.', import.meta.url));
 
+// The version players see, from package.json: 1.0.0 shows as 1.0, 1.0.1 as itself.
+const version = (JSON.parse(readFileSync(`${root}package.json`, 'utf8')) as { version: string }).version.replace(/\.0$/, '');
+
 // Serving over https (needed on phones: threads want a secure context) when
 // a certificate is given.
 const https =
@@ -35,6 +38,7 @@ export default defineConfig({
     preview: { headers: crossOriginIsolationHeaders },
     define: {
         __CONVERTER_VERSION__: JSON.stringify(converterVersion(root)),
+        __APP_VERSION__: JSON.stringify(version),
         // Tells the pages of one build from those of another (play/pages.ts).
         __BUILD_ID__: JSON.stringify(new Date().toISOString()),
     },

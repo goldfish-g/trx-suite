@@ -4,6 +4,9 @@ Tomb Raider I–IV and their expansions in the browser, played with the
 [TRX](https://github.com/LostArtefacts/TRX) engine's WebGL build. It installs
 as an app and, once a game is downloaded, plays without a connection.
 
+The version players see is in Settings → About; [CHANGELOG.md](CHANGELOG.md)
+says what each one changed.
+
 This is an interpretation of the reference shell in
 [trx-webgl-shell](https://github.com/goldfish-g/trx-webgl-shell): the same
 library, profiles, resumable downloads and engine contract, with its own

@@ -5,3 +5,6 @@ declare const __CONVERTER_VERSION__: string;
 
 /** When this build was made, from vite.config.ts: pages of one build share it. */
 declare const __BUILD_ID__: string;
+
+/** The app's version, from package.json, as players see it: 1.0. */
+declare const __APP_VERSION__: string;

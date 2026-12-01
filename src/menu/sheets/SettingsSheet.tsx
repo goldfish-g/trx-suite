@@ -172,6 +172,7 @@ export function SettingsSheet({ onClose, onNewFlyby }: { onClose(): void; onNewF
                 <h3 className="sheet__heading">
                     <GameText text="About" />
                 </h3>
+                <p className="sheet__text">Tombs Nexus {__APP_VERSION__}</p>
                 <p className="sheet__text sheet__text--quiet">
                     Plays the games with TRX by LostArtefacts. The flyby reads the original level files in the browser, an
                     idea from Evgeny Popov’s TRN viewer. Tomb Raider is a trademark of its owners; this app is not affiliated
