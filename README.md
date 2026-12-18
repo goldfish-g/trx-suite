@@ -225,6 +225,11 @@ dev/           preview pages
 converter/     the TRX Level Converter (trx-update-tool), a submodule
 ```
 
+## License
+
+Tombs Nexus is free software under the GNU General Public License,
+version 3: see [LICENSE](LICENSE).
+
 ## Legal
 
 Tomb Raider is a trademark of its owners; this project is not affiliated with
