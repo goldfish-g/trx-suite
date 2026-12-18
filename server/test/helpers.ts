@@ -99,6 +99,8 @@ export function testConfig(fixture: Fixture, overrides: Partial<Config> = {}): C
         statsGeoUrl: '',
         checkerPath: join(fixture.root, 'no-checker.mjs'),
         unplayableDir: join(fixture.root, 'unplayable'),
+        packagesDir: join(fixture.root, 'packages'),
+        packagesMaxBytes: 1024 ** 3,
         ...overrides,
     };
 }

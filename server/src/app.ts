@@ -25,7 +25,8 @@ import { createLoginStore, type LoginStore } from './logins.ts';
 import { createRingModels, type RingModelSet } from './ring.ts';
 import { createMenuSounds, type MenuSoundSet } from './sounds.ts';
 import { registerTrcustomsRoutes, type TrcustomsRoutes } from './trcustoms.ts';
-import { registerOriginalRoutes } from './originals.ts';
+import { findOriginalFile, registerOriginalRoutes } from './originals.ts';
+import { LevelPackages, registerPackageRoutes } from './packages.ts';
 import { registerSeoRoutes } from './seo.ts';
 import { createGeo } from './stats/geo.ts';
 import { isStatsHost, registerStatsRoutes } from './stats/routes.ts';
@@ -162,12 +163,16 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
     // Levels players report TRX cannot play, checked with the converter;
     // what it needs of TRCustoms comes once the routes are there.
     let trcustoms: TrcustomsRoutes | null = null;
+    const checker =
+        deps.checker !== undefined
+            ? deps.checker
+            : await loadChecker(config.checkerPath).catch((error: unknown) => {
+                  app.log.warn(`The checker at ${config.checkerPath} does not run: ${(error as Error).message}`);
+                  return null;
+              });
     const unplayable = new Unplayable({
         dir: config.unplayableDir,
-        checker: deps.checker !== undefined ? deps.checker : await loadChecker(config.checkerPath).catch((error: unknown) => {
-            app.log.warn(`The checker at ${config.checkerPath} does not run: ${(error as Error).message}`);
-            return null;
-        }),
+        checker,
         describe: (id) => trcustoms!.describe(id),
         download: (fileId, to, maxBytes, signal) => trcustoms!.download(fileId, to, maxBytes, signal),
         now: context.now,
@@ -176,6 +181,24 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
     app.addHook('onReady', async () => unplayable.start());
     app.addHook('onClose', async () => unplayable.stop());
     trcustoms = registerTrcustomsRoutes(app, context, { baseUrl: config.trcustomsUrl, mediaUrl: config.trcustomsMediaUrl }, unplayable);
+    // Levels converted here for devices that cannot run the converter.
+    const packages = new LevelPackages({
+        dir: config.packagesDir,
+        checker,
+        describe: (id) => trcustoms!.describe(id),
+        download: (fileId, to, maxBytes, signal) => trcustoms!.download(fileId, to, maxBytes, signal),
+        original: async (game, kind, name) => findOriginalFile(await context.loadCatalog(), game, kind, name),
+        maxBytes: config.packagesMaxBytes,
+        now: context.now,
+        log: { info: (message) => app.log.info(message), warn: (message) => app.log.warn(message) },
+    });
+    app.addHook('onReady', async () => packages.start());
+    app.addHook('onClose', async () => packages.stop());
+    registerPackageRoutes(app, packages, async (id) => {
+        const level = await trcustoms!.describe(id);
+        const reason = unplayable.reasonFor(level.id, level.file?.id);
+        return reason === undefined ? level : { ...level, unplayable: reason };
+    });
     describeLevel = async (id) => {
         const { name, authors, game, cover } = await trcustoms!.describe(id);
         return { name, authors, game, cover };

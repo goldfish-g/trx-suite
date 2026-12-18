@@ -143,6 +143,26 @@ export interface CustomLevelDetails extends CustomLevelSummary {
     pageUrl: string;
 }
 
+/**
+ * POST /api/trcustoms/levels/:id/package: a level converted on the server,
+ * for devices that cannot run the converter, such as handhelds. Ask again
+ * until it is ready; the package is a zip of games/<mod>/… with what it
+ * needs of the original game.
+ */
+export interface LevelPackageRequest {
+    /** The level's directory; the server's name for it (custom-<name>-<id>) when absent. */
+    mod?: string;
+    /** The name its game flow gives it; the level's name when absent. */
+    title?: string;
+}
+
+export type LevelPackageStatus =
+    | { status: 'queued'; mod: string; position: number }
+    | { status: 'converting'; mod: string }
+    | { status: 'ready'; mod: string; url: string; sizeBytes: number; engine: number; fileId: number; version: number }
+    | { status: 'unplayable'; mod: string; reason: string }
+    | { status: 'failed'; mod: string; message: string };
+
 /** GET /api/trcustoms/levels?game=1&page=1&sort=newest&search=… */
 export interface CustomLevelPage {
     levels: CustomLevelSummary[];

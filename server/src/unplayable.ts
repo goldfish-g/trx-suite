@@ -22,12 +22,20 @@ import type { CustomLevelGame } from '../../shared/api.ts';
 /** What the checker answers (check.ts CheckAnswer). */
 export type CheckVerdict = { verdict: 'unplayable'; reason: string } | { verdict: 'playable' } | { verdict: 'error'; message: string };
 
+/** What the checker answers when it keeps the package it made (packages.ts). */
+export type PackVerdict =
+    | { verdict: 'packaged'; engine: number; extendsMod: string | null; needs: { kind: string; name: string; to: string }[] }
+    | { verdict: 'unplayable'; reason: string }
+    | { verdict: 'error'; message: string };
+
 /** Runs the converter on an archive; tests stand in for the real one. */
 export interface Checker {
     /** The converter it runs, a hash of its source, as the page's CONVERTER_VERSION. */
     version: string;
     /** The signal stops it, when the server shuts down. */
     check(archive: string, title: string, modId: string, signal?: AbortSignal): Promise<CheckVerdict>;
+    /** Converts an archive and keeps the package's files in outDir, for devices that cannot convert (packages.ts). */
+    pack?(archive: string, title: string, modId: string, outDir: string, signal?: AbortSignal): Promise<PackVerdict>;
 }
 
 export interface CheckRecord {
@@ -254,6 +262,15 @@ export async function loadChecker(path: string): Promise<Checker | null> {
             try {
                 const verdict = (await runChecker(path, [archive, title, modId], signal)) as CheckVerdict;
                 if (verdict.verdict === 'unplayable' || verdict.verdict === 'playable' || verdict.verdict === 'error') return verdict;
+                return { verdict: 'error', message: 'the checker gave an answer this server does not know' };
+            } catch (error) {
+                return { verdict: 'error', message: (error as Error).message };
+            }
+        },
+        async pack(archive, title, modId, outDir, signal) {
+            try {
+                const verdict = (await runChecker(path, ['--package', archive, title, modId, outDir], signal)) as PackVerdict;
+                if (verdict.verdict === 'packaged' || verdict.verdict === 'unplayable' || verdict.verdict === 'error') return verdict;
                 return { verdict: 'error', message: 'the checker gave an answer this server does not know' };
             } catch (error) {
                 return { verdict: 'error', message: (error as Error).message };
