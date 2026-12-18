@@ -33,8 +33,8 @@ export function steamProductName(key: string): string {
 }
 
 const NAMES: Record<string, Record<string, string>> = {
-    screen: { phone: 'Phone', tablet: 'Tablet', desktop: 'Computer' },
-    display: { app: 'Installed app', tab: 'Browser tab' },
+    screen: { phone: 'Phone', tablet: 'Tablet', desktop: 'Computer', handheld: 'Handheld console' },
+    display: { app: 'Installed app', tab: 'Browser tab', launcher: 'PortMaster launcher' },
     input: { touch: 'Touch', mouse: 'Mouse', keyboard: 'Keyboard', gamepad: 'Controller' },
     pad: { xbox: 'Xbox style', playstation: 'PlayStation', nintendo: 'Nintendo' },
     look: { tr1: 'Tomb Raider', tr2: 'Tomb Raider II', tr3: 'Tomb Raider III' },

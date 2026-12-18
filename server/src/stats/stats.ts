@@ -117,7 +117,7 @@ export function createStats(options: StatsOptions) {
                 if (store.firstSighting(day, `v:${store.visitor(day, sender.address, sender.userAgent)}`)) {
                     store.count(day, 'screen', event.screen);
                     store.count(day, 'display', event.display);
-                    store.count(day, 'look', event.look);
+                    if (event.look !== undefined) store.count(day, 'look', event.look);
                     store.count(day, 'browser', browserOf(sender.userAgent));
                     store.count(day, 'os', systemOf(sender.userAgent));
                     if (event.lang !== undefined) store.count(day, 'lang', event.lang);

@@ -4,9 +4,9 @@
 
 import { OFFICIAL_GAMES, STEAM } from './games.ts';
 
-export type ScreenKind = 'phone' | 'tablet' | 'desktop';
-/** The installed app, or a browser tab. */
-export type DisplayKind = 'app' | 'tab';
+export type ScreenKind = 'phone' | 'tablet' | 'desktop' | 'handheld';
+/** The installed app, a browser tab, or the launcher for PortMaster's handheld consoles. */
+export type DisplayKind = 'app' | 'tab' | 'launcher';
 export type InputKind = 'touch' | 'mouse' | 'keyboard' | 'gamepad';
 export type PadKind = 'xbox' | 'playstation' | 'nintendo';
 export type LookKind = 'tr1' | 'tr2' | 'tr3';
@@ -14,8 +14,8 @@ export type LookKind = 'tr1' | 'tr2' | 'tr3';
 /** An official game's mod, or 'custom' for any custom level. */
 export type PlayedGame = string;
 
-export const SCREENS: readonly ScreenKind[] = ['phone', 'tablet', 'desktop'];
-export const DISPLAYS: readonly DisplayKind[] = ['app', 'tab'];
+export const SCREENS: readonly ScreenKind[] = ['phone', 'tablet', 'desktop', 'handheld'];
+export const DISPLAYS: readonly DisplayKind[] = ['app', 'tab', 'launcher'];
 export const INPUTS: readonly InputKind[] = ['touch', 'mouse', 'keyboard', 'gamepad'];
 export const PADS: readonly PadKind[] = ['xbox', 'playstation', 'nintendo'];
 export const LOOKS: readonly LookKind[] = ['tr1', 'tr2', 'tr3'];
@@ -60,7 +60,8 @@ export type StatsEvent = EventBase &
               type: 'open';
               screen: ScreenKind;
               display: DisplayKind;
-              look: LookKind;
+              /** The menu's look; the launcher has none. */
+              look?: LookKind;
               /** The browser's language, such as "pt". */
               lang?: string;
               /** The site a link to the app was on, such as "www.reddit.com". */
@@ -269,8 +270,9 @@ export function readStatsEvent(value: unknown, now: number): StatsEvent | null {
             const screen = oneOf(value.screen, SCREENS);
             const display = oneOf(value.display, DISPLAYS);
             const look = oneOf(value.look, LOOKS);
-            if (screen === null || display === null || look === null) return null;
-            const event: StatsEvent = { type: 'open', at, screen, display, look };
+            if (screen === null || display === null || (look === null && display !== 'launcher')) return null;
+            const event: StatsEvent = { type: 'open', at, screen, display };
+            if (look !== null) event.look = look;
             const lang = typeof value.lang === 'string' ? value.lang.toLowerCase() : '';
             if (LANG.test(lang)) event.lang = lang;
             const referrer = typeof value.referrer === 'string' ? value.referrer.toLowerCase() : '';

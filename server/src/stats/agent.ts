@@ -1,8 +1,12 @@
 // The browser and system a visit came from, told from its User-Agent in
 // broad strokes, and what a bot was after, told from the address it tried.
 
+/** The Tombs Nexus launcher for PortMaster's handheld consoles, which is no browser. */
+const LAUNCHER = /\bTombsNexus-PortMaster\//;
+
 /** Order matters: Edge, Opera and Samsung Internet also call themselves Chrome, and Chrome Safari. */
 const BROWSERS: readonly [string, RegExp][] = [
+    ['PortMaster launcher', LAUNCHER],
     ['Edge', /\bEdg(e|A|iOS)?\//],
     ['Opera', /\b(OPR|OPiOS|Opera)\//],
     ['Samsung Internet', /\bSamsungBrowser\//],
@@ -12,6 +16,7 @@ const BROWSERS: readonly [string, RegExp][] = [
 ];
 
 const SYSTEMS: readonly [string, RegExp][] = [
+    ['PortMaster', LAUNCHER],
     ['Android', /\bAndroid\b/],
     ['iOS', /\b(iPhone|iPad|iPod)\b/],
     ['ChromeOS', /\bCrOS\b/],

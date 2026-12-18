@@ -271,7 +271,7 @@ function Sections({ stats, loading, metric, onMetric }: { stats: StatsResponse; 
 
             <div className="grid">
                 <DeviceCard title="Screens" tally={stats.devices.screen} group="screen" note="Devices a day." />
-                <DeviceCard title="App or browser tab" tally={stats.devices.display} group="display" note="Devices a day." />
+                <DeviceCard title="App, browser tab or launcher" tally={stats.devices.display} group="display" note="Devices a day." />
                 <DeviceCard title="Controls" tally={stats.devices.input} group="input" note="Devices a day that used each; one may use several." />
                 <DeviceCard title="Controllers" tally={stats.devices.pad} group="pad" note="By the buttons they wear." />
                 <DeviceCard title="Menu looks" tally={stats.devices.look} group="look" note="The look picked in the settings, devices a day." />

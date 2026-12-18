@@ -81,6 +81,9 @@ describe('reading events', () => {
             look: 'tr1',
         });
         expect(readStatsEvent({ type: 'open', at, screen: 'tv', display: 'tab', look: 'tr1' }, at)).toBeNull();
+        // The PortMaster launcher has no menu look; the app always does.
+        expect(readStatsEvent({ type: 'open', at, screen: 'handheld', display: 'launcher' }, at)).toEqual({ type: 'open', at, screen: 'handheld', display: 'launcher' });
+        expect(readStatsEvent({ type: 'open', at, screen: 'phone', display: 'tab' }, at)).toBeNull();
         expect(readStatsEvent({ type: 'install', at, what: 'game', game: 'tr9' }, at)).toBeNull();
         expect(readStatsEvent({ type: 'install', at, what: 'trcustoms', level: 3718 }, at)).toEqual({ type: 'install', at, what: 'trcustoms', level: 3718 });
         // Too far back, or from the future.
@@ -107,6 +110,8 @@ describe('reading events', () => {
         expect([browserOf(safari), systemOf(safari)]).toEqual(['Safari', 'iOS']);
         const edge = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Edg/131.0.0.0';
         expect(browserOf(edge)).toBe('Edge');
+        const launcher = 'TombsNexus-PortMaster/1.1 (Linux)';
+        expect([browserOf(launcher), systemOf(launcher)]).toEqual(['PortMaster launcher', 'PortMaster']);
         expect(referrerOf('old.reddit.com')).toBe('Reddit');
         expect(referrerOf('trcustoms.org')).toBe('TRCustoms');
         expect(referrerOf('www.google.co.uk')).toBe('Google');
