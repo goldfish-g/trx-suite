@@ -5,6 +5,12 @@ where `1.0.0` shows as `1.0`. A patch (1.0.1) fixes something, a minor
 version (1.1) adds something, and a major version (2.0) changes something
 players rely on.
 
+## 1.1.1 (2026-12-18)
+
+- The stats count players on handheld consoles: the Tombs Nexus launcher for
+  PortMaster reports visits, installs and minutes played, as anonymously as
+  the app, and shows as its own system, screen and launcher.
+
 ## 1.1 (2026-12-18)
 
 - Handheld consoles can play TRCustoms levels. The server converts a level
