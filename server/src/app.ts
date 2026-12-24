@@ -10,6 +10,7 @@ import {
     type FastifyError,
     type FastifyHttpsOptions,
     type FastifyInstance,
+    type FastifyReply,
     type FastifyServerOptions,
 } from 'fastify';
 import type { ApiError } from '../../shared/api.ts';
@@ -63,6 +64,25 @@ const API_PATHS = /^\/api(?:\/|$)/;
 /** Vite fingerprints everything under /assets, so a name never changes meaning. */
 const IMMUTABLE = 'public, max-age=31536000, immutable';
 
+/** A year of https only; without includeSubDomains, as other names under this one are not ours. */
+const HSTS = 'max-age=31536000';
+/** Endings of names that only mean something on a local network. */
+const LOCAL_NAMES = /(?:^|\.)(?:localhost|local|lan|internal|test|arpa)$/;
+
+/**
+ * Whether browsers may be told to always use https here: only at a public
+ * address that is https on a real domain name. They remember it for the
+ * whole host, all ports, so localhost, IP addresses and local names never
+ * get it.
+ */
+export function alwaysHttps(publicUrl: string): boolean {
+    const { protocol, hostname } = new URL(publicUrl);
+    const name = hostname.replace(/\.$/, '');
+    // URL writes every IPv4 address as four numbers and IPv6 in brackets.
+    const address = name.startsWith('[') || /\.\d+$/.test(name);
+    return protocol === 'https:' && name.includes('.') && !address && !LOCAL_NAMES.test(name);
+}
+
 const STATUS_CODES: Record<number, string> = {
     400: 'bad_request',
     404: 'not_found',
@@ -76,6 +96,7 @@ function apiError(error: string, message: string): ApiError {
 }
 
 export async function buildApp(config: Config, deps: AppDeps = {}): Promise<FastifyInstance> {
+    const hsts = alwaysHttps(config.publicUrl);
     const options: FastifyServerOptions = {
         logger: deps.logger ?? false,
         // Behind a proxy, X-Forwarded-Proto says whether the player used
@@ -83,6 +104,12 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
         // trusts forwarded headers.
         trustProxy: true,
         bodyLimit: 64 * 1024,
+        // An address that does not decode is answered before any hook runs.
+        frameworkErrors: (error, _request, reply: FastifyReply) => {
+            if (hsts) reply.header('strict-transport-security', HSTS);
+            const status = error.statusCode ?? 400;
+            return reply.code(status).send(apiError(STATUS_CODES[status] ?? 'request_failed', error.message));
+        },
     };
     const https =
         config.httpsKeyFile && config.httpsCertFile
@@ -100,6 +127,7 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
     // cross-origin isolated page, so every response carries these: the page,
     // its scripts, the engine files, and errors alike.
     app.addHook('onSend', async (request, reply, payload) => {
+        if (hsts) reply.header('strict-transport-security', HSTS);
         reply.header('cross-origin-opener-policy', 'same-origin');
         reply.header('cross-origin-embedder-policy', 'require-corp');
         reply.header('cross-origin-resource-policy', 'same-origin');

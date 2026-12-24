@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import type { ApiError } from '../../shared/api.ts';
+import { alwaysHttps } from '../src/app.ts';
 import { ConfigError, loadConfig } from '../src/config.ts';
 import { authResultPage } from '../src/pages.ts';
 import { INDEX_HTML, makeApp, makeFixture, type Fixture } from './helpers.ts';
@@ -97,6 +98,57 @@ describe('the built page', () => {
         expect((await bare.inject({ url: '/' })).statusCode).toBe(404);
         expect((await bare.inject({ url: '/api/me' })).statusCode).toBe(200);
         await bare.close();
+    });
+});
+
+describe('always using https', () => {
+    it('is asked for on every answer of a public https site', async () => {
+        const site = await makeApp(fixture, { publicUrl: 'https://trx.example.com', statsHost: 'stats.trx.example.com' });
+        const answers = [
+            ['/', 200],
+            ['/library', 200],
+            ['/assets/index-abc123.js', 200],
+            ['/engines/1.5.0/TRX.wasm', 200],
+            ['/api/me', 200],
+            ['/stats', 302],
+            ['/%', 400],
+            ['/missing.png', 404],
+            ['/api/nothing', 404],
+        ] as const;
+        for (const [url, status] of answers) {
+            const response = await site.inject({ url });
+            expect(response.statusCode, url).toBe(status);
+            expect(response.headers['strict-transport-security'], url).toBe('max-age=31536000');
+        }
+        const refused = await site.inject({ method: 'POST', url: '/api/nothing', headers: { 'sec-fetch-site': 'cross-site' } });
+        expect(refused.statusCode).toBe(403);
+        expect(refused.headers['strict-transport-security']).toBe('max-age=31536000');
+        await site.close();
+    });
+
+    it('is never asked for in development', async () => {
+        for (const url of ['/', '/api/me', '/missing.png']) {
+            expect((await app.inject({ url })).headers, url).not.toHaveProperty('strict-transport-security');
+        }
+    });
+
+    it('takes https on a real domain name', () => {
+        for (const url of ['https://trx.example.com', 'https://example.com:8443', 'https://example.com/trx']) {
+            expect(alwaysHttps(url), url).toBe(true);
+        }
+        for (const url of [
+            'http://trx.example.com',
+            'https://localhost:3002',
+            'https://trx.localhost',
+            'https://localhost.',
+            'https://nas',
+            'https://nas.local',
+            'https://192.168.1.5:5176',
+            'https://127.1',
+            'https://[::1]:3002',
+        ]) {
+            expect(alwaysHttps(url), url).toBe(false);
+        }
     });
 });
 
