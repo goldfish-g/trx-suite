@@ -110,7 +110,7 @@ Engine builds, flyby levels and the ring's objects go to everyone.
 | --- | --- | --- |
 | `PORT` | `3002` | Port to listen on. |
 | `HOST` | `0.0.0.0` | Address to listen on. |
-| `PUBLIC_URL` | `http://localhost:$PORT` | The address players open, without a trailing slash. Steam sends players back to `$PUBLIC_URL/auth/steam/callback`, so behind a proxy, or anywhere but localhost, it must be set. |
+| `PUBLIC_URL` | `http://localhost:$PORT` | The address players open, without a trailing slash. Steam sends players back to `$PUBLIC_URL/auth/steam/callback`, so behind a proxy, or anywhere but localhost, it must be set. When it is https on a real domain name, every answer tells browsers to always use https there (`Strict-Transport-Security`). |
 | `SESSION_SECRET` | random per start | Signs session cookies. Required, at least 32 characters, when `NODE_ENV=production`; without it every restart signs everyone out. Generate one with `openssl rand -base64 48`. |
 | `SESSION_SECRET_FILE` | none | A file holding the session secret instead. |
 | `STEAM_API_KEY` | none | A Steam Web API key (<https://steamcommunity.com/dev/apikey>). Steam sign-in is off without it. |
