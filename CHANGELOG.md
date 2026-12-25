@@ -15,6 +15,8 @@ players rely on.
   [what is new in TRX 1.13](https://github.com/LostArtefacts/TRX/releases/tag/trx-1.13).
   Saves, settings and installed custom levels carry over, and nothing has to
   be downloaded or converted again apart from the engine itself.
+- A page left open while the server moved to another version no longer comes up
+  empty when the player leaves a game: it reloads.
 - Tombs Nexus and TRX for handheld consoles come as packages that PortMaster
   installs, with instructions: see
   [tombs-nexus-portmaster](https://github.com/goldfish-g/tombs-nexus-portmaster).
