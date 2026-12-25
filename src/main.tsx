@@ -1,4 +1,4 @@
-import { lazy, StrictMode, Suspense, useEffect } from 'react';
+import { lazy, StrictMode, Suspense, useEffect, type ComponentType } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Navigate, Route, Routes, useNavigate } from 'react-router-dom';
 import '@fontsource-variable/alegreya/wght.css';
@@ -12,11 +12,33 @@ import { trackPixelRatio } from './ui/pixels';
 import { applyTheme } from './ui/theme';
 import './styles.css';
 
+/** The build of the app this page last reloaded for, having lost a screen of it. */
+const SCREEN_RELOADED_KEY = 'trx-suite:screen-reloaded-for';
+
+/**
+ * A screen, loaded when it first shows. A page left open while the server
+ * moved to another build finds its screens gone, and reloads as the build
+ * the server has now. Once per build, so a server that fails cannot keep it
+ * reloading for ever.
+ */
+function screen(load: () => Promise<ComponentType>) {
+    return lazy(async () => {
+        try {
+            return { default: await load() };
+        } catch (error) {
+            if (sessionStorage.getItem(SCREEN_RELOADED_KEY) === __BUILD_ID__) throw error;
+            sessionStorage.setItem(SCREEN_RELOADED_KEY, __BUILD_ID__);
+            location.reload();
+            return new Promise<never>(() => {});
+        }
+    });
+}
+
 // The menu draws with three.js; a game's frame leaves all of it out, so the
 // engine gets the memory.
-const HomeScreen = lazy(() => import('./menu/HomeScreen').then((module) => ({ default: module.HomeScreen })));
-const GameHost = lazy(() => import('./play/GameHost').then((module) => ({ default: module.GameHost })));
-const PlayScreen = lazy(() => import('./play/PlayScreen').then((module) => ({ default: module.PlayScreen })));
+const HomeScreen = screen(async () => (await import('./menu/HomeScreen')).HomeScreen);
+const GameHost = screen(async () => (await import('./play/GameHost')).GameHost);
+const PlayScreen = screen(async () => (await import('./play/PlayScreen')).PlayScreen);
 
 /**
  * Whether this page is a game's frame inside the app's page (see
