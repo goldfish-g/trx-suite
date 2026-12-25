@@ -5,7 +5,7 @@ where `1.0.0` shows as `1.0`. A patch (1.0.1) fixes something, a minor
 version (1.1) adds something, and a major version (2.0) changes something
 players rely on.
 
-## 1.2 (unreleased)
+## 1.2 (2026-12-25)
 
 - The games run on TRX 1.13, which the TRX team released on 24 December 2026.
   The Last Revelation gains the most: a level stays as Lara left it when she
