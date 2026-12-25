@@ -5,6 +5,20 @@ where `1.0.0` shows as `1.0`. A patch (1.0.1) fixes something, a minor
 version (1.1) adds something, and a major version (2.0) changes something
 players rely on.
 
+## 1.2 (unreleased)
+
+- The games run on TRX 1.13, which the TRX team released on 24 December 2026.
+  The Last Revelation gains the most: a level stays as Lara left it when she
+  comes back to it, and many enemies, traps and puzzles that did nothing before
+  now work, from the crocodiles and the spinning blades to the torch and the
+  game of senet. Many smaller things are put right in all the games: see
+  [what is new in TRX 1.13](https://github.com/LostArtefacts/TRX/releases/tag/trx-1.13).
+  Saves, settings and installed custom levels carry over, and nothing has to
+  be downloaded or converted again apart from the engine itself.
+- Tombs Nexus and TRX for handheld consoles come as packages that PortMaster
+  installs, with instructions: see
+  [tombs-nexus-portmaster](https://github.com/goldfish-g/tombs-nexus-portmaster).
+
 ## 1.1.1 (2026-12-18)
 
 - The stats count players on handheld consoles: the Tombs Nexus launcher for

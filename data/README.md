@@ -13,8 +13,8 @@ data/
   flyby/
     house.tr2             levels shown behind the menus
   engines/                TRX WebGL builds (ENGINES_DIR)
-    manifest.json         optional: {"versions": ["1.12-17-g319a4c2"]}
-    1.12-17-g319a4c2/
+    manifest.json         optional: {"versions": ["1.13-13-g1b5bbf2"]}
+    1.13-13-g1b5bbf2/
       trx-adapter.js
       trx-engine.js
       TRX.wasm
@@ -25,8 +25,8 @@ data/
 
 Each build is named after the version TRX gives itself, which its log and its
 saves carry too: `tools/get_version` in the TRX checkout, a release such as
-`1.12` or a development build such as `1.12-17-g319a4c2` (17 commits after
-1.12). The Docker build cannot see the checkout's git history, so it calls
+`1.13` or a development build such as `1.13-13-g1b5bbf2` (13 commits after
+1.13). The Docker build cannot see the checkout's git history, so it calls
 itself `?` unless told; set the version on its build directory before
 building, then package as usual:
 
