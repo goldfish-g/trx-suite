@@ -40,6 +40,10 @@ players rely on.
 - Tombs Nexus and TRX for handheld consoles come as packages that PortMaster
   installs, with instructions: see
   [tombs-nexus-portmaster](https://github.com/goldfish-g/tombs-nexus-portmaster).
+- In old Tomb Raider II and III levels, the sky and the room behind showed
+  through holes in Lara, objects and walls where the original games paint black,
+  for example at Lara's hips in Cape Fear. The holes are gone. This needs the
+  new conversion too.
 
 ## 1.1.1 (2026-12-18)
 
