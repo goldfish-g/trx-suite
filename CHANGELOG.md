@@ -23,8 +23,8 @@ players rely on.
   white, Underground Mystery twice as bright as it should be, and Lara was too
   dark in the Black Pyramid demo. The new conversion puts this right.
 - Custom levels that stopped as soon as they started now play: Cape Fear, the
-  second level of The Lost Domain, The Alatyr Stone demo, Tomb Raider 1
-  Reimagined and about forty other games.
+  second level of The Lost Domain, The Alatyr Stone demo, the second demo of
+  Folklorist Diary II, Tomb Raider 1 Reimagined and about forty other games.
 - In old Tomb Raider III levels Lara looks the way her builder made her again.
   Every part of her body showed the same piece before. She needs the new
   conversion for it, so all of these levels come out different with it.
