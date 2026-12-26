@@ -47,6 +47,10 @@ players rely on.
 - Below the horizon, the sky of old Tomb Raider III levels is black again, as in
   the original game. It had the colour of the clouds before: pink ground under the
   evening sky of Missile Panic in Kuru. This needs the new conversion too.
+- Old Tomb Raider III levels start with the light of the original PC game, half as
+  bright as before. The light TRX starts Tomb Raider III with, the PlayStation's,
+  is still there: Graphics, Rendering, Lighting model, Saturate. A light chosen in
+  such a level before the new conversion is set back once.
 
 ## 1.1.1 (2026-12-18)
 
