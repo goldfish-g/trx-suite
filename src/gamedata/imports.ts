@@ -12,6 +12,7 @@ import { requestCloudSync } from '../lib/changes';
 import { newId } from '../lib/db';
 import { discardPartial, download } from '../lib/download';
 import { whenNoGame } from '../lib/gameOpen';
+import { askToKeepStorage } from '../lib/room';
 import { reportInstall } from '../stats/report';
 import { planLayout } from './layout';
 import {
@@ -126,14 +127,6 @@ function describe(error: unknown): string {
     return error instanceof Error ? error.message : String(error);
 }
 
-async function requestPersistentStorage(): Promise<void> {
-    try {
-        await navigator.storage?.persist?.();
-    } catch {
-        // The browser keeps the files anyway; it only may clear them under pressure.
-    }
-}
-
 /** Fetches and reads the files, and stores them, which makes the record ready. */
 async function bringIn(record: GameDataRecord, input: ImportInput, signal: AbortSignal): Promise<void> {
     const { id, source } = record;
@@ -239,7 +232,7 @@ async function run(record: GameDataRecord, input: ImportInput, signal: AbortSign
         await discardPartial(resumeKey(id));
         // Fetching one again is no new install.
         if (record.replacing === undefined) reportInstall(record);
-        await requestPersistentStorage();
+        await askToKeepStorage();
         // A custom level for the cloud to list, or a game whose profiles the cloud keeps.
         requestCloudSync();
     } catch (error) {
