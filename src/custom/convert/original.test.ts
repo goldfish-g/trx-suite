@@ -1,11 +1,13 @@
 // Games made for the original programs that said nothing of their own about
 // what TRX has to know or takes another way: the order of the levels, which
 // tombati.exe has built in, the frame of an animation that has none, the
-// colours of plain faces, and a sunset the script does not turn on.
+// colours of plain faces, a sound table longer than usual, and a sunset the
+// script does not turn on.
 import { describe, expect, it } from 'vitest';
 import { keepPlainColours } from '../../../converter/client/src/converter/colours.ts';
 import { addMissingFrames } from '../../../converter/client/src/converter/frames.ts';
 import { setupCustomGameflow } from '../../../converter/client/src/converter/gameflow.ts';
+import { settleSoundTables } from '../../../converter/client/src/converter/soundtable.ts';
 import { endSunsets } from '../../../converter/client/src/converter/sunset.ts';
 import type { MappedFile } from '../../../converter/client/src/converter/types.ts';
 
@@ -68,6 +70,56 @@ describe('an animation without a frame', () => {
     it('is left alone in Tomb Raider I and where every animation has a frame', () => {
         for (const data of [level(1, zeros(20)), level(3, zeros(20), zeros(20)), Uint8Array.of(1, 2, 3)]) {
             expect(complete(data)).toEqual({ level: data, picture: data, notes: [] });
+        }
+    });
+});
+
+describe('a sound table longer than usual', () => {
+    const JUMP = [2, 0, 0], ON_LAND = 0x4000;
+
+    /**
+     * A Tomb Raider III level with nothing but sounds: which of them it has, in the order of their
+     * details, and what plays them, the commands of its animations and its sound sources.
+     */
+    function level(size: number, has: number[], commands: number[][] = [], sources: number[] = [], behind: number[] = []): Uint8Array {
+        const words = commands.flat();
+        const table = Array.from({ length: size }, (_, sound) => has.indexOf(sound));
+        return Uint8Array.from([
+            ...s32(0xff180038), ...zeros(1792), ...s32(0, 0), ...s16(0), ...s32(0, 0, 0), // palettes, pages, rooms, floor data, meshes
+            ...s32(commands.length),
+            ...commands.flatMap((own, i) => [...zeros(28), ...s16(own.length / 3, commands.slice(0, i).flat().length)]),
+            ...s32(0, 0, words.length), ...s16(...words), ...s32(0, 0, 0, 0, 0, 0, 0), // changes, ranges; bones to cameras
+            ...s32(sources.length), ...sources.flatMap((sound) => [...s32(1, 2, 3), ...s16(sound, 0)]),
+            ...s32(0, 0, 0, 0, 0), ...zeros(8192), ...s16(0, 0), // boxes to items, light map, cinematic frames, demo data
+            ...s16(...table), ...s32(has.length), ...has.flatMap((_, i) => [...s16(i), 255, 10, 0, 0, ...s16(0x6004)]),
+            ...s32(has.length), ...has.flatMap((_, i) => s32(i)), ...behind,
+        ]);
+    }
+
+    function settle(data: Uint8Array) {
+        const files: MappedFile[] = [{ path: `games/${mod}/levels/a.tr2`, data }, { path: `games/${mod}/images/a.webp`, data }];
+        const notes = settleSoundTables(files, mod);
+        return { level: files[0]!.data, picture: files[1]!.data, notes };
+    }
+
+    it('gets its usual size (TRCustoms 3643)', () => {
+        const data = level(373, [0, 361]);
+        expect(settle(data)).toEqual({
+            level: level(370, [0, 361]),
+            picture: data,
+            notes: ['Gave a.tr2, which has room for more sounds than usual, a sound table of the size TRX reads.'],
+        });
+    });
+
+    it('keeps the sounds added to it under numbers nothing else has or plays (TRCustoms 3722)', () => {
+        // 369 the level has, 367 something in it plays although the level does not have it.
+        const data = level(373, [5, 369, 370, 372], [[5, 9, 370], [...JUMP, 5, 1, ON_LAND | 372], [5, 0, 5]], [372, 367, 369]);
+        expect(settle(data).level).toEqual(level(370, [5, 369, 368, 366], [[5, 9, 368], [...JUMP, 5, 1, ON_LAND | 366], [5, 0, 5]], [366, 367, 369]));
+    });
+
+    it('is left alone where it is as long as usual, whatever follows the level', () => {
+        for (const data of [level(370, [0, 361]), level(370, [0, 369], [], [], zeros(6)), level(370, [0]).slice(0, -1), Uint8Array.of(1, 2, 3)]) {
+            expect(settle(data)).toEqual({ level: data, picture: data, notes: [] });
         }
     });
 });
