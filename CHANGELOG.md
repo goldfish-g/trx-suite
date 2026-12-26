@@ -55,6 +55,11 @@ players rely on.
   game they were made for: rain in Hindenburg 2, snow in Ice Heart 1. The cold, floors
   that electrocute, rapids, and the colour of the water are back with it. This needs
   the new conversion too.
+- Old Tomb Raider I levels without a script of their own start with their first level:
+  Recovering the Scion, Rebirth and Amazon Jungle began with a cutscene or the end
+  before, and most of them stopped there. The Call of Cthulhu starts too.
+- Old Tomb Raider II levels keep their light. Some dark rooms grew brighter the
+  longer Lara stayed in the level.
 
 ## 1.1.1 (2026-12-18)
 
