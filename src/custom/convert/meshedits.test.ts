@@ -3,6 +3,8 @@
 // end of a mesh, so the level goes without it, and only that one.
 import { unzlibSync, zlibSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
+import { processFiles } from '../../../converter/client/src/converter/gamedata.ts';
+import { translateLegacy } from '../../../converter/client/src/converter/legacy.ts';
 import { fitMeshEdits } from '../../../converter/client/src/converter/meshedits.ts';
 import type { MappedFile } from '../../../converter/client/src/converter/types.ts';
 
@@ -120,5 +122,26 @@ describe('mesh edits', () => {
         expect(after).toEqual(flow);
         expect(notes).toEqual([]);
         expect(count).toBe(3);
+    });
+
+    it('of a level in a TR1X game come before the meshes TRX adds for Lara, which they were not made for', async () => {
+        const play = (name: string, rest = {}) => ({ file: `data/${name}.phd`, type: 'normal', sequence: [{ type: 'loop_game' }], ...rest });
+        const named = (...names: string[]) => names.map((name) => `data/injections/${name}.bin`);
+        const { mapped } = processFiles([
+            { path: 'cfg/TR1X_gameflow.json5', data: new TextEncoder().encode(JSON.stringify({
+                injections: named('backpack', 'mine'),
+                levels: [play('subway', { injections: named('backpack', 'braid') }), play('valley', { injections: named('sounds') }), play('caves')],
+            })) },
+            ...['subway', 'valley', 'caves'].map((name) => ({ path: `data/${name}.phd`, data: level({ [LARA]: [[30, 2]] }) })),
+            ...['backpack', 'braid'].map((name) => ({ path: `data/injections/${name}.bin`, data: injection([{ id: LARA, mesh: 0, vertices: [name.length] }]) })),
+            ...['mine', 'sounds'].map((name) => ({ path: `data/injections/${name}.bin`, data: new TextEncoder().encode(`TRXJ${name}`) })),
+        ], mod);
+        const result = await translateLegacy(mapped, mod, 1, 'Test');
+        const { injections, levels } = JSON.parse(new TextDecoder().decode(result!.files.find((f) => f.path === path('gameflow.json5'))!.data));
+        const lara = ['lara_guns.bin', 'lara_extra.bin', 'lara_outfits.bin'];
+        expect(injections).toEqual(['backpack.bin', 'mine.bin', ...lara]);
+        expect(levels[0]).toMatchObject({ inherit_injections: false, injections: ['backpack.bin', 'mine.bin', 'braid.bin', ...lara] });
+        expect(levels[1].injections).toEqual(['sounds.bin']);
+        for (const other of levels.slice(1)) expect(other.inherit_injections).toBeUndefined();
     });
 });
