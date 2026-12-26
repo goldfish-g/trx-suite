@@ -145,6 +145,47 @@ describe('a TR1X game', () => {
         expect(gameflow.levels[0].lara_outfit).toBe('level_default');
     });
 
+    it.each([['TR1X 4.1.2', 'level1.phd'], ['T1M 2.16', 'caves.phd'], [null, 'level1.phd']])('takes the game flow its own engine read where it carries one of each name (%s)', async (engine, path) => {
+        const { gameflow } = await convert([
+            ...(engine === null ? [] : [{ path: engine.startsWith('T1M') ? 'Tomb1Main.exe' : 'TR1X.exe', data: executable(engine) }]),
+            { path: 'cfg/Tomb1Main_gameflow.json5', data: json({ levels: [legacyLevel('data/caves.phd')] }) },
+            { path: 'cfg/TR1X_gameflow.json5', data: json({ levels: [legacyLevel('data/level1.phd')] }) },
+            { path: 'data/caves.phd', data: TR1_LEVEL },
+            { path: 'data/level1.phd', data: TR1_LEVEL },
+        ], 'custom-tr1x-two');
+        expect(gameflow.levels.map((l: { path: string }) => l.path)).toEqual([path]);
+    });
+
+    it('leaves out the events TRX no longer knows, as it refuses a game that has one', async () => {
+        const events = (...types: string[]) => types.map((type) => ({ type }));
+        const { gameflow } = await convert([
+            { path: 'cfg/Tomb1Main_gameflow.json5', data: json({ levels: [
+                { ...legacyLevel('data/level10c.phd'), sequence: events('fix_pyramid_secret', 'start_game', 'loop_game', 'stop_game', 'level_stats') },
+                { ...legacyLevel('data/cut1.phd'), type: 'cutscene', sequence: events('start_cine', 'set_cam_x', 'loop_cine', 'stop_cine') },
+            ] }) },
+            { path: 'data/level10c.phd', data: TR1_LEVEL },
+            { path: 'data/cut1.phd', data: TR1_LEVEL },
+        ], 'custom-tr1x-events');
+        const types = (entry: { sequence: { type: string }[] }) => entry.sequence.map((event) => event.type);
+        expect(types(gameflow.levels[0])).toEqual(['loop_game', 'level_stats']);
+        expect(types(gameflow.cutscenes[0])).toEqual(['loop_game']);
+    });
+
+    it.each([
+        ['TR1X 4.1.2', { force_game_modes: false, force_save_crystals: true }, { game_modes_policy: 'never', save_crystal_mode: 'save' }],
+        ['T1M 2.16', { force_disable_game_modes: true, force_enable_save_crystals: false }, { game_modes_policy: 'never' }],
+        ['TR1X 4.5', { force_game_modes: null, force_save_crystals: null }, {}],
+        ['TR1X 4.7.1', { force_game_modes: true, force_save_crystals: true }, {}],
+    ])('forces the game modes and save crystals as its engine did (%s, %o)', async (engine, forced, enforced) => {
+        const { gameflow } = await convert([
+            { path: 'TR1X.exe', data: executable(engine) },
+            { path: 'cfg/TR1X_gameflow.json5', data: json({ ...forced, levels: [legacyLevel('data/level1.phd')] }) },
+            { path: 'data/level1.phd', data: TR1_LEVEL },
+        ], 'custom-tr1x-forced');
+        const { demo_delay: _, ...rest } = gameflow.enforced_config ?? {};
+        expect(rest).toEqual(enforced);
+    });
+
     it('starts with the loading screens its game flow turned on', async () => {
         const { gameflow } = await convert([
             { path: 'cfg/TR1X_gameflow.json5', data: json({
@@ -158,6 +199,18 @@ describe('a TR1X game', () => {
 });
 
 describe('a TR2X game', () => {
+    it('has its cutscenes without the camera events TRX no longer knows', async () => {
+        const { gameflow } = await convert([
+            { path: 'cfg/TR2X_gameflow.json5', data: json({
+                levels: [{ path: 'data/wall.tr2', type: 'normal', music_track: 0, sequence: [{ type: 'loop_game' }] }],
+                cutscenes: [{ path: 'data/cut1.tr2', music_track: 2, sequence: [{ type: 'set_cutscene_angle', angle: 0 }, { type: 'loop_game' }] }],
+            }) },
+            { path: 'data/wall.tr2', data: TR2_LEVEL },
+            { path: 'data/cut1.tr2', data: TR2_LEVEL },
+        ], 'custom-tr2x-cut');
+        expect(gameflow.cutscenes[0].sequence).toEqual([{ type: 'loop_game' }]);
+    });
+
     it('keeps the monks on Lara\'s side, as tomb2.exe and TR2X had them', async () => {
         const { read } = await convert([
             { path: 'cfg/TR2X_gameflow.json5', data: json({
@@ -165,6 +218,8 @@ describe('a TR2X game', () => {
             }) },
             { path: 'data/monastry.tr2', data: TR2_LEVEL },
         ], 'custom-tr2x');
-        expect(read('scripts/_game.lua')).toContain('"monk_1"');
+        // At the script's top level: the kill count runs no event.
+        expect(read('scripts/monastry.lua')).toMatch(/^  if id\("monk_1"\) ~= nil then trx\.creatures\.add_ally\(id\("monk_1"\)\) end$/m);
+        expect(read('scripts/_game.lua')).not.toContain('monk_1');
     });
 });
