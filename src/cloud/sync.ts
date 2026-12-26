@@ -16,11 +16,12 @@
 
 import { create } from 'zustand';
 import type { CustomLevelDetails, CustomLevelSummary } from '../../shared/api.ts';
-import type { CloudFile, CloudIndex, CloudLevel, CloudLevelSource, CloudProfile, CloudProfileMeta, CloudSaves, PutLevelRequest } from '../../shared/cloud.ts';
+import type { CloudFile, CloudLevelSource, CloudProfileMeta, CloudSaves, PutLevelRequest } from '../../shared/cloud.ts';
 import { refreshAccount, useAccount } from '../account/store';
 import { loadEngineVersions } from '../engine/versions';
 import { getGameData, listGameData, listLevelInfo } from '../gamedata/store';
 import type { GameDataRecord } from '../gamedata/types';
+import type { SupportedGame } from '../games/kinds';
 import { onCloudSyncRequest } from '../lib/changes';
 import { getDb } from '../lib/db';
 import { isGameOpen, onGameClosed } from '../lib/gameOpen';
@@ -43,7 +44,7 @@ import {
 } from './api';
 import { readSaveFiles, sha256Hex, writeSaveFiles, type SaveFileData } from './idbfs';
 import { mergeSaves } from './merge';
-import type { CloudSavesBase } from './types';
+import { supportedOnly, type CloudSavesBase, type SupportedIndex, type SupportedLevel, type SupportedProfile } from './types';
 
 export type CloudStatus = 'off' | 'idle' | 'syncing' | 'synced' | 'offline' | 'error';
 
@@ -52,7 +53,7 @@ interface CloudState {
     account: string | null;
     status: CloudStatus;
     /** What the cloud held at the last sync, kept for offline use. */
-    index: CloudIndex | null;
+    index: SupportedIndex | null;
     lastSyncAt: string | null;
     error: string | null;
 }
@@ -65,7 +66,7 @@ function steamAccount(): string | null {
     return steam === undefined ? null : `steam:${steam.id}`;
 }
 
-function keyOf(index: CloudIndex): string {
+function keyOf(index: SupportedIndex): string {
     return `${index.account.provider}:${index.account.id}`;
 }
 
@@ -88,7 +89,7 @@ function writeJson(key: string, value: unknown): void {
 
 interface Cached {
     account: string;
-    index: CloudIndex;
+    index: SupportedIndex;
     lastSyncAt: string;
 }
 
@@ -97,12 +98,12 @@ function initialState(): CloudState {
     const cached = readJson<Cached>(CACHE_KEY);
     if (account === null) return { account: null, status: 'off', index: null, lastSyncAt: null, error: null };
     if (cached?.account !== account) return { account, status: 'idle', index: null, lastSyncAt: null, error: null };
-    return { account, status: 'idle', index: cached.index, lastSyncAt: cached.lastSyncAt, error: null };
+    return { account, status: 'idle', index: supportedOnly(cached.index), lastSyncAt: cached.lastSyncAt, error: null };
 }
 
 export const useCloud = create<CloudState>(initialState);
 
-function synced(index: CloudIndex): void {
+function synced(index: SupportedIndex): void {
     const lastSyncAt = new Date().toISOString();
     writeJson(CACHE_KEY, { account: keyOf(index), index, lastSyncAt } satisfies Cached);
     useCloud.setState({ account: keyOf(index), status: 'synced', index, lastSyncAt, error: null });
@@ -195,7 +196,7 @@ async function syncSaves(
 
 // ----------------------------------------------------------- profiles
 
-function metaOf(profile: ProfileRecord, title: string): CloudProfileMeta {
+function metaOf(profile: ProfileRecord, title: string): CloudProfileMeta<SupportedGame> {
     return {
         id: profile.id,
         name: profile.name,
@@ -214,19 +215,19 @@ function isLater(a: string | null | undefined, b: string | null | undefined): bo
 }
 
 /** Whether the cloud lacks something this device knows of a profile. */
-function behind(meta: CloudProfileMeta, there: CloudProfile): boolean {
+function behind(meta: CloudProfileMeta, there: SupportedProfile): boolean {
     return isLater(meta.updatedAt, there.updatedAt) || isLater(meta.lastPlayedAt, there.lastPlayedAt);
 }
 
 /** Profiles deleted from the cloud go from this device too. */
-async function applyRemovals(index: CloudIndex, account: string): Promise<void> {
+async function applyRemovals(index: SupportedIndex, account: string): Promise<void> {
     for (const profile of await listProfiles()) {
         if (profile.cloud?.account === account && index.removedProfiles[profile.id] !== undefined) await deleteProfile(profile.id);
     }
 }
 
 /** What the cloud lists for a custom level of the library, or null for official games. */
-function levelOf(record: GameDataRecord, details: CustomLevelDetails | undefined): PutLevelRequest | null {
+function levelOf(record: GameDataRecord, details: CustomLevelDetails | undefined): PutLevelRequest<SupportedGame> | null {
     if (record.layout === 'game') return null;
     let source: CloudLevelSource;
     switch (record.source.kind) {
@@ -262,13 +263,24 @@ function levelOf(record: GameDataRecord, details: CustomLevelDetails | undefined
     };
 }
 
-function levelBehind(there: CloudLevel, here: PutLevelRequest): boolean {
+function levelBehind(there: SupportedLevel, here: PutLevelRequest<SupportedGame>): boolean {
     if (there.summary === undefined && here.summary !== undefined) return true;
     return here.source.kind === 'trcustoms' && there.source.kind === 'trcustoms' && here.source.version > there.source.version;
 }
 
+/**
+ * Whether the server turned down one entry for what it says, as one from
+ * before a kind of game does with that kind's. Noted, it holds up nothing
+ * else: the other games' saves still sync.
+ */
+function turnedDown(error: unknown, refusals: CloudError[]): boolean {
+    if (!(error instanceof CloudError) || (error.status !== 400 && error.status !== 409)) return false;
+    refusals.push(error);
+    return true;
+}
+
 /** Sends what the cloud lacks of this device's profiles, and takes newer names from it. */
-async function sendProfiles(index: CloudIndex, account: string): Promise<boolean> {
+async function sendProfiles(index: SupportedIndex, account: string, refusals: CloudError[]): Promise<boolean> {
     const gamedata = new Map((await listGameData()).map((record) => [record.id, record]));
     const info = new Map((await listLevelInfo()).map((entry) => [entry.gamedataId, entry.details]));
     const remote = new Map(index.profiles.map((profile) => [profile.id, profile]));
@@ -284,18 +296,18 @@ async function sendProfiles(index: CloudIndex, account: string): Promise<boolean
         const meta = metaOf(profile, title);
         let there = remote.get(profile.id);
         if (there === undefined || behind(meta, there)) {
-            // A custom level played here is one to keep listing, even if it was taken out before.
-            if (there === undefined && record !== undefined && !levels.has(title)) {
-                const level = levelOf(record, info.get(record.id));
-                if (level !== null) {
-                    await putCloudLevel({ ...level, restore: true });
-                    levels.add(title);
-                }
-            }
             try {
+                // A custom level played here is one to keep listing, even if it was taken out before.
+                if (there === undefined && record !== undefined && !levels.has(title)) {
+                    const level = levelOf(record, info.get(record.id));
+                    if (level !== null) {
+                        await putCloudLevel({ ...level, restore: true });
+                        levels.add(title);
+                    }
+                }
                 there = await putCloudProfile(meta);
             } catch (error) {
-                if (error instanceof CloudError && error.status === 410) continue;
+                if ((error instanceof CloudError && error.status === 410) || turnedDown(error, refusals)) continue;
                 throw error;
             }
             changed = true;
@@ -314,7 +326,7 @@ async function sendProfiles(index: CloudIndex, account: string): Promise<boolean
 }
 
 /** Lists this device's custom levels in the cloud, unless taken out of it since they came. */
-async function sendLevels(index: CloudIndex): Promise<boolean> {
+async function sendLevels(index: SupportedIndex, refusals: CloudError[]): Promise<boolean> {
     const info = new Map((await listLevelInfo()).map((entry) => [entry.gamedataId, entry.details]));
     const there = new Map(index.levels.map((level) => [level.mod, level]));
     let changed = false;
@@ -324,20 +336,24 @@ async function sendLevels(index: CloudIndex): Promise<boolean> {
         if (level === null) continue;
         const existing = there.get(record.mod);
         const removedAt = index.removedLevels[record.mod];
-        if (existing === undefined) {
-            if (removedAt !== undefined && record.createdAt <= removedAt) continue;
-            await putCloudLevel({ ...level, restore: removedAt !== undefined });
-            changed = true;
-        } else if (levelBehind(existing, level)) {
-            await putCloudLevel(level);
-            changed = true;
+        try {
+            if (existing === undefined) {
+                if (removedAt !== undefined && record.createdAt <= removedAt) continue;
+                await putCloudLevel({ ...level, restore: removedAt !== undefined });
+                changed = true;
+            } else if (levelBehind(existing, level)) {
+                await putCloudLevel(level);
+                changed = true;
+            }
+        } catch (error) {
+            if (!turnedDown(error, refusals)) throw error;
         }
     }
     return changed;
 }
 
 /** Makes the cloud's profiles on this device, for the games and levels it has. */
-async function bringProfiles(index: CloudIndex, account: string): Promise<void> {
+async function bringProfiles(index: SupportedIndex, account: string): Promise<void> {
     const local = new Set((await listProfiles()).map((profile) => profile.id));
     const ready = (await listGameData()).filter((record) => record.status === 'ready');
     const versions = await loadEngineVersions().catch(() => [] as string[]);
@@ -363,7 +379,7 @@ async function bringProfiles(index: CloudIndex, account: string): Promise<void> 
     }
 }
 
-async function syncEverySaves(index: CloudIndex, account: string): Promise<void> {
+async function syncEverySaves(index: SupportedIndex, account: string): Promise<void> {
     const remote = new Map(index.profiles.map((profile) => [profile.id, profile]));
     for (const profile of await listProfiles()) {
         const there = remote.get(profile.id);
@@ -388,7 +404,7 @@ async function syncEverySaves(index: CloudIndex, account: string): Promise<void>
  * device's, or when this device never had one picked. Returns whether the
  * cloud changed.
  */
-async function syncSettings(index: CloudIndex): Promise<boolean> {
+async function syncSettings(index: SupportedIndex): Promise<boolean> {
     const here = themePick();
     const there = index.settings.theme;
     if (here.pickedAt !== null && (there === undefined || here.pickedAt > there.updatedAt)) {
@@ -475,13 +491,15 @@ async function runSync(): Promise<void> {
         // The session says whose cloud this is, whatever the page remembered.
         const owner = keyOf(index);
         await applyRemovals(index, owner);
-        const sentProfiles = await sendProfiles(index, owner);
-        const sentLevels = await sendLevels(index);
+        const refusals: CloudError[] = [];
+        const sentProfiles = await sendProfiles(index, owner, refusals);
+        const sentLevels = await sendLevels(index, refusals);
         const sentSettings = await syncSettings(index);
         if (sentProfiles || sentLevels || sentSettings) index = await fetchCloudIndex();
         await bringProfiles(index, owner);
         await syncEverySaves(index, owner);
         synced(await fetchCloudIndex());
+        if (refusals[0] !== undefined) throw refusals[0];
     } catch (error) {
         if (error instanceof CloudError && error.status === 401) {
             useCloud.setState({ status: 'off' });
@@ -666,6 +684,6 @@ export async function pushSavesForSession(profileId: string, mods: readonly stri
 // ---------------------------------------------------- what the menus show
 
 /** The cloud's entry for a TRCustoms level, if the player added it before. */
-export function cloudLevelFor(levelId: number): CloudLevel | undefined {
+export function cloudLevelFor(levelId: number): SupportedLevel | undefined {
     return useCloud.getState().index?.levels.find((level) => level.source.kind === 'trcustoms' && level.source.levelId === levelId);
 }

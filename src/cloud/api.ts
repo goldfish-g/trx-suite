@@ -1,17 +1,18 @@
 // The server's cloud routes (server/src/cloud-routes.ts).
 
 import type { ApiError } from '../../shared/api.ts';
-import type {
-    CloudIndex,
-    CloudLevel,
-    CloudProfile,
-    CloudSaves,
-    CloudSettings,
-    PutLevelRequest,
-    PutProfileRequest,
-    PutSavesRequest,
-    SavesConflict,
+import {
+    CLOUD_KINDS_HEADER,
+    type CloudIndex,
+    type CloudSaves,
+    type CloudSettings,
+    type PutLevelRequest,
+    type PutProfileRequest,
+    type PutSavesRequest,
+    type SavesConflict,
 } from '../../shared/cloud.ts';
+import { SUPPORTED_KINDS, type SupportedGame } from '../games/kinds';
+import { supportedOnly, type SupportedIndex, type SupportedLevel, type SupportedProfile } from './types';
 
 export class CloudError extends Error {
     readonly status: number;
@@ -35,10 +36,11 @@ export class SavesConflictError extends Error {
 /** The request never reached the server: offline, or the server is down. */
 export class CloudUnreachableError extends Error {}
 
-async function call(path: string, init: RequestInit = {}): Promise<Response> {
+async function call(path: string, init: Omit<RequestInit, 'headers'> & { headers?: Record<string, string> } = {}): Promise<Response> {
+    const headers = { ...init.headers, [CLOUD_KINDS_HEADER]: SUPPORTED_KINDS.join(',') };
     let response: Response;
     try {
-        response = await fetch(path, { ...init, credentials: 'same-origin', cache: 'no-store' });
+        response = await fetch(path, { ...init, headers, credentials: 'same-origin', cache: 'no-store' });
     } catch (error) {
         if (init.signal?.aborted) throw error;
         throw new CloudUnreachableError('The server is out of reach.');
@@ -63,24 +65,24 @@ export function putCloudSettings(settings: CloudSettings): Promise<CloudSettings
     return json('/api/cloud/settings', 'PUT', settings);
 }
 
-export function fetchCloudIndex(signal?: AbortSignal): Promise<CloudIndex> {
-    return json('/api/cloud', 'GET', undefined, signal);
+export async function fetchCloudIndex(signal?: AbortSignal): Promise<SupportedIndex> {
+    return supportedOnly(await json<CloudIndex>('/api/cloud', 'GET', undefined, signal));
 }
 
-export function putCloudProfile(profile: PutProfileRequest, signal?: AbortSignal): Promise<CloudProfile> {
+export function putCloudProfile(profile: PutProfileRequest<SupportedGame>, signal?: AbortSignal): Promise<SupportedProfile> {
     return json(`/api/cloud/profiles/${encodeURIComponent(profile.id)}`, 'PUT', profile, signal);
 }
 
-export function deleteCloudProfile(id: string): Promise<CloudIndex> {
-    return json(`/api/cloud/profiles/${encodeURIComponent(id)}`, 'DELETE');
+export async function deleteCloudProfile(id: string): Promise<SupportedIndex> {
+    return supportedOnly(await json<CloudIndex>(`/api/cloud/profiles/${encodeURIComponent(id)}`, 'DELETE'));
 }
 
-export function putCloudLevel(level: PutLevelRequest): Promise<CloudLevel> {
+export function putCloudLevel(level: PutLevelRequest<SupportedGame>): Promise<SupportedLevel> {
     return json(`/api/cloud/levels/${encodeURIComponent(level.mod)}`, 'PUT', level);
 }
 
-export function deleteCloudTitle(title: string): Promise<CloudIndex> {
-    return json(`/api/cloud/titles/${encodeURIComponent(title)}`, 'DELETE');
+export async function deleteCloudTitle(title: string): Promise<SupportedIndex> {
+    return supportedOnly(await json<CloudIndex>(`/api/cloud/titles/${encodeURIComponent(title)}`, 'DELETE'));
 }
 
 export function putCloudSaves(profileId: string, mod: string, request: PutSavesRequest, signal?: AbortSignal): Promise<CloudSaves> {

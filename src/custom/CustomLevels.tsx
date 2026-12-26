@@ -7,7 +7,6 @@
 
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import type { CustomLevelGame, CustomLevelSort, CustomLevelSummary } from '../../shared/api.ts';
-import type { CloudIndex, CloudLevel } from '../../shared/cloud.ts';
 import type { GameDataRecord } from '../gamedata/types';
 import { useImports } from '../gamedata/imports';
 import { ENGINE_NAMES, type EngineNumber } from '../games/catalog';
@@ -25,6 +24,7 @@ import { BrowseCard, CloudCard, InstalledCard } from './LevelCard';
 import { installedCopy, LevelDetails } from './LevelDetails';
 import { PoweredBy, useCreditPlace } from './PoweredBy';
 import { useCloud } from '../cloud/sync';
+import type { SupportedIndex, SupportedLevel } from '../cloud/types';
 import { cloudLevelOf, cloudOnlyLevels, cloudProfilesOf } from '../cloud/view';
 
 type Section = 'installed' | 'browse';
@@ -474,15 +474,15 @@ function BrowseGrid({ query, scroller, gamedata, onOpen, onClearSearch }: Browse
 interface InstalledGridProps {
     records: GameDataRecord[];
     /** Levels the cloud lists that this device has not got. */
-    cloudLevels: CloudLevel[];
-    cloudIndex: CloudIndex | null;
+    cloudLevels: SupportedLevel[];
+    cloudIndex: SupportedIndex | null;
     game: EngineNumber;
     levelInfo: ReturnType<typeof useLibrary.getState>['levelInfo'];
     progress: ReturnType<typeof useImports.getState>['progress'];
     lastPlayed(record: GameDataRecord): string | null;
     profilesOf(record: GameDataRecord): number;
     onOpen(record: GameDataRecord): void;
-    onOpenCloud(level: CloudLevel): void;
+    onOpenCloud(level: SupportedLevel): void;
     onBrowse(): void;
     onAdd(): void;
 }

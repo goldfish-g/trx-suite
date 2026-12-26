@@ -3,8 +3,8 @@
 // current TRX from the TRX Level Converter as it comes in.
 
 import type { CustomLevelDetails, CustomLevelFile, CustomLevelSummary } from '../../shared/api.ts';
-import type { CloudLevel } from '../../shared/cloud.ts';
 import { adoptCloudProfiles, cloudLevelFor } from '../cloud/sync';
+import type { SupportedLevel } from '../cloud/types';
 import { importGameData, redownloadGameData, removeGameData } from '../gamedata/imports';
 import { LayoutError, loneLevelPath } from '../gamedata/layout';
 import { putLevelInfo } from '../gamedata/store';
@@ -83,7 +83,7 @@ function trcustomsFileUrl(fileId: number): string {
 }
 
 /** Downloads a level the cloud lists, added on another device, back into the library. */
-export async function installFromCloud(level: CloudLevel): Promise<GameDataRecord> {
+export async function installFromCloud(level: SupportedLevel): Promise<GameDataRecord> {
     const { source } = level;
     if (source.kind === 'upload') {
         throw new Error(`It was added from files (${source.name}) on another device. Add the same files here to play it.`);

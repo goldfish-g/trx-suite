@@ -1,9 +1,9 @@
 // What the menus show of the cloud: its games and levels with their saves,
 // and the levels this device has yet to download again.
 
-import type { CloudIndex, CloudLevel, CloudProfile } from '../../shared/cloud.ts';
 import { findOfficialGame } from '../../shared/games.ts';
 import type { GameDataRecord } from '../gamedata/types';
+import type { SupportedIndex, SupportedLevel, SupportedProfile } from './types';
 
 /** A game or custom level in the cloud, with the profiles that play it. */
 export interface CloudTitle {
@@ -11,15 +11,15 @@ export interface CloudTitle {
     title: string;
     name: string;
     kind: 'game' | 'level';
-    level: CloudLevel | undefined;
-    profiles: CloudProfile[];
+    level: SupportedLevel | undefined;
+    profiles: SupportedProfile[];
     /** What its saves take up, each file once. */
     bytes: number;
     lastPlayedAt: string | null;
 }
 
 /** Every game and level the cloud holds something of, the last played first. */
-export function cloudTitles(index: CloudIndex): CloudTitle[] {
+export function cloudTitles(index: SupportedIndex): CloudTitle[] {
     const titles = new Map<string, CloudTitle>();
     const entry = (title: string): CloudTitle => {
         let found = titles.get(title);
@@ -54,24 +54,24 @@ export function cloudTitles(index: CloudIndex): CloudTitle[] {
 }
 
 /** Whether a library record is the level a cloud entry lists. */
-function sameLevel(level: CloudLevel, record: GameDataRecord): boolean {
+function sameLevel(level: SupportedLevel, record: GameDataRecord): boolean {
     if (record.mod === level.mod) return true;
     return level.source.kind === 'trcustoms' && record.source.kind === 'trcustoms' && record.source.levelId === level.source.levelId;
 }
 
 /** The custom levels the cloud lists that are not in this device's library. */
-export function cloudOnlyLevels(index: CloudIndex | null, gamedata: readonly GameDataRecord[]): CloudLevel[] {
+export function cloudOnlyLevels(index: SupportedIndex | null, gamedata: readonly GameDataRecord[]): SupportedLevel[] {
     if (index === null) return [];
     const custom = gamedata.filter((record) => record.layout !== 'game');
     return index.levels.filter((level) => !custom.some((record) => sameLevel(level, record)));
 }
 
 /** The cloud's entry for a level of the library. */
-export function cloudLevelOf(index: CloudIndex | null, record: GameDataRecord): CloudLevel | undefined {
+export function cloudLevelOf(index: SupportedIndex | null, record: GameDataRecord): SupportedLevel | undefined {
     return index?.levels.find((level) => sameLevel(level, record));
 }
 
 /** The profiles the cloud keeps of a game or level. */
-export function cloudProfilesOf(index: CloudIndex | null, title: string): CloudProfile[] {
+export function cloudProfilesOf(index: SupportedIndex | null, title: string): SupportedProfile[] {
     return index?.profiles.filter((profile) => profile.title === title) ?? [];
 }

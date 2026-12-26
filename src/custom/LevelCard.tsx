@@ -4,9 +4,9 @@
 
 import { useEffect, useState, type MouseEvent } from 'react';
 import type { CustomLevelSummary } from '../../shared/api.ts';
-import type { CloudLevel } from '../../shared/cloud.ts';
 import { useAccount } from '../account/store';
 import { deleteFromCloud, describeCloudError } from '../cloud/sync';
+import type { SupportedLevel } from '../cloud/types';
 import { cancelRedownload, retryImport, type ImportProgress } from '../gamedata/imports';
 import type { GameDataRecord, LevelInfoRecord } from '../gamedata/types';
 import { ENGINE_NAMES, type EngineNumber } from '../games/catalog';
@@ -199,7 +199,7 @@ export function InstalledCard({ record, info, progress, lastPlayed, inCloud = fa
 }
 
 interface CloudCardProps {
-    level: CloudLevel;
+    level: SupportedLevel;
     /** The profiles the cloud keeps of it. */
     profiles: number;
     lastPlayed: string | null;

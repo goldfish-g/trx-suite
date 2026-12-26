@@ -8,6 +8,7 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { CustomLevelSummary } from '../../shared/api.ts';
 import {
     CLOUD_HASH,
+    CLOUD_KINDS_HEADER,
     CLOUD_MOD,
     CLOUD_PROFILE_ID,
     CLOUD_SAVE_PATH,
@@ -24,7 +25,7 @@ import {
     type CloudTheme,
     type SavesConflict,
 } from '../../shared/cloud.ts';
-import type { EngineNumber } from '../../shared/games.ts';
+import { ENGINE_KINDS, engineKindOf, type AnyGame } from '../../shared/kinds.ts';
 import type { Context } from './app.ts';
 import { CloudStore, type CloudAccount, type StoredIndex } from './cloud.ts';
 import { HttpError, badRequest, notFound } from './errors.ts';
@@ -68,8 +69,13 @@ function date(value: unknown, what: string): string {
     return new Date(given).toISOString();
 }
 
-function engine(value: unknown): EngineNumber {
-    if (value === 1 || value === 2 || value === 3 || value === 4) return value;
+/** The game an entry is for. One for TRX is stored without its kind, as it always was. */
+function game(body: Fields): AnyGame {
+    const kind = body.engineKind ?? 'trx';
+    if (kind === 'ten') return { engineKind: 'ten' };
+    if (kind !== 'trx') throw badRequest(`engineKind must be ${ENGINE_KINDS.join(' or ')}.`);
+    const { engine } = body;
+    if (engine === 1 || engine === 2 || engine === 3 || engine === 4) return { engine };
     throw badRequest('engine must be 1, 2, 3 or 4.');
 }
 
@@ -90,7 +96,7 @@ function profileMeta(body: Fields, id: string): CloudProfileMeta {
         name: text(body.name, 'name', 120),
         title: matching(body.title, CLOUD_MOD, 'title'),
         mod: matching(body.mod, CLOUD_MOD, 'mod'),
-        engine: engine(body.engine),
+        ...game(body),
         engineVersion: text(body.engineVersion, 'engineVersion', 40),
         createdAt: date(body.createdAt, 'createdAt'),
         lastPlayedAt: body.lastPlayedAt === null || body.lastPlayedAt === undefined ? null : date(body.lastPlayedAt, 'lastPlayedAt'),
@@ -190,6 +196,13 @@ function mergeProfile(existing: CloudProfile, given: CloudProfileMeta): CloudPro
     };
 }
 
+/** Tells whether the device asking plays the kind of game an entry is for (CLOUD_KINDS_HEADER). */
+function playsOn(request: FastifyRequest): (entry: { engineKind?: string }) => boolean {
+    const named = request.headers[CLOUD_KINDS_HEADER];
+    const kinds = new Set(['trx', ...(typeof named === 'string' ? named.split(',').map((kind) => kind.trim()) : [])]);
+    return (entry) => kinds.has(engineKindOf(entry));
+}
+
 function removeProfile(index: StoredIndex, id: string, at: string): void {
     delete index.profiles[id];
     index.removedProfiles[id] = at;
@@ -199,9 +212,13 @@ function removeProfile(index: StoredIndex, id: string, at: string): void {
 
 export function registerCloudRoutes(app: FastifyInstance, context: Context, store: CloudStore): void {
     const account = (request: FastifyRequest) => cloudAccount(request, context);
-    const present = (who: CloudAccount, index: StoredIndex): Promise<CloudIndex> => store.present(who, index);
+    /** What the device asking hears of: its account's cloud, but for the games it does not play. */
+    const present = (request: FastifyRequest, index: CloudIndex): CloudIndex => {
+        const plays = playsOn(request);
+        return { ...index, profiles: index.profiles.filter(plays), levels: index.levels.filter(plays) };
+    };
 
-    app.get('/api/cloud', async (request): Promise<CloudIndex> => store.read(account(request)));
+    app.get('/api/cloud', async (request): Promise<CloudIndex> => present(request, await store.read(account(request))));
 
     // --- settings ---------------------------------------------------------
 
@@ -257,7 +274,7 @@ export function registerCloudRoutes(app: FastifyInstance, context: Context, stor
         const id = matching(request.params.id, CLOUD_PROFILE_ID, 'The profile id');
         return store.update(who, (index) => {
             if (index.profiles[id] !== undefined || index.removedProfiles[id] === undefined) removeProfile(index, id, store.stamp());
-            return present(who, index);
+            return store.present(who, index).then((left) => present(request, left));
         });
     });
 
@@ -347,7 +364,7 @@ export function registerCloudRoutes(app: FastifyInstance, context: Context, stor
         const given = {
             mod,
             name: text(body.name, 'name', 200),
-            engine: engine(body.engine),
+            ...game(body),
             layout: body.layout as CloudLevel['layout'],
             source: levelSource(body.source),
             startLevel: optionalText(body.startLevel, 'startLevel', 300),
@@ -356,6 +373,9 @@ export function registerCloudRoutes(app: FastifyInstance, context: Context, stor
         const restore = body.restore === true;
         return store.update(who, (index) => {
             const existing = index.levels[mod];
+            if (existing !== undefined && engineKindOf(existing) !== engineKindOf(given)) {
+                throw new HttpError(409, 'other_kind', 'The cloud lists a level for another engine by that name.');
+            }
             if (existing === undefined) {
                 if (index.removedLevels[mod] !== undefined && !restore) {
                     throw new HttpError(410, 'removed', 'This level was taken out of the cloud.');
@@ -378,21 +398,24 @@ export function registerCloudRoutes(app: FastifyInstance, context: Context, stor
 
     /**
      * Takes a game or custom level out of the cloud: every profile that plays
-     * it, with their saves, and, for a custom level, the level itself.
+     * it, with their saves, and, for a custom level, the level itself. What
+     * the device asking does not play, it did not mean.
      */
     app.delete<{ Params: { title: string } }>('/api/cloud/titles/:title', async (request): Promise<CloudIndex> => {
         const who = account(request);
         const title = matching(request.params.title, CLOUD_MOD, 'The game');
+        const plays = playsOn(request);
         return store.update(who, (index) => {
             const stamp = store.stamp();
             for (const profile of Object.values(index.profiles)) {
-                if (profile.title === title) removeProfile(index, profile.id, stamp);
+                if (profile.title === title && plays(profile)) removeProfile(index, profile.id, stamp);
             }
-            if (index.levels[title] !== undefined) {
+            const level = index.levels[title];
+            if (level !== undefined && plays(level)) {
                 delete index.levels[title];
                 index.removedLevels[title] = stamp;
             }
-            return present(who, index);
+            return store.present(who, index).then((left) => present(request, left));
         });
     });
 }

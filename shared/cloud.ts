@@ -3,7 +3,7 @@
 // levels it added (where to get them again, never the levels themselves).
 
 import type { CustomLevelSummary } from './api.ts';
-import type { EngineNumber } from './games.ts';
+import type { AnyGame } from './kinds.ts';
 
 /** A save file, by its contents. The contents are fetched by hash. */
 export interface CloudFile {
@@ -26,8 +26,7 @@ export interface CloudSaves {
     files: Record<string, CloudFile>;
 }
 
-/** What a device says about a profile. */
-export interface CloudProfileMeta {
+interface ProfileFields {
     id: string;
     name: string;
     /**
@@ -38,7 +37,6 @@ export interface CloudProfileMeta {
     title: string;
     /** What the engine is told to play, such as tr2, or tr1-level for a lone level. */
     mod: string;
-    engine: EngineNumber;
     engineVersion: string;
     createdAt: string;
     lastPlayedAt: string | null;
@@ -46,10 +44,17 @@ export interface CloudProfileMeta {
     updatedAt: string;
 }
 
-export interface CloudProfile extends CloudProfileMeta {
+/**
+ * What a device says about a profile, with the game it is for. One for
+ * TombEngine gives no engine number, so a server from before there was a
+ * second kind of game refuses it, rather than keep it as a profile for TRX.
+ */
+export type CloudProfileMeta<Game extends AnyGame = AnyGame> = ProfileFields & Game;
+
+export type CloudProfile<Game extends AnyGame = AnyGame> = CloudProfileMeta<Game> & {
     /** Its saves, by the game (storage mod) they belong to. */
     saves: Record<string, CloudSaves>;
-}
+};
 
 /** Where a custom level comes from, to download it again on another device. */
 export type CloudLevelSource =
@@ -58,21 +63,24 @@ export type CloudLevelSource =
     /** Files picked on a device, which only come back the same way. */
     | { kind: 'upload'; name: string };
 
-/** A custom level the player added. */
-export interface CloudLevel {
+interface LevelFields {
     /** Its mod in the library, which its profiles name as their title. */
     mod: string;
     name: string;
-    engine: EngineNumber;
     layout: 'custom' | 'level';
     source: CloudLevelSource;
     /** For a lone level, the level the engine starts. */
     startLevel?: string;
     /** What TRCustoms said about it, for its card. */
     summary?: CustomLevelSummary;
-    addedAt: string;
-    updatedAt: string;
 }
+
+/** A custom level the player added. */
+export type CloudLevel<Game extends AnyGame = AnyGame> = LevelFields &
+    Game & {
+        addedAt: string;
+        updatedAt: string;
+    };
 
 /** The menus' look, as the player picked it in the settings. */
 export const CLOUD_THEMES = ['tr1', 'tr2', 'tr3'] as const;
@@ -89,12 +97,20 @@ export interface CloudSettings {
     theme?: CloudSetting<CloudTheme>;
 }
 
-/** GET /api/cloud: everything the cloud holds for the account, without the files' contents. */
-export interface CloudIndex {
+/**
+ * The kinds of game a device plays, as every request to the cloud names them:
+ * "trx", or "trx,ten". The cloud tells it of no others, as it could only get
+ * those wrong. A device that names none is from before there was a second
+ * kind, and hears of TRX's games alone.
+ */
+export const CLOUD_KINDS_HEADER = 'x-engine-kinds';
+
+/** GET /api/cloud: everything the cloud holds for the account that the device plays, without the files' contents. */
+export interface CloudIndex<Game extends AnyGame = AnyGame> {
     account: { provider: 'steam'; id: string };
     settings: CloudSettings;
-    profiles: CloudProfile[];
-    levels: CloudLevel[];
+    profiles: CloudProfile<Game>[];
+    levels: CloudLevel<Game>[];
     /**
      * Profiles deleted from the cloud, with when: a device that has one
      * deletes its copy too, as the saves are one set on every device.
@@ -109,19 +125,20 @@ export interface CloudIndex {
 }
 
 /** PUT /api/cloud/profiles/:id */
-export interface PutProfileRequest extends CloudProfileMeta {
+export type PutProfileRequest<Game extends AnyGame = AnyGame> = CloudProfileMeta<Game> & {
     /** Put back a profile deleted from the cloud; otherwise that answers 410. */
     restore?: boolean;
-}
+};
 
 /** PUT /api/cloud/levels/:mod */
-export interface PutLevelRequest extends Omit<CloudLevel, 'addedAt' | 'updatedAt'> {
-    /**
-     * The player added it on purpose, so it goes back into the cloud even if
-     * it was taken out; a device that merely still has it is answered 410.
-     */
-    restore?: boolean;
-}
+export type PutLevelRequest<Game extends AnyGame = AnyGame> = LevelFields &
+    Game & {
+        /**
+         * The player added it on purpose, so it goes back into the cloud even if
+         * it was taken out; a device that merely still has it is answered 410.
+         */
+        restore?: boolean;
+    };
 
 /** PUT /api/cloud/saves/:profileId/:mod */
 export interface PutSavesRequest {

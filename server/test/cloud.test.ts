@@ -1,5 +1,7 @@
 // @vitest-environment node
 import { createHash } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import type { ApiError } from '../../shared/api.ts';
@@ -259,6 +261,68 @@ describe('the cloud', () => {
         expect((await index(lara)).settings.theme?.value).toBe('tr3');
         expect((await put('tr9', '2026-11-09T10:00:00.000Z')).statusCode).toBe(400);
         expect((await index(winston)).settings).toEqual({});
+    });
+
+    describe('and games of a second kind', () => {
+        const natla = sessionCookies([account('steam', [], { id: '76561198000000003', name: 'Natla' })]);
+        const id = '66666666-6666-4666-8666-666666666666';
+        const title = 'ten-the-jade-coin-3939';
+        const ten = { ...profile(id, { name: 'The Jade Coin', title, mod: title, engineVersion: '2.0.2-5' }), engineKind: 'ten', engine: undefined };
+        const tenLevel = { mod: title, engineKind: 'ten', name: 'The Jade Coin', layout: 'custom', source: { kind: 'trcustoms', levelId: 3939, fileId: 9000, version: 1 } };
+        const put = (url: string, payload: object) => app.inject({ method: 'PUT', url, payload, cookies: natla });
+        /** What a device playing these kinds hears; one from before there were two names none. */
+        const seen = async (kinds?: string) => {
+            const response = await app.inject({ url: '/api/cloud', cookies: natla, headers: kinds === undefined ? {} : { 'x-engine-kinds': kinds } });
+            const { profiles, levels } = response.json<CloudIndex>();
+            return [...profiles, ...levels].map((entry) => entry.name).sort();
+        };
+
+        beforeAll(async () => {
+            await put('/api/cloud/profiles/77777777-7777-4777-8777-777777777777', profile('77777777-7777-4777-8777-777777777777', { name: 'Lara' }));
+            expect((await put(`/api/cloud/profiles/${id}`, ten)).statusCode).toBe(200);
+            expect((await put(`/api/cloud/levels/${title}`, tenLevel)).statusCode).toBe(200);
+        });
+
+        it('keeps them, and tells only devices that play them', async () => {
+            expect(await seen()).toEqual(['Lara']);
+            expect(await seen('trx')).toEqual(['Lara']);
+            expect(await seen('trx,ten')).toEqual(['Lara', 'The Jade Coin', 'The Jade Coin']);
+            expect(await seen('trx, ten')).toEqual(['Lara', 'The Jade Coin', 'The Jade Coin']);
+        });
+
+        it('stores the kind of theirs alone, so an earlier server reads the rest as ever', async () => {
+            const stored = JSON.parse(await readFile(join(fixture.root, 'cloud', 'steam', '76561198000000003', 'index.json'), 'utf8')) as { profiles: Record<string, object>; levels: Record<string, object> };
+            expect(stored.profiles[id]).toMatchObject({ engineKind: 'ten' });
+            expect(stored.profiles[id]).not.toHaveProperty('engine');
+            expect(stored.levels[title]).toMatchObject({ engineKind: 'ten' });
+            expect(stored.profiles['77777777-7777-4777-8777-777777777777']).toMatchObject({ engine: 1 });
+            expect(stored.profiles['77777777-7777-4777-8777-777777777777']).not.toHaveProperty('engineKind');
+        });
+
+        it('keeps their saves, and their kind through every change', async () => {
+            const bytes = Buffer.from('a savegame of TombEngine');
+            await putFile(natla, bytes);
+            const saves = await put(`/api/cloud/saves/${id}/${title}`, { baseRev: 0, files: { 'saves/savegame.0': { hash: hashOf(bytes), size: bytes.length, mtime: 5 } } });
+            expect(saves.statusCode).toBe(200);
+            const renamed = await put(`/api/cloud/profiles/${id}`, { ...ten, name: 'Jade', updatedAt: '2027-02-01T00:00:00.000Z' });
+            expect(renamed.json()).toMatchObject({ name: 'Jade', engineKind: 'ten', saves: { [title]: { rev: 1 } } });
+        });
+
+        it('takes no kind it does not know, nor one entry for two', async () => {
+            expect((await put(`/api/cloud/profiles/${id}`, { ...ten, engineKind: 'tr7' })).statusCode).toBe(400);
+            // What a server from before there were two kinds answers to any of theirs, as they give no engine.
+            expect((await put(`/api/cloud/profiles/${id}`, { ...ten, engineKind: undefined })).statusCode).toBe(400);
+            expect((await put(`/api/cloud/levels/${title}`, { ...tenLevel, engineKind: 'trx', engine: 2 })).statusCode).toBe(409);
+        });
+
+        it('deletes them only for a device that plays them', async () => {
+            const remove = (headers: Record<string, string>) => app.inject({ method: 'DELETE', url: `/api/cloud/titles/${title}`, cookies: natla, headers });
+            expect((await remove({})).json<CloudIndex>().profiles.map((entry) => entry.name)).toEqual(['Lara']);
+            expect(await seen('trx,ten')).toEqual(['Jade', 'Lara', 'The Jade Coin']);
+            const gone = (await remove({ 'x-engine-kinds': 'trx,ten' })).json<CloudIndex>();
+            expect(gone.removedProfiles[id]).toBeDefined();
+            expect(await seen('trx,ten')).toEqual(['Lara']);
+        });
     });
 
     it('refuses other sites', async () => {
