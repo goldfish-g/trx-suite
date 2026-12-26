@@ -32,4 +32,13 @@ describe('engine versions', () => {
         const { offeredEngine } = await withOffered(['1.12-17-g319a4c2'], false);
         expect(await offeredEngine('1.5.0')).toBe('1.5.0');
     });
+
+    it('keeps the files of the builds in use, and of anything that is no TRX build', async () => {
+        const { staysStored } = await import('./versions');
+        const stays = (path: string) => staysStored(`https://tombs.test${path}`, '1.13', ['1.13-13-g1b5bbf2']);
+        expect(stays('/engines/1.13/TRX.wasm')).toBe(true);
+        expect(stays('/engines/1.13-13-g1b5bbf2/TRX.data')).toBe(true);
+        expect(stays('/engines/1.12/TRX.data')).toBe(false);
+        expect(stays('/ten-engines/2.0.2-5/TombEngine.wasm')).toBe(true);
+    });
 });

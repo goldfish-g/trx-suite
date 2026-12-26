@@ -5,7 +5,7 @@
 import { downloadStored, forgetStored, type DownloadProgress, type RetryNotice, type StoredDownload } from '../lib/download';
 import { EnginePackage } from './package';
 import type { CreateTrx } from './types';
-import { loadEngineVersions } from './versions';
+import { loadEngineVersions, staysStored } from './versions';
 
 /** Where earlier versions of the app kept engine builds: Cache Storage, which Safari reads into memory whole. */
 const LEGACY_CACHE = 'trx-engines';
@@ -161,10 +161,8 @@ export async function loadEngine(version: string, options: LoadEngineOptions = {
     }
 }
 
-/** Forgets the files of every engine build but this one and those the server offers. */
+/** Forgets the files of every build of TRX but this one and those the server offers. */
 async function forgetOtherEngines(version: string): Promise<void> {
     const offered = await loadEngineVersions();
-    const root = new URL('/engines/', location.href).href;
-    const keep = [...offered, version].map((name) => new URL(`/engines/${name}/`, location.href).href);
-    await forgetStored((url) => !url.startsWith(root) || keep.some((prefix) => url.startsWith(prefix)));
+    await forgetStored((url) => staysStored(url, version, offered));
 }

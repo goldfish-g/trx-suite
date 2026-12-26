@@ -75,3 +75,13 @@ export async function offeredEngine(version: string): Promise<string> {
     const offered = await loadEngineVersions().catch((): string[] => []);
     return offered.length === 0 || offered.includes(version) ? version : offered[0]!;
 }
+
+/**
+ * Which files the app has stored stay once `version` is loaded: those of the
+ * builds the server offers and of this one, and any that are not a TRX build
+ * at all, such as another engine's, which this one knows nothing about.
+ */
+export function staysStored(url: string, version: string, offered: readonly string[]): boolean {
+    const path = new URL(url).pathname;
+    return !path.startsWith('/engines/') || [...offered, version].some((build) => path.startsWith(`/engines/${build}/`));
+}
