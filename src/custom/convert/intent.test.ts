@@ -120,6 +120,13 @@ describe("a TRX 1.10 game's weapons", () => {
         expect(out.pistols.ammo.infinite).toBe(true);
     });
 
+    it('have the kind the engine went by where the file names none, as TRX refuses a weapon without', () => {
+        const { type: _, ...typeless } = pistols({ infinite: true });
+        const out = mergeWeapons({ LGT_PISTOLS: typeless, LGT_SHOTGUN: { damage: 3 } }, base('tr2', 'weapons.json5'), 10, 2, STOCK_WEAPON_FIELDS);
+        expect(out.pistols.kind).toBe('dual_pistols');
+        expect(out.shotgun.kind).toBe('rifle');
+    });
+
     it('leave out a weapon the builder took out of the file', () => {
         const out = mergeWeapons({ LGT_PISTOLS: pistols({ infinite: true }) }, base('tr3', 'weapons.json5'), 10, 3, STOCK_WEAPON_FIELDS);
         expect(out.uzis).toBeUndefined();

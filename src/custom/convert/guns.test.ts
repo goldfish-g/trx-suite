@@ -4,7 +4,7 @@
 // object's head mesh, one bone on from her torso, and left that object's
 // torso mesh a stand-in; TR1 swapped her torso for the rifle object's.
 import { describe, expect, it } from 'vitest';
-import { withGunsObject } from '../../../converter/client/src/converter/legacy.ts';
+import { dressClassicGame, withGunsObject } from '../../../converter/client/src/converter/legacy.ts';
 import {
     addMeshObject,
     boneOffset,
@@ -36,12 +36,12 @@ type TestObject = { id: number; meshes: number[][]; bones?: Vertex[]; frame?: nu
  * no rooms, the given objects' meshes, bones and first frames, and a tail
  * that must come through unchanged.
  */
-function level(game: 1 | 2, objects: TestObject[]): Uint8Array {
+function level(game: 1 | 2 | 3, objects: TestObject[]): Uint8Array {
     const parts: number[] = [];
     const u32 = (v: number) => parts.push(v & 255, (v >> 8) & 255, (v >> 16) & 255, (v >>> 24) & 255);
     const u16 = (v: number) => parts.push(v & 255, (v >> 8) & 255);
-    u32(game === 1 ? 0x20 : 45);
-    if (game === 2) for (let i = 0; i < 1792; i++) parts.push(0);
+    u32(game === 1 ? 0x20 : game === 2 ? 45 : 0xff180038);
+    if (game >= 2) for (let i = 0; i < 1792; i++) parts.push(0);
     u32(0); // texture pages
     u32(0); // unused
     u16(0); // rooms
@@ -226,5 +226,33 @@ describe('guns object', () => {
         const object = objects.objects.find((o) => o.id === 3)!;
         expect(boneOffset(data, objects, object, 14)).toEqual({ x: 2, y: -198, z: -23 });
         expect(frameRotation(data, objects, object, 14)).toEqual({ x: 64, y: 0, z: 0 });
+    });
+});
+
+describe('Lara in a TR3 level', () => {
+    const LARA = 0;
+    const LARA_SKIN = 315;
+    /** Which Lara each of the 15 meshes of the lara object belongs to, by the marker lara() gave her. */
+    function wears(data: Uint8Array): number[] {
+        const read = readLevelObjects(data)!;
+        const object = read.objects.find((o) => o.id === LARA)!;
+        return Array.from({ length: object.meshCount }, (_, i) => vertices(meshData(data, read, object.firstMesh + i))[0]![0]);
+    }
+    const game = (files: Record<string, Uint8Array>) => [
+        { path: 'games/custom-3/gameflow.json5', data: new TextEncoder().encode(JSON.stringify({ injections: [], levels: Object.keys(files).map((path) => ({ path, sequence: [] })) })) },
+        ...Object.entries(files).map(([path, data]) => ({ path: `games/custom-3/levels/${path}`, data })),
+    ];
+
+    it('is drawn from her skin object, as tomb3.exe drew her, not from the stand-ins of her skeleton', () => {
+        const files = game({ 'paris.tr2': level(3, [{ id: LARA, meshes: Array.from({ length: 15 }, () => standIn) }, { id: LARA_SKIN, meshes: lara(7) }]) });
+        expect(wears(files[1]!.data)).toEqual(new Array(15).fill(9));
+        dressClassicGame(files, 'custom-3', 3);
+        expect(wears(files[1]!.data)).toEqual(new Array(15).fill(7));
+    });
+
+    it('keeps the meshes of her own where a level has no skin object', () => {
+        const files = game({ 'own.tr2': level(3, [{ id: LARA, meshes: lara(4) }]) });
+        dressClassicGame(files, 'custom-3', 3);
+        expect(wears(files[1]!.data)).toEqual(new Array(15).fill(4));
     });
 });
