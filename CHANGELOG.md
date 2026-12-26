@@ -31,6 +31,9 @@ players rely on.
 - Tombs Nexus and TRX for handheld consoles come as packages that PortMaster
   installs, with instructions: see
   [tombs-nexus-portmaster](https://github.com/goldfish-g/tombs-nexus-portmaster).
+- Below the horizon, the sky of old Tomb Raider III levels is black again, as in
+  the original game. It had the colour of the clouds before: pink ground under the
+  evening sky of Missile Panic in Kuru. This needs the new conversion too.
 
 ## 1.1.1 (2026-12-18)
 
