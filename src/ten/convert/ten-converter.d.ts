@@ -11,9 +11,14 @@ declare module 'ten-converter' {
         head?(bytes: number): Promise<Blob>;
     }
 
+    export interface PackagedFile extends GameFile {
+        /** A film converted when it is read: its packets put in another container, or encoded anew. */
+        converted?: { action: string };
+    }
+
     export interface ConvertedGame {
         /** The game's files as its engine wants them. Reading one converts it, which may throw UnplayableGameError. */
-        files: GameFile[];
+        files: PackagedFile[];
         /** What the converter changed, for the console. */
         notes: string[];
     }

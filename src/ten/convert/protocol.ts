@@ -1,5 +1,6 @@
 // What the page and the worker that converts TombEngine games tell each other.
 
+/** In bytes of the archive, of which a film's count for more (run.ts). */
 export interface TenProgress {
     done: number;
     total: number;

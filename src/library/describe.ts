@@ -14,7 +14,7 @@ export function describeProgress(progress: ImportProgress): { fraction: number |
         };
     }
     if (phase === 'converting' && progress.ten === true) {
-        return { fraction, label: total === null ? 'Converting…' : `Converting ${formatBytes(done)} of ${formatBytes(total)}` };
+        return { fraction, label: fraction === null ? 'Converting…' : `Converting ${Math.floor(fraction * 100)}%` };
     }
     if (phase === 'converting') return { fraction, label: `Converting for TRX: ${progress.step ?? 'starting'}…` };
     if (total === null) return { fraction: null, label: 'Reading the archive…' };

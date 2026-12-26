@@ -3,7 +3,7 @@
 // The worker runs this (ten-worker.ts); tests run it with a stand-in for the
 // converter.
 
-import type { ConvertedGame, ConvertHooks, GameFile } from 'ten-converter';
+import type { ConvertedGame, ConvertHooks, GameFile, PackagedFile } from 'ten-converter';
 import type { TenProgress } from './protocol';
 
 export interface TenConversion {
@@ -22,16 +22,22 @@ export interface TenPackage {
     notes: string[];
 }
 
+/** What a film's bytes count for in the progress when it is encoded anew, which takes far longer than another file of its size. */
+const ENCODING_WORK = 10;
+
+const workOf = ({ size, converted }: PackagedFile) => (converted?.action === 'transcode' ? size * ENCODING_WORK : size);
+
 export async function convertInto({ archive, convertGame, store, turn, onProgress }: TenConversion): Promise<TenPackage> {
     let done = 0;
     let total = 0;
-    const sizes = new Map<string, number>();
+    const work = new Map<string, number>();
     const { files, notes } = await convertGame(archive, {
-        // A video takes minutes, the other files of its size a moment.
-        onVideoProgress: (path, fraction) => onProgress({ done: done + (sizes.get(path) ?? 0) * Math.min(1, fraction), total }),
+        onVideoProgress: (path, fraction) => onProgress({ done: done + (work.get(path) ?? 0) * Math.min(1, fraction), total }),
     });
-    for (const file of files) sizes.set(file.path, file.size);
-    total = files.reduce((sum, file) => sum + file.size, 0);
+    for (const file of files) {
+        work.set(file.path, workOf(file));
+        total += workOf(file);
+    }
 
     let sizeBytes = 0;
     for (const file of files) {
@@ -40,7 +46,7 @@ export async function convertInto({ archive, convertGame, store, turn, onProgres
         await store(file.path, blob);
         sizeBytes += blob.size;
         // By the size it had in the archive: a converted file's is known only now.
-        done += file.size;
+        done += workOf(file);
         onProgress({ done, total });
     }
     return { sizeBytes, fileCount: files.length, notes };

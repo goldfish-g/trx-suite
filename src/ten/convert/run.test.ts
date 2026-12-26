@@ -1,12 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { ConvertHooks, GameFile } from 'ten-converter';
+import type { ConvertHooks, GameFile, PackagedFile } from 'ten-converter';
 import type { TenProgress } from './protocol';
 import { convertInto, type TenConversion } from './run';
 
 const file = (path: string, content: string, read?: () => Promise<Blob>): GameFile => ({ path, size: content.length, read: read ?? (async () => new Blob([content])) });
 
 /** Runs a conversion whose converter gives these files, and tells what was kept and said. */
-function conversion(files: GameFile[], overrides: Partial<TenConversion> = {}) {
+function conversion(files: PackagedFile[], overrides: Partial<TenConversion> = {}) {
     const kept = new Map<string, string>();
     const progress: TenProgress[] = [];
     let hooks: ConvertHooks = {};
@@ -32,16 +32,14 @@ describe('convertInto', () => {
         expect(progress).toEqual([{ done: 4, total: 9 }, { done: 9, total: 9 }]);
     });
 
-    it('counts a video as it converts', async () => {
-        const running = conversion([
-            file('a.txt', 'ab'),
-            file('FMV/intro.mp4', '0123456789', async () => {
-                running.hooks().onVideoProgress!('FMV/intro.mp4', 0.5);
-                return new Blob(['short']);
-            }),
-        ]);
+    it('counts a film as it is encoded anew, and for more than another file of its size', async () => {
+        const film = file('FMV/intro.mp4', '0123456789', async () => {
+            running.hooks().onVideoProgress!('FMV/intro.mp4', 0.5);
+            return new Blob(['short']);
+        });
+        const running = conversion([file('a.txt', 'ab'), { ...file('FMV/kept.mp4', 'abc'), converted: { action: 'remux' } }, { ...film, converted: { action: 'transcode' } }]);
         await running.done;
-        expect(running.progress.map((step) => step.done)).toEqual([2, 7, 12]);
+        expect(running.progress).toEqual([2, 5, 55, 105].map((done) => ({ done, total: 105 })));
     });
 
     it('reads one file at a time, each once it is its turn', async () => {
