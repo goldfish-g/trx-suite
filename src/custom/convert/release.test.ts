@@ -76,6 +76,18 @@ describe('levels Lara comes back to', () => {
     });
 });
 
+describe("a level's own colors", () => {
+    it('are hex text, as TRX since 1.11 stops at the list of channels its documentation shows', async () => {
+        const levels = [
+            { ...FLOW.levels[0], fog_color: [0, 0.5, 1], water_color: [0.6, 1, 1] },
+            { ...FLOW.levels[1], fog_color: '#102030' },
+        ];
+        const read = await convert(game('TRX 1.10', { 'gameflow.json5': JSON.stringify({ ...FLOW, levels }) }), 'custom-fog');
+        const [hub, side] = JSON.parse(read('gameflow.json5')!).levels;
+        expect([hub.fog_color, hub.water_color, side.fog_color]).toEqual(['#0080FF', '#99FFFF', '#102030']);
+    });
+});
+
 describe("Lara's allies in a builder's script", () => {
     const ally = 'trx.creatures.add_ally(trx.catalog.objects.monkey)';
 
