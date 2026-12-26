@@ -58,6 +58,9 @@ players rely on.
   game they were made for: rain in Hindenburg 2, snow in Ice Heart 1. The cold, floors
   that electrocute, rapids, and the colour of the water are back with it. This needs
   the new conversion too.
+- The boat at the start of The Legend Of Hawksmoor Demo is lit again. It was black, and
+  objects in seven other old Tomb Raider III games came out too dark or too bright the
+  same way. This needs the new conversion too.
 - Old Tomb Raider II levels start with the lighting contrast of the original game.
   Bright walls were washed out before, and Lara's skin was pale yellow in some of
   them. Graphics, Rendering, Lighting contrast still changes it. A contrast chosen in

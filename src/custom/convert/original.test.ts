@@ -1,12 +1,13 @@
 // Games made for the original programs that said nothing of their own about
 // what TRX has to know or takes another way: the order of the levels, which
 // tombati.exe has built in, the frame of an animation that has none, the
-// colours of plain faces, a sound table longer than usual, and a sunset the
-// script does not turn on.
+// colours of plain faces, a sound table longer than usual, a sunset the
+// script does not turn on, and the light of objects TRX moves into another room.
 import { describe, expect, it } from 'vitest';
 import { keepPlainColours } from '../../../converter/client/src/converter/colours.ts';
 import { addMissingFrames } from '../../../converter/client/src/converter/frames.ts';
 import { setupCustomGameflow } from '../../../converter/client/src/converter/gameflow.ts';
+import { keepObjectLight } from '../../../converter/client/src/converter/objectlight.ts';
 import { settleSoundTables } from '../../../converter/client/src/converter/soundtable.ts';
 import { endSunsets } from '../../../converter/client/src/converter/sunset.ts';
 import type { MappedFile } from '../../../converter/client/src/converter/types.ts';
@@ -215,5 +216,102 @@ describe('a sunset', () => {
         const notes = endSunsets(out, mod, 2, []);
         expect(names.map((name) => out.find((file) => file.path === `games/${mod}/levels/${name}`)!.data)).toEqual([level(0), level(3)]);
         expect(notes).toHaveLength(1);
+    });
+});
+
+describe('the light of an animating object', () => {
+    const NONE = 255;
+    type Light = { at: [number, number, number]; color: number[]; intensity: number; falloff: number };
+    type Room = { ambient: number; z?: number; floor: number; ceiling: number; below?: number; above?: number; behind?: number; split?: boolean; lights?: Light[]; sun?: number[]; water?: boolean };
+    type Box = [number, number, number, number, number, number];
+
+    /** A Tomb Raider III level of rooms three blocks wide and long, and objects of a slot, a room, a place and a light of their own or none. Slot 351 has a box around it. */
+    function level(rooms: Room[], objects: [number, number, [number, number, number], number?][], box?: Box, turn = 0): Uint8Array {
+        // Floor data: nothing, then two words for the wall into each room, then two for a split floor.
+        const floorData = [0, ...rooms.flatMap((_, i) => [0x8001, i]), 0x8007, 0];
+        const room = ({ ambient, z = 0, floor, ceiling, below = NONE, above = NONE, behind, split, lights = [], sun, water }: Room): number[] => [
+            ...s32(0, z, 0, 0, 0), ...s16(0), ...s16(3, 3), // place, mesh, portals, size
+            ...Array.from({ length: 9 }, (_, i) => [
+                // The wall at the far end leads into the room behind it.
+                ...s16(split ? 1 + rooms.length * 2 : i % 3 === 2 && behind !== undefined ? 1 + behind * 2 : 0, 0), below, (floor / 256) & 255, above, (ceiling / 256) & 255,
+            ]).flat(),
+            ...s16(ambient, 0, lights.length + (sun ? 1 : 0)),
+            ...lights.flatMap((light) => [...s32(...light.at), ...light.color, 0, ...s32(light.intensity, light.falloff)]),
+            ...(sun ? [...s32(0, 0, 0), ...sun, 1, ...s16(0, 1000, 0, 0)] : []),
+            ...s16(0, -1, water ? 1 : 0), ...zeros(3),
+        ];
+        return Uint8Array.from([
+            ...s32(0xff180038), ...zeros(1792), ...s32(0, 0), ...s16(rooms.length), ...rooms.flatMap(room),
+            ...s32(floorData.length), ...s16(...floorData), ...zeros(4 * 2), // meshes
+            ...s32(box ? 1 : 0), ...(box ? zeros(32) : []), ...zeros(4 * 4), // animations, and what belongs to them
+            ...s32(box ? 6 : 0), ...s16(...(box ?? [])), // frames
+            ...s32(box ? 1 : 0), ...(box ? [...s32(351), ...zeros(14)] : []), ...zeros(4 * 9), // objects, and up to the textures
+            ...s32(objects.length), ...objects.flatMap(([id, at, place, shade = -1]) => [...s16(id, at), ...s32(...place), ...s16(turn, shade, -1, 0x3e00)]),
+        ]);
+    }
+
+    const LAMP: Light = { at: [1536, -512, 1536], color: [128, 64, 0], intensity: 8191, falloff: 4096 };
+    const lit: Room = { ambient: 0x1fff - 32 * 63, floor: 0, ceiling: -1024, above: 1, lights: [LAMP] };
+    const dark: Room = { ambient: 0x1fff, floor: -1024, ceiling: -2048, below: 0 };
+    const UNDER_THE_CEILING: [number, number, number] = [1536, -1024, 1536];
+
+    function keep(data: Uint8Array, upload: MappedFile[] = [], game = 3, water_color?: string) {
+        const files: MappedFile[] = [{ path: `games/${mod}/levels/a.tr2`, data }];
+        const notes = keepObjectLight(files, mod, game, upload, { levels: [{ file: 'a.tr2', conditions: { water_color } }], cutscenes: [], brightRain: false });
+        return { data: files[0]!.data, notes };
+    }
+
+    it('stays that of the room it was put into, where TRX finds a dark one above it (TRCustoms 3603)', () => {
+        const done = keep(level([lit, dark], [[351, 0, UNDER_THE_CEILING], [100, 0, UNDER_THE_CEILING]]));
+        // 64 from everywhere, 61 from the lamp a half block away, and half of the lamp's colour, in steps of eight.
+        const [red, green, blue] = [187, 155.9, 125].map((part) => Math.round(part / 8));
+        expect(done.data).toEqual(level([lit, dark], [[351, 0, UNDER_THE_CEILING, red! | (green! << 5) | (blue! << 10)], [100, 0, UNDER_THE_CEILING]]));
+        expect(done.notes).toEqual(['Kept the light of 1 animating object of a.tr2, which TRX moves into another room.']);
+    });
+
+    it('stays the same behind the wall of its room, and counts the sun', () => {
+        const rooms: Room[] = [{ ...lit, above: NONE, lights: [], sun: [80, 80, 80], behind: 1 }, { ...dark, z: 1024, floor: 0, ceiling: -1024, below: NONE }];
+        const behind: [number, number, number] = [1536, -512, 2560];
+        const part = Math.round((64 + 40) / 8);
+        expect(keep(level(rooms, [[349, 0, behind]])).data).toEqual(level(rooms, [[349, 0, behind, part * 0x421]]));
+    });
+
+    it('is that at the middle of the object, however it is turned', () => {
+        const long: Box = [0, 0, -512, -512, 0, 2048];
+        const at = (x: number): Room => ({ ...lit, lights: [{ ...LAMP, at: [x, -1536, 1536] }] });
+        const [near, far] = [at(2560), at(512)].map((room) => keep(level([room, dark], [[351, 0, UNDER_THE_CEILING]], long, 0x4000)).data);
+        // The lamp is right at the middle: 64 and 64 from everywhere, and half of its colour.
+        const [red, green, blue] = [191.9, 159.9, 127.9].map((part) => Math.round(part / 8));
+        expect(near).toEqual(level([at(2560), dark], [[351, 0, UNDER_THE_CEILING, red! | (green! << 5) | (blue! << 10)]], long, 0x4000));
+        expect(far).not.toEqual(level([at(512), dark], [[351, 0, UNDER_THE_CEILING, red! | (green! << 5) | (blue! << 10)]], long, 0x4000));
+    });
+
+    it('makes up for the colour of the water under an object, and not of the water it is in (3643, 3079)', () => {
+        const dry: Room = { ...dark, ambient: lit.ambient, below: 1 };
+        const flooded: Room = { ambient: 0x1fff, floor: 0, ceiling: -1024, above: 0, water: true };
+        const low: [number, number, number] = [1536, -896, 1536];
+        const over = (box: Box, color?: string) => keep(level([dry, flooded], [[351, 0, low]], box), [], 3, color).data;
+        const [above, inside]: Box[] = [[0, 0, -1024, 0, 0, 0], [0, 0, 0, 512, 0, 0]];
+        const own = (red: number, green: number, blue: number, box: Box) => level([dry, flooded], [[351, 0, low, red | (green << 5) | (blue << 10)]], box);
+        expect(over(above!, '#CCFF80')).toEqual(own(10, 8, 16, above!));
+        expect(over(above!)).toEqual(own(16, 9, 8, above!));
+        expect(over(inside!, '#CCFF80')).toEqual(own(8, 8, 8, inside!));
+    });
+
+    it('is left alone where TRX has the same light, or the object its own', () => {
+        const same: Room = { ...dark, ambient: lit.ambient, lights: [LAMP] };
+        for (const data of [
+            level([lit, same], [[351, 0, UNDER_THE_CEILING]]),
+            level([lit, dark], [[351, 0, UNDER_THE_CEILING, 0x1234]]),
+            level([lit, dark], [[351, 0, [1536, -512, 1536]], [355, 0, UNDER_THE_CEILING]]),
+            level([{ ...lit, split: true }, dark], [[351, 0, UNDER_THE_CEILING]]),
+            Uint8Array.of(1, 2, 3),
+        ]) expect(keep(data)).toEqual({ data, notes: [] });
+    });
+
+    it('is up to the author in a game made with TRX', () => {
+        const data = level([lit, dark], [[351, 0, UNDER_THE_CEILING]]);
+        expect(keep(data, TRX_GAME)).toEqual({ data, notes: [] });
+        expect(keep(data, [], 2)).toEqual({ data, notes: [] });
     });
 });
