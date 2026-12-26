@@ -20,6 +20,7 @@ export interface Fixture {
     root: string;
     dataDir: string;
     enginesDir: string;
+    tenEnginesDir: string;
     staticDir: string;
     cleanup(): Promise<void>;
 }
@@ -33,6 +34,7 @@ export async function makeFixture(): Promise<Fixture> {
     const root = await mkdtemp(join(tmpdir(), 'trx-suite-test-'));
     const dataDir = join(root, 'data');
     const enginesDir = join(dataDir, 'engines');
+    const tenEnginesDir = join(dataDir, 'ten-engines');
     const staticDir = join(root, 'dist');
 
     await put(
@@ -64,6 +66,8 @@ export async function makeFixture(): Promise<Fixture> {
     await put(join(enginesDir, '1.5.0', 'trx-engine.js'), 'export default 1;');
     await put(join(enginesDir, '1.10.0', 'trx-engine.js'), 'export default 2;');
     await put(join(enginesDir, '1.4.0', 'trx-engine.js'), 'export default 0;');
+    for (const version of ['2.0.2-9-gfeed123', '2.0.2-70-g5d37bc8', '2.0.2-69-g0f00260']) await put(join(tenEnginesDir, version, 'TombEngine.wasm'), Buffer.from([0, 97, 115, 109]));
+    await mkdir(join(tenEnginesDir, '.coming'), { recursive: true });
 
     await put(join(staticDir, 'index.html'), INDEX_HTML);
     await put(join(staticDir, 'assets', 'index-abc123.js'), 'console.log("app");');
@@ -71,7 +75,7 @@ export async function makeFixture(): Promise<Fixture> {
     await put(join(staticDir, 'manifest.webmanifest'), '{"name":"Tombs Nexus"}');
     await put(join(staticDir, '.env'), 'SECRET=hunter2');
 
-    return { root, dataDir, enginesDir, staticDir, cleanup: () => rm(root, { recursive: true, force: true }) };
+    return { root, dataDir, enginesDir, tenEnginesDir, staticDir, cleanup: () => rm(root, { recursive: true, force: true }) };
 }
 
 export const TEST_SECRET = 'a-test-secret-that-is-long-enough-to-sign';
@@ -85,6 +89,7 @@ export function testConfig(fixture: Fixture, overrides: Partial<Config> = {}): C
         steamApiKey: 'STEAM-KEY',
         dataDir: fixture.dataDir,
         enginesDir: fixture.enginesDir,
+        tenEnginesDir: fixture.tenEnginesDir,
         staticDir: fixture.staticDir,
         authMock: false,
         httpsKeyFile: undefined,

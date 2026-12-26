@@ -16,6 +16,8 @@ export interface Config {
     /** Holds catalog.json; paths inside it resolve against this. */
     dataDir: string;
     enginesDir: string;
+    /** The builds of TombEngine, for the games made with it. */
+    tenEnginesDir: string;
     /** The built page (vite build output). */
     staticDir: string;
     /** Offers POST /api/auth/mock, for end-to-end tests. Never in production. */
@@ -161,6 +163,7 @@ export function loadConfig(env: NodeJS.ProcessEnv, cwd = process.cwd()): LoadedC
             steamApiKey,
             dataDir,
             enginesDir: resolve(cwd, nonEmpty(env.ENGINES_DIR) ?? resolve(dataDir, 'engines')),
+            tenEnginesDir: resolve(cwd, nonEmpty(env.TEN_ENGINES_DIR) ?? resolve(dataDir, 'ten-engines')),
             staticDir: resolve(cwd, nonEmpty(env.STATIC_DIR) ?? 'dist'),
             authMock,
             httpsKeyFile: httpsKeyFile && resolve(cwd, httpsKeyFile),

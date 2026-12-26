@@ -59,7 +59,7 @@ export interface Context {
 }
 
 /** Paths the page's client-side routes must never shadow. */
-const SERVER_PATHS = /^\/(?:api|auth|engines|flyby|ring|sfx)(?:\/|$)/;
+const SERVER_PATHS = /^\/(?:api|auth|engines|ten-engines|flyby|ring|sfx)(?:\/|$)/;
 const API_PATHS = /^\/api(?:\/|$)/;
 /** Vite fingerprints everything under /assets, so a name never changes meaning. */
 const IMMUTABLE = 'public, max-age=31536000, immutable';

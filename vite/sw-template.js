@@ -182,12 +182,12 @@ self.addEventListener('fetch', (event) => {
     // Sign-in, the catalog and game downloads need the server, and the app
     // keeps its own copies of what it must know offline.
     if (path.startsWith('/api/') || path.startsWith('/auth/')) return;
-    if (path === '/engines/manifest.json' || path === '/flyby/manifest.json' || path === '/ring/manifest.json' || path === '/sfx/manifest.json') {
+    if (/^\/(?:engines|ten-engines|flyby|ring|sfx)\/manifest\.json$/.test(path)) {
         event.respondWith(networkFirst(event));
         return;
     }
     // Engine builds are large; the app stores them itself, resumably.
-    if (path.startsWith('/engines/')) return;
+    if (path.startsWith('/engines/') || path.startsWith('/ten-engines/')) return;
     // Flyby levels and ring models: their names change when they do.
     if (path.startsWith('/flyby/') || path.startsWith('/ring/') || path.startsWith('/sfx/')) {
         event.respondWith(cacheFirst(request, RUNTIME));

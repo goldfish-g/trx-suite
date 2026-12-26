@@ -28,6 +28,33 @@ async function engineVersions(enginesDir: string): Promise<string[]> {
     }
 }
 
+/** How many builds of TombEngine are offered: the newest, and the one before it to go back to. */
+const TEN_BUILDS = 2;
+
+/** An engine's builds, each in a directory named after its version, and their list; `offered` is how many of the newest it names. */
+function registerEngine(app: FastifyInstance, prefix: string, dir: string, offered?: number): void {
+    app.get(`${prefix}/manifest.json`, async (request, reply) => {
+        const path = join(dir, 'manifest.json');
+        const stats = await statFile(path);
+        if (stats) return sendFile(request, reply, path, stats, { cacheControl: NO_CACHE });
+        const versions = await engineVersions(dir);
+        return { versions: offered === undefined ? versions : versions.slice(-offered) };
+    });
+
+    app.get(`${prefix}/*`, async (request, reply) => {
+        const path = resolveInside(dir, requestPath(request).slice(prefix.length + 1));
+        const stats = path && (await statFile(path));
+        if (!path || !stats) throw notFound();
+        // An address naming the file's version, ?v=, always means that file,
+        // so the browser may keep it, and Chrome with it the machine code it
+        // compiles from the engine's WebAssembly. Any other version, such as
+        // one from before the file changed, has to ask again.
+        const version = new URL(request.url, 'http://localhost').searchParams.get('v');
+        const current = version !== null && version.includes(versionTagOf(stats));
+        return sendFile(request, reply, path, stats, { cacheControl: current ? IMMUTABLE : NO_CACHE });
+    });
+}
+
 export function registerContentRoutes(app: FastifyInstance, context: Context): void {
     const { config, loadCatalog } = context;
 
@@ -54,25 +81,9 @@ export function registerContentRoutes(app: FastifyInstance, context: Context): v
         return sendFile(request, reply, archive.path, stats, { cacheControl: 'private, no-cache' });
     });
 
-    app.get('/engines/manifest.json', async (request, reply) => {
-        const path = join(config.enginesDir, 'manifest.json');
-        const stats = await statFile(path);
-        if (stats) return sendFile(request, reply, path, stats, { cacheControl: NO_CACHE });
-        return { versions: await engineVersions(config.enginesDir) };
-    });
-
-    app.get('/engines/*', async (request, reply) => {
-        const path = resolveInside(config.enginesDir, requestPath(request).slice('/engines/'.length));
-        const stats = path && (await statFile(path));
-        if (!path || !stats) throw notFound();
-        // An address naming the file's version, ?v=, always means that file,
-        // so the browser may keep it, and Chrome with it the machine code it
-        // compiles from the engine's WebAssembly. Any other version, such as
-        // one from before the file changed, has to ask again.
-        const version = new URL(request.url, 'http://localhost').searchParams.get('v');
-        const current = version !== null && version.includes(versionTagOf(stats));
-        return sendFile(request, reply, path, stats, { cacheControl: current ? IMMUTABLE : NO_CACHE });
-    });
+    registerEngine(app, '/engines', config.enginesDir);
+    // Offered or not (TEN_GAMES), so games already installed keep playing.
+    registerEngine(app, '/ten-engines', config.tenEnginesDir, TEN_BUILDS);
 
     app.get('/flyby/manifest.json', async () => flybyManifest(await loadCatalog()));
 

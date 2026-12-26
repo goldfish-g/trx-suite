@@ -272,6 +272,15 @@ describe('/engines', () => {
         expect((await app.inject({ url: '/engines/1.5.0/TRX.wasm?v=unknown' })).headers['cache-control']).toBe('no-cache');
     });
 
+    it('offers the last two builds of TombEngine, from a place of their own, also where its games are off', async () => {
+        const response = await app.inject({ url: '/ten-engines/manifest.json' });
+        expect(response.json()).toEqual({ versions: ['2.0.2-69-g0f00260', '2.0.2-70-g5d37bc8'] });
+        const wasm = await app.inject({ url: '/ten-engines/2.0.2-70-g5d37bc8/TombEngine.wasm' });
+        expect(wasm.statusCode).toBe(200);
+        expect(wasm.headers['content-type']).toBe('application/wasm');
+        expect((await app.inject({ url: '/ten-engines/..%2Fcatalog.json' })).statusCode).toBe(404);
+    });
+
     it('stays inside the engines directory', async () => {
         for (const url of ['/engines/..%2Fcatalog.json', '/engines/%2e%2e/catalog.json', '/engines/1.5.0', '/engines/1.5.0/nope.js']) {
             expect((await app.inject({ url })).statusCode, url).toBe(404);
