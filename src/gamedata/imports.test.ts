@@ -1,0 +1,97 @@
+// What a download that was stopped, or was no archive, leaves behind.
+
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+
+type Kept = Record<string, unknown>;
+
+/** The library in memory: what is kept, by store and key. */
+let stores: Record<string, Map<string, Kept>>;
+const KEYS: Record<string, string[]> = { gamedata: ['id'], files: ['gamedataId', 'path'], partials: ['key'], partialParts: ['key', 'index'] };
+vi.mock('../lib/db', () => {
+    const put = async (name: string, value: Kept) => void stores[name]!.set(KEYS[name]!.map((part) => value[part]).join('|'), value);
+    const remove = async (name: string, key: unknown) => void stores[name]!.delete([key].flat().join('|'));
+    async function* cursors(name: string, wanted: (entry: Kept) => boolean) {
+        for (const [key, value] of [...stores[name]!]) if (wanted(value)) yield { value, delete: async () => void stores[name]!.delete(key) };
+    }
+    const objectStore = (name: string) => ({
+        put: (value: Kept) => put(name, value),
+        delete: (key: unknown) => remove(name, key),
+        iterate: (range: { lower: [string, number] }) => cursors(name, (entry) => entry.key === range.lower[0]),
+        index: () => ({ iterate: (id: string) => cursors(name, (entry) => entry.gamedataId === id) }),
+    });
+    const db = {
+        get: async (name: string, key: unknown) => stores[name]!.get([key].flat().join('|')),
+        put,
+        delete: remove,
+        transaction: (names: string | string[]) => ({ objectStore, store: objectStore([names].flat()[0]!), done: Promise.resolve() }),
+    };
+    return { getDb: async () => db, newId: () => 'game' };
+});
+vi.mock('../stats/report', () => ({ reportInstall: () => {} }));
+
+beforeEach(() => {
+    vi.resetModules();
+    stores = Object.fromEntries(['gamedata', 'files', 'partials', 'partialParts', 'levelinfo', 'profiles'].map((name) => [name, new Map()]));
+    vi.stubGlobal('IDBKeyRange', { bound: (lower: unknown) => ({ lower }) });
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+});
+afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+});
+
+const install = async () => {
+    const { importGameData } = await import('./imports');
+    const source = { kind: 'trcustoms' as const, levelId: 1, fileId: 2, version: 1, url: '/api/trcustoms/files/2' };
+    return importGameData({ name: 'A level', mod: 'custom-a-level-1', engine: 1, layout: 'level', source, startLevel: 'a.phd' }, { kind: 'download' });
+};
+const settled = async () => {
+    const { useImports } = await import('./imports');
+    await vi.waitFor(() => expect(useImports.getState().progress).toEqual({}));
+};
+const leftOfDownloads = () => stores.partials!.size + stores.partialParts!.size;
+
+/** A tar archive with one file in it. */
+function tar(name: string, data: string): Uint8Array<ArrayBuffer> {
+    const bytes = new Uint8Array(2048);
+    const write = (text: string, at: number) => bytes.set(new TextEncoder().encode(text), at);
+    write(name, 0);
+    write(data.length.toString(8).padStart(11, '0'), 124);
+    write('0', 156);
+    write('ustar', 257);
+    write(data, 512);
+    return bytes;
+}
+
+it('leaves nothing of a download that is stopped', async () => {
+    vi.stubGlobal('fetch', async (_url: string, { signal }: RequestInit) => {
+        const body = new ReadableStream({
+            start(controller) {
+                controller.enqueue(new TextEncoder().encode('a piece of it'));
+                signal!.addEventListener('abort', () => controller.error(signal!.reason));
+            },
+        });
+        return new Response(body);
+    });
+    const { id } = await install();
+    const { removeGameData, useImports } = await import('./imports');
+    await vi.waitFor(() => expect(useImports.getState().progress[id]?.done).toBe(13));
+    await removeGameData(id);
+    // The download notices the stop on its own time.
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(stores.gamedata!.size + leftOfDownloads()).toBe(0);
+});
+
+it('downloads what was no archive afresh when it is tried again', async () => {
+    const answers: BodyInit[] = ['<h1>Come back later</h1>', tar('a.phd', 'a level')];
+    vi.stubGlobal('fetch', async () => new Response(answers.shift()));
+    const { id } = await install();
+    await settled();
+    expect(stores.gamedata!.get(id)).toMatchObject({ status: 'failed', error: 'This is not a zip, RAR, tar or tar.gz archive.' });
+    expect(leftOfDownloads()).toBe(0);
+    const { retryImport } = await import('./imports');
+    await retryImport(id);
+    await settled();
+    expect(stores.gamedata!.get(id)).toMatchObject({ status: 'ready', fileCount: 1 });
+    expect(answers).toEqual([]);
+});
