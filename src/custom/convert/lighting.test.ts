@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { detectGameVersion, processFiles } from '../../../converter/client/src/converter/gamedata.ts';
 import { setupCustomGameflow } from '../../../converter/client/src/converter/gameflow.ts';
 import { migrateToCurrentTRX } from '../../../converter/client/src/converter/migrate.ts';
+import { blackenSkies } from '../../../converter/client/src/converter/sky.ts';
 import type { MappedFile } from '../../../converter/client/src/converter/types.ts';
 
 const encoder = new TextEncoder();
@@ -108,12 +109,68 @@ describe('a brightness chosen before TRX had lighting models', () => {
     });
 });
 
+describe('a level for the original program', () => {
+    /** What the players of a game start from, and the notes about its light. */
+    async function start(files: MappedFile[], game: 1 | 2 | 3 = 3) {
+        const mod = 'custom-light';
+        const { mapped } = processFiles(files, mod);
+        const flow = await setupCustomGameflow(mapped, mod, game, false, 'Test');
+        const { files: out, notes } = await migrateToCurrentTRX(flow, { modDir: mod, gameVersion: game, upload: files });
+        const read = (name: string) => {
+            const file = out.find((f) => f.path === `games/${mod}/${name}`);
+            return file === undefined ? undefined : JSON.parse(decoder.decode(file.data));
+        };
+        return { settings: read('starting_settings.json5'), enforced: read('gameflow.json5').enforced_config, notes: notes.filter((note) => /lighting/i.test(note)) };
+    }
+    const game = (data: Uint8Array): MappedFile[] => [
+        { path: 'Game/tomb3.exe', data: executable('1.0.0.1') },
+        { path: 'Game/data/antarc.tr2', data },
+    ];
+
+    it('starts with the light of the PC in Tomb Raider III, which the player may change', async () => {
+        const { settings, enforced, notes } = await start(game(TR3_LEVEL));
+        expect(settings).toEqual({ lighting_curve: 'flat' });
+        expect(enforced?.lighting_curve).toBeUndefined();
+        expect(notes).toHaveLength(1);
+    });
+
+    it('keeps the settings its archive came with beside it, and a light they name', async () => {
+        const came = (settings: Record<string, unknown>) => start([...game(TR3_LEVEL), { path: 'Game/cfg/TR3X.json5', data: json(settings) }]);
+        expect((await came({ fov_value: 70, gamma: 2.0 })).settings).toEqual({ fov_value: 70, gamma: 2.0, lighting_curve: 'flat' });
+        const named = await came({ fov_value: 70, lighting_curve: 'saturate' });
+        expect(named.settings).toEqual({ fov_value: 70, lighting_curve: 'saturate' });
+        expect(named.notes).toEqual([]);
+    });
+
+    it('starts with the contrast of the original in Tomb Raider II (TRCustoms 2186, 2408)', async () => {
+        const { settings, enforced, notes } = await start(game(TR2_LEVEL), 2);
+        expect(settings).toEqual({ lighting_contrast: 'low' });
+        expect(enforced?.lighting_contrast).toBeUndefined();
+        expect(notes).toHaveLength(1);
+        const named = await start([...game(TR2_LEVEL), { path: 'Game/cfg/TR2X.json5', data: json({ fov_value: 70, lighting_contrast: 'high' }) }], 2);
+        expect(named.settings).toEqual({ fov_value: 70, lighting_contrast: 'high' });
+        expect(named.notes).toEqual([]);
+    });
+
+    it('starts as TRX does in Tomb Raider I, and in a Tomb Raider II game made with TRX', async () => {
+        const first = await start([{ path: 'Game/tombati.exe', data: executable('1.0.0.1') }, { path: 'Game/data/level1.phd', data: level(0x20) }], 1);
+        expect(first.settings).toBeUndefined();
+        expect(await convert({ engine: 'TRX 1.12', shaders: NEW_SHADERS, game: 2 })).toEqual({ enforced: undefined, settings: undefined });
+    });
+});
+
 describe('the lighting stays as it is', () => {
     it('for a brightness chosen on an engine with lighting models, development builds among them', async () => {
         const enforced = { game_brightness: 1.3, gamma: 2.0 };
         for (const engine of ['TRX 1.12', 'TRX 1.10.2-304-g1f5f941']) {
             const out = await convert({ engine, shaders: NEW_SHADERS, enforced, settings: enforced });
             expect(out).toEqual({ enforced, settings: enforced });
+        }
+    });
+
+    it('for a game made with TRX that changes nothing about it', async () => {
+        for (const engine of ['TRX 1.9.3', 'TRX 1.12']) {
+            expect(await convert({ engine, shaders: engine === 'TRX 1.12' ? NEW_SHADERS : OLD_SHADERS })).toEqual({ enforced: undefined, settings: undefined });
         }
     });
 
@@ -133,5 +190,110 @@ describe('the lighting stays as it is', () => {
     it('in Tomb Raider I and II, which have no lighting models', async () => {
         const settings = { game_brightness: 1.5, gamma: 2.0 };
         expect(await convert({ game: 2, enforced: settings, settings })).toEqual({ enforced: settings, settings });
+    });
+});
+
+// The sky of Tomb Raider III below the horizon: the original program paints it
+// black when it loads a level, TRX shows the colour of the file.
+describe('the sky below the horizon', () => {
+    const mod = 'custom-sky';
+    const SKY = 355;
+    const BLACK = 5;
+    const PINK = 68;
+
+    const s16 = (...values: number[]): number[] => values.flatMap((v) => [v & 255, (v >> 8) & 255]);
+    const s32 = (...values: number[]): number[] => values.flatMap((v) => [...s16(v & 65535), ...s16(v >>> 16)]);
+    const zeros = (n: number): number[] => new Array<number>(n).fill(0);
+    const times = <T,>(n: number, value: T): T[] => new Array<T>(n).fill(value);
+
+    interface Sample { game?: 2 | 3; object?: number; triangles?: number[]; black?: number }
+
+    /** A level without rooms, whose one object has a textured quad, a plain one and plain triangles of these colours. */
+    function sample({ game = 3, object = SKY, triangles = times(32, PINK), black = BLACK }: Sample = {}): Uint8Array {
+        const palette = Array.from({ length: 256 }, (_, i) => (i === black ? zeros(4) : i === PINK ? [0xc0, 0x70, 0x48, 0] : [0, 0, 8, 0])).flat();
+        const face = (corners: number, colour: number): number[] => [...zeros(corners * 2), 156, colour];
+        const mesh = [
+            ...zeros(10), ...s16(1), ...zeros(6), ...s16(-1), ...zeros(2), // a vertex and its shade
+            ...s16(1), ...face(4, 1), ...s16(0), ...s16(1), ...face(4, PINK), ...s16(triangles.length), ...triangles.flatMap((colour) => face(3, colour)),
+        ];
+        return Uint8Array.from([
+            ...s32(game === 2 ? 45 : 0xff180038), ...zeros(768), ...palette, ...s32(0, 0), ...s16(0), // palettes, pages, rooms
+            ...s32(0), ...s32(mesh.length / 2), ...mesh, ...s32(1, 0), // floor data, the mesh and its pointer
+            ...zeros(6 * 4), // animations to frames
+            ...s32(1), ...s32(object), ...s16(1, 0), ...zeros(10), // the object
+        ]);
+    }
+
+    /** The original program's script, with nothing but these level files. */
+    function script(levels: string[]): Uint8Array {
+        const block = (names: string[]): number[] => {
+            const texts = names.map((name) => [...encoder.encode(name), 0]);
+            return [...s16(...texts.map((_, i) => texts.slice(0, i).flat().length)), ...s16(texts.flat().length), ...texts.flat()];
+        };
+        return Uint8Array.from([
+            ...s32(3), ...zeros(256), ...s16(124), ...zeros(64), ...s16(levels.length), ...zeros(58), // options
+            ...block(levels), ...block([]), ...block([]), ...block([]), ...block(levels), ...block([]), // titles, pictures, films, files, scenes
+            ...zeros((levels.length + 1) * 2), ...s16(2, 9), // where each level's sequence starts, and one that ends at once
+        ]);
+    }
+
+    interface Game { gameVersion?: number; upload?: string[]; name?: string; levels?: string[] }
+
+    function convert(data: Uint8Array, { gameVersion = 3, upload = [], name = 'a.tr2', levels }: Game = {}) {
+        const sky: MappedFile = { path: `games/${mod}/levels/${name}`, data };
+        const files = [...(levels ? [{ path: `games/${mod}/tombpc.dat`, data: script(levels) }] : []), sky];
+        const notes = blackenSkies(files, mod, gameVersion, upload.map((path) => ({ path, data: Uint8Array.of() })));
+        return { data: sky.data, notes };
+    }
+
+    /** The level with these triangles black. They lose the low byte of their colour too, as in the original. */
+    function painted(first: number, count: number): Uint8Array {
+        const isBlack = (i: number): boolean => i >= first && i < first + count;
+        const data = sample({ triangles: Array.from({ length: 32 }, (_, i) => (isBlack(i) ? BLACK : PINK)) });
+        const triangles = data.length - (4 + 18 + 6 * 4 + 8) - 32 * 8;
+        for (let i = first; i < first + count; i++) data[triangles + i * 8 + 6] = 0;
+        return data;
+    }
+
+    it('is black from the 17th plain triangle on, as in the original program', () => {
+        const data = sample();
+        const before = data.slice();
+        const sky = convert(data, { upload: ['DATA/a.tr2', 'data/tombpc.dat'] });
+        expect(sky.data).toEqual(painted(16, 16));
+        expect(sky.notes).toEqual(['Made the sky of a.tr2 black below the horizon, as the original program does.']);
+        expect(data).toEqual(before);
+        expect(convert(sky.data).notes).toEqual([]);
+    });
+
+    it('has its lower faces first in the level at the place of the Meteorite Cavern', () => {
+        const others = times(19, 'data\\b.tr2');
+        expect(convert(sample(), { levels: [...others, 'data\\A.TR2'] }).data).toEqual(painted(0, 16));
+        expect(convert(sample(), { levels: ['data\\A.TR2', ...others] }).data).toEqual(painted(16, 16));
+        expect(convert(sample(), { name: 'chamber.tr2' }).data).toEqual(painted(0, 16));
+        expect(convert(sample(), { name: 'chamber.tr2', levels: ['data\\HOUSE.TR2', 'data\\CHAMBER.TR2'] }).data).toEqual(painted(16, 16));
+    });
+
+    it('stays where the original program leaves it', () => {
+        const samples: [Uint8Array, Game?][] = [
+            [sample({ triangles: times(16, PINK) })],
+            [sample({ triangles: [] })],
+            [sample({ triangles: [...times(16, PINK), ...times(16, BLACK)] })],
+            [sample({ object: 254 })],
+            [sample({ black: -1 })],
+            [sample({ game: 2, object: 254 }), { gameVersion: 2 }],
+            [sample().slice(0, -10)],
+            [Uint8Array.of(1, 2, 3)],
+        ];
+        for (const [data, game] of samples) {
+            const sky = convert(data, game);
+            expect(sky.data).toBe(data);
+            expect(sky.notes).toEqual([]);
+        }
+    });
+
+    it('stays as the builder saw it in a game made with TRX', () => {
+        for (const flow of ['games/x/gameflow.json5', 'cfg/TR3X_gameflow.json5']) {
+            expect(convert(sample(), { upload: [flow] }).notes).toEqual([]);
+        }
     });
 });
