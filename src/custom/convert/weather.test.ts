@@ -244,7 +244,7 @@ describe('the look of the weather', () => {
         expect((await convert({ brings: ['l1.tr2'] })).flake).toBeUndefined();
     });
 
-    it('has a snowflake that reaches the edges of its picture', async () => {
+    it('has a snowflake that nearly fills its picture', async () => {
         const { flake } = await convert({ brings: ['l16.tr2'] });
         const head = new DataView(flake!.buffer, flake!.byteOffset);
         expect(new TextDecoder().decode(flake!.subarray(0, 4))).toBe('TRXI');
@@ -256,7 +256,8 @@ describe('the look of the weather', () => {
         const page = block + 12 + 768 + 12;
         expect([view.getInt32(block + 12 + 768, true), view.getInt32(page - 4, true)]).toEqual([1, 256 * 256 * 5]);
         const light = (x: number, y: number): number => data[page + (y * 256 + x) * 4]!;
-        expect([light(16, 16), light(16, 4), light(4, 16), light(27, 16)]).toEqual([255, 255, 255, 255]);
+        expect([light(16, 16), light(16, 6), light(6, 16), light(25, 16)]).toEqual([255, 255, 255, 255]);
+        expect([light(16, 1), light(30, 16)]).toEqual([28, 28]);
         expect([light(0, 0), light(31, 0), light(0, 31), light(32, 16)]).toEqual([0, 0, 0, 0]);
         // One sprite of 32 by 32, for the object TRX draws the snow with.
         const sprite = page + 256 * 256 * 5 + 16 + 12;
