@@ -145,6 +145,21 @@ describe('a TR1X game', () => {
         expect(gameflow.levels[0].lara_outfit).toBe('level_default');
     });
 
+    it('leaves out the events TRX no longer knows, as it refuses a game that has one', async () => {
+        const events = (...types: string[]) => types.map((type) => ({ type }));
+        const { gameflow } = await convert([
+            { path: 'cfg/Tomb1Main_gameflow.json5', data: json({ levels: [
+                { ...legacyLevel('data/level10c.phd'), sequence: events('fix_pyramid_secret', 'start_game', 'loop_game', 'stop_game', 'level_stats') },
+                { ...legacyLevel('data/cut1.phd'), type: 'cutscene', sequence: events('start_cine', 'set_cam_x', 'loop_cine', 'stop_cine') },
+            ] }) },
+            { path: 'data/level10c.phd', data: TR1_LEVEL },
+            { path: 'data/cut1.phd', data: TR1_LEVEL },
+        ], 'custom-tr1x-events');
+        const types = (entry: { sequence: { type: string }[] }) => entry.sequence.map((event) => event.type);
+        expect(types(gameflow.levels[0])).toEqual(['loop_game', 'level_stats']);
+        expect(types(gameflow.cutscenes[0])).toEqual(['loop_game']);
+    });
+
     it('starts with the loading screens its game flow turned on', async () => {
         const { gameflow } = await convert([
             { path: 'cfg/TR1X_gameflow.json5', data: json({
@@ -158,6 +173,18 @@ describe('a TR1X game', () => {
 });
 
 describe('a TR2X game', () => {
+    it('has its cutscenes without the camera events TRX no longer knows', async () => {
+        const { gameflow } = await convert([
+            { path: 'cfg/TR2X_gameflow.json5', data: json({
+                levels: [{ path: 'data/wall.tr2', type: 'normal', music_track: 0, sequence: [{ type: 'loop_game' }] }],
+                cutscenes: [{ path: 'data/cut1.tr2', music_track: 2, sequence: [{ type: 'set_cutscene_angle', angle: 0 }, { type: 'loop_game' }] }],
+            }) },
+            { path: 'data/wall.tr2', data: TR2_LEVEL },
+            { path: 'data/cut1.tr2', data: TR2_LEVEL },
+        ], 'custom-tr2x-cut');
+        expect(gameflow.cutscenes[0].sequence).toEqual([{ type: 'loop_game' }]);
+    });
+
     it('keeps the monks on Lara\'s side, as tomb2.exe and TR2X had them', async () => {
         const { read } = await convert([
             { path: 'cfg/TR2X_gameflow.json5', data: json({
