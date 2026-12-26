@@ -44,6 +44,9 @@ players rely on.
   through holes in Lara, objects and walls where the original games paint black,
   for example at Lara's hips in Cape Fear. The holes are gone. This needs the
   new conversion too.
+- Below the horizon, the sky of old Tomb Raider III levels is black again, as in
+  the original game. It had the colour of the clouds before: pink ground under the
+  evening sky of Missile Panic in Kuru. This needs the new conversion too.
 
 ## 1.1.1 (2026-12-18)
 
