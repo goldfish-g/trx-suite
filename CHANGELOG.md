@@ -23,9 +23,10 @@ players rely on.
   white, Underground Mystery twice as bright as it should be, and Lara was too
   dark in the Black Pyramid demo. The new conversion puts this right.
 - Custom levels that stopped as soon as they started now play: Cape Fear, the
-  second level of The Lost Domain, The Alatyr Stone demo and about thirty older
-  games. In old Tomb Raider III levels Lara looks the way her builder made her
-  again. Every part of her body showed the same piece before.
+  second level of The Lost Domain, The Alatyr Stone demo, Tomb Raider 1
+  Reimagined and about forty other games. In old Tomb Raider III levels Lara
+  looks the way her builder made her again. Every part of her body showed the
+  same piece before.
 - Custom levels that come with the translations of the original game start in
   every language. Eleven of them stopped at once in most languages but English,
   such as Temple of Orca and Natla Technologies.
