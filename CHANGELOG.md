@@ -76,10 +76,11 @@ players rely on.
 - When the browser cannot keep a save, the game says so: "Save not kept. Storage is
   full." It went unnoticed before. Tombs Nexus first tries again by itself and makes
   room with files it can download again, and tells when the save is kept after all.
-- A connection to the storage that broke, as on an iPhone after a while in another
-  app, no longer costs the saves made after it.
+- When the browser drops its connection to the storage, the saves made after it are
+  kept all the same. They were lost before, without a word.
 - In Chrome and Edge, a device that was completely full could cost every game and save
   the next time the browser started. They stay now.
+- In Firefox, a game starts again when there is no room to keep the engine's files.
 
 ## 1.1.1 (2026-12-18)
 
