@@ -186,6 +186,24 @@ describe('a TR1X game', () => {
         expect(rest).toEqual(enforced);
     });
 
+    it('leaves out of a level\'s own injections those the game gives it already, which would work on the meshes TRX adds for Lara', async () => {
+        const { gameflow } = await convert([
+            { path: 'cfg/TR1X_gameflow.json5', data: json({
+                injections: ['data/injections/mine.bin'],
+                levels: [
+                    { ...legacyLevel('data/level1.phd'), injections: ['data/injections/mine.bin', 'data/injections/pool.bin'] },
+                    { ...legacyLevel('data/level2.phd'), inherit_injections: false, injections: ['data/injections/mine.bin', 'data/injections/pool.bin'] },
+                ],
+            }) },
+            ...['mine', 'pool'].map((name) => ({ path: `data/injections/${name}.bin`, data: new TextEncoder().encode(`TRXJ${name}`) })),
+            { path: 'data/level1.phd', data: TR1_LEVEL },
+            { path: 'data/level2.phd', data: TR1_LEVEL },
+        ], 'custom-tr1x-twice');
+        expect(gameflow.injections.slice(0, 3)).toEqual(['mine.bin', 'lara_guns.bin', 'lara_extra.bin']);
+        expect(gameflow.levels[0].injections).toEqual(['pool.bin']);
+        expect(gameflow.levels[1].injections.slice(0, 2)).toEqual(['mine.bin', 'pool.bin']);
+    });
+
     it('starts with the loading screens its game flow turned on', async () => {
         const { gameflow } = await convert([
             { path: 'cfg/TR1X_gameflow.json5', data: json({
