@@ -58,7 +58,7 @@ export function getDb(): Promise<IDBPDatabase<ShellDb>> {
 
 async function openLibrary(): Promise<IDBPDatabase<ShellDb>> {
     await storageMended();
-    return openDB<ShellDb>('trx-shell-library', 4, {
+    const db = await openDB<ShellDb>('trx-shell-library', 4, {
         upgrade(db, oldVersion) {
             if (oldVersion < 1) {
                 db.createObjectStore('profiles', { keyPath: 'id' });
@@ -92,6 +92,17 @@ async function openLibrary(): Promise<IDBPDatabase<ShellDb>> {
             noteStorageHurt();
         },
     });
+    // After a change refused for want of room, Firefox lets the next one only
+    // delete, and throws at anything else. An empty one takes its place,
+    // before whoever waits for the refused one goes on.
+    db.addEventListener(
+        'abort',
+        (event) => {
+            if ((event.target as IDBTransaction).error?.name === 'QuotaExceededError') db.transaction('stored', 'readwrite');
+        },
+        { capture: true },
+    );
+    return db;
 }
 
 export function newId(): string {

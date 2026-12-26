@@ -25,28 +25,20 @@ export async function askToKeepStorageAgain(): Promise<void> {
 }
 
 /**
- * Drops what the player misses least: the engine builds not playing, then
- * downloads that stopped halfway, which then start over, and last the build
- * playing (its files were read when the game started). That one only with a
- * connection, for without it no game would start. False once nothing is left.
+ * Drops something nobody is using that can be downloaded again: engine builds
+ * other than the one playing, then downloads that stopped halfway, which then
+ * start over. The build playing stays: the browser frees a file only once
+ * nothing holds it, so dropping it would help no save before the game ends.
+ * False once nothing is left.
  */
 export async function makeRoom(engineVersion: string): Promise<boolean> {
     const db = await getDb();
-    const stored = await db.getAllKeys('stored');
     const playing = new URL(`/engines/${engineVersion}/`, location.href).href;
-    const forget = async (keys: string[]) => {
-        console.info('[storage] making room for a save, dropped:', keys.join(', '));
-        for (const key of keys) await db.delete('stored', key);
-        return true;
-    };
-
-    const others = stored.filter((key) => !key.startsWith(playing));
-    if (others.length > 0) return forget(others);
-    const partials = await db.getAllKeys('partials');
-    if (partials.length > 0) {
-        console.info('[storage] making room for a save, dropped:', partials.join(', '));
-        for (const key of partials) await discardPartial(key);
-        return true;
-    }
-    return stored.length > 0 && navigator.onLine ? forget(stored) : false;
+    const builds = (await db.getAllKeys('stored')).filter((key) => !key.startsWith(playing));
+    const halves = builds.length > 0 ? [] : await db.getAllKeys('partials');
+    for (const key of builds) await db.delete('stored', key);
+    for (const key of halves) await discardPartial(key);
+    const dropped = [...builds, ...halves];
+    if (dropped.length > 0) console.info('[storage] making room for a save, dropped:', dropped.join(', '));
+    return dropped.length > 0;
 }
