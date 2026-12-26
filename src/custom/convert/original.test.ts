@@ -146,4 +146,22 @@ describe('a sunset', () => {
         expect(end(level(0, 1)).notes).toEqual([]);
         expect(end(Uint8Array.of(1, 2, 3)).notes).toEqual([]);
     });
+
+    it('falls only the second time where the script plays a level without it and then with it (TRCustoms 2188)', () => {
+        const play = (path: string, ...types: string[]) => ({ path, sequence: types.map((type) => ({ type })) });
+        const flow = { name: 'Venice', levels: [play('Venice.tr2', 'loop_game'), play('Venice.tr2', 'enable_sunset', 'loop_game')] };
+        const files: MappedFile[] = [{ path: `games/${mod}/gameflow.json5`, data: new TextEncoder().encode(JSON.stringify(flow)) }, { path: `games/${mod}/levels/venice.tr2`, data: level(3, 1) }];
+        expect(endSunsets(files, mod, 2, [])).toEqual(['Keeps the light of venice.tr2 as it is where its script turns no sunset on.']);
+        expect(files.slice(1)).toEqual([{ path: `games/${mod}/levels/venice.tr2`, data: level(3, 1) }, { path: `games/${mod}/levels/venice-day.tr2`, data: level(0, 1) }]);
+        expect(JSON.parse(new TextDecoder().decode(files[0]!.data))).toEqual({ ...flow, levels: [play('venice-day.tr2', 'loop_game'), flow.levels[1]] });
+    });
+
+    it('falls in a level that takes the place of Bartoli\'s Hideout and brings no script', async () => {
+        const names = ['level1.tr2', 'Venice.tr2'];
+        const files = names.map((name): MappedFile => ({ path: `games/${mod}/levels/${name}`, data: level(3) }));
+        const out = await setupCustomGameflow(files, mod, 2, false, 'Test');
+        const notes = endSunsets(out, mod, 2, []);
+        expect(names.map((name) => out.find((file) => file.path === `games/${mod}/levels/${name}`)!.data)).toEqual([level(0), level(3)]);
+        expect(notes).toHaveLength(1);
+    });
 });
