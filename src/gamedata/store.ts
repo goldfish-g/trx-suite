@@ -1,16 +1,19 @@
+import { isSupported } from '../games/kinds';
 import { announceLibraryChange } from '../lib/changes';
 import { getDb } from '../lib/db';
 import type { GameDataFile, GameDataRecord, LevelInfoRecord } from './types';
 
+/** The games in the library, but for those of a kind this version does not play, which it leaves alone. */
 export async function listGameData(): Promise<GameDataRecord[]> {
     const db = await getDb();
-    const all = await db.getAll('gamedata');
+    const all = (await db.getAll('gamedata')).filter(isSupported);
     return all.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
 }
 
 export async function getGameData(id: string): Promise<GameDataRecord | undefined> {
     const db = await getDb();
-    return db.get('gamedata', id);
+    const record = await db.get('gamedata', id);
+    return record !== undefined && isSupported(record) ? record : undefined;
 }
 
 export async function putGameData(record: GameDataRecord): Promise<void> {
@@ -22,7 +25,7 @@ export async function putGameData(record: GameDataRecord): Promise<void> {
 export async function updateGameData(id: string, patch: Partial<GameDataRecord>): Promise<void> {
     const db = await getDb();
     const record = await db.get('gamedata', id);
-    if (record === undefined) return;
+    if (record === undefined || !isSupported(record)) return;
     await db.put('gamedata', { ...record, ...patch });
     announceLibraryChange();
 }

@@ -1,17 +1,18 @@
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
 import type { CloudSavesBase } from '../cloud/types';
 import type { GameDataFile, GameDataRecord, LevelInfoRecord } from '../gamedata/types';
+import type { UnsupportedGame } from '../games/kinds';
 import type { ProfileRecord } from '../profiles/types';
 import type { PartialDownload, PartialDownloadPart, StoredFile } from './download';
 
 interface ShellDb extends DBSchema {
     profiles: {
         key: string;
-        value: ProfileRecord;
+        value: ProfileRecord | UnsupportedGame;
     };
     gamedata: {
         key: string;
-        value: GameDataRecord;
+        value: GameDataRecord | UnsupportedGame;
     };
     files: {
         key: [string, string];
@@ -46,6 +47,11 @@ interface ShellDb extends DBSchema {
 
 let dbPromise: Promise<IDBPDatabase<ShellDb>> | null = null;
 
+/**
+ * Opens the library. A page cannot open one of a later version, so going back
+ * to an earlier version of the app only works while this number stays: what a
+ * new kind of game needs goes into the records there are (games/kinds.ts).
+ */
 export function getDb(): Promise<IDBPDatabase<ShellDb>> {
     dbPromise ??= openDB<ShellDb>('trx-shell-library', 4, {
         upgrade(db, oldVersion) {

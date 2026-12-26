@@ -26,6 +26,8 @@ export interface GameDataRecord {
     id: string;
     name: string;
     mod: string;
+    /** One of a kind this version does not play never gets here (games/kinds.ts). */
+    engineKind?: 'trx';
     engine: EngineNumber;
     layout: GameDataLayout;
     source: GameDataSource;

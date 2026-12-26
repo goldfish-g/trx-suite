@@ -1,5 +1,6 @@
 import { offeredEngine } from '../engine/versions';
 import type { EngineNumber } from '../games/catalog';
+import { isSupported } from '../games/kinds';
 import { announceLibraryChange, requestCloudSync } from '../lib/changes';
 import { getDb, newId } from '../lib/db';
 import type { ProfileRecord } from './types';
@@ -12,9 +13,10 @@ export function profileStoragePath(profileId: string, mod: string): string {
     return `/profiles/${profileId}/${mod}`;
 }
 
+/** The profiles, but for those of games of a kind this version does not play, which it leaves alone. */
 export async function listProfiles(): Promise<ProfileRecord[]> {
     const db = await getDb();
-    const all = await db.getAll('profiles');
+    const all = (await db.getAll('profiles')).filter(isSupported);
     return all.sort((a, b) =>
         (b.lastPlayedAt ?? b.createdAt).localeCompare(a.lastPlayedAt ?? a.createdAt),
     );
@@ -22,7 +24,8 @@ export async function listProfiles(): Promise<ProfileRecord[]> {
 
 export async function getProfile(id: string): Promise<ProfileRecord | undefined> {
     const db = await getDb();
-    return db.get('profiles', id);
+    const profile = await db.get('profiles', id);
+    return profile !== undefined && isSupported(profile) ? profile : undefined;
 }
 
 export interface NewProfile {
@@ -62,7 +65,7 @@ export async function putProfile(profile: ProfileRecord): Promise<void> {
 export async function updateProfile(id: string, patch: Partial<ProfileRecord>): Promise<void> {
     const db = await getDb();
     const profile = await db.get('profiles', id);
-    if (profile === undefined) return;
+    if (profile === undefined || !isSupported(profile)) return;
     await db.put('profiles', { ...profile, ...patch });
     announceLibraryChange();
 }
