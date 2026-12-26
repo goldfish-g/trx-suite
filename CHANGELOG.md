@@ -22,6 +22,10 @@ players rely on.
   look the way the builder saw them again. Antartic Expedition was nearly all
   white, Underground Mystery twice as bright as it should be, and Lara was too
   dark in the Black Pyramid demo. The new conversion puts this right.
+- Custom levels that stopped as soon as they started now play: Cape Fear, the
+  second level of The Lost Domain, The Alatyr Stone demo and about thirty older
+  games. In old Tomb Raider III levels Lara looks the way her builder made her
+  again. Every part of her body showed the same piece before.
 - A page left open while the server moved to another version no longer comes up
   empty when the player leaves a game: it reloads.
 - Tombs Nexus and TRX for handheld consoles come as packages that PortMaster
