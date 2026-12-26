@@ -20,7 +20,7 @@ export function setUnrarWasm(binary: ArrayBuffer): void {
 function unrarWasm(): Promise<ArrayBuffer> {
     wasm ??= import('node-unrar-js/esm/js/unrar.wasm?url').then(async ({ default: url }) => {
         const response = await fetch(url);
-        if (!response.ok) throw new ArchiveError('The RAR reader could not be loaded. Try again when you are online.');
+        if (!response.ok) throw new Error('The RAR reader could not be loaded. Try again when you are online.');
         return response.arrayBuffer();
     });
     return wasm;
