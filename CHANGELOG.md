@@ -41,6 +41,9 @@ players rely on.
 - In the cutscenes of old Tomb Raider II and III levels Lara plays her part again. She was
   missing or stood still in Escape from the Base, Theft of the Dagger of Xian, Bartolis
   Resurrection and two others. The new conversion puts this right.
+- In Winston in Trouble AGAIN Lara wears the green jumper her builder gave her. She wore a
+  leopard suit, and a brown bar floated beside her. The new conversion puts this
+  right.
 - A page left open while the server moved to another version no longer comes up
   empty when the player leaves a game: it reloads.
 - A download that is stopped leaves nothing behind. Up to 8 MB of it stayed on the
