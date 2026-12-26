@@ -7,7 +7,7 @@ import { create } from 'zustand';
 import { reportUnplayable } from '../custom/api';
 import { CONVERTER_VERSION, convertLevel, UnplayableError, type Converted } from '../custom/convert';
 import type { EngineNumber } from '../games/catalog';
-import { DamagedArchiveError, readArchive, type ArchiveEntry } from '../lib/archive';
+import { ArchiveError, DamagedArchiveError, readArchive, type ArchiveEntry } from '../lib/archive';
 import { requestCloudSync } from '../lib/changes';
 import { newId } from '../lib/db';
 import { discardPartial, download } from '../lib/download';
@@ -264,8 +264,8 @@ async function run(record: GameDataRecord, input: ImportInput, signal: AbortSign
             return;
         }
         await deleteGameDataFiles(id).catch(() => {});
-        // Damaged bytes are no use to a retry, which then downloads afresh.
-        if (error instanceof DamagedArchiveError) await discardPartial(resumeKey(id)).catch(() => {});
+        // An archive that cannot be read is no use to a retry, which then downloads afresh.
+        if (error instanceof ArchiveError) await discardPartial(resumeKey(id)).catch(() => {});
         await updateGameData(id, { status: 'failed', error: describe(error) });
     } finally {
         running.delete(id);

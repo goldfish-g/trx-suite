@@ -6,7 +6,7 @@ export interface ArchiveEntry {
     read(): Promise<Blob>;
 }
 
-/** An archive the shell cannot read, with a reason to show the player. */
+/** An archive the shell cannot read, with a reason to show the player: a download of it is not kept. */
 export class ArchiveError extends Error {}
 
 /**
