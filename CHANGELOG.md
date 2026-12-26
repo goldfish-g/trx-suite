@@ -28,6 +28,8 @@ players rely on.
   her body showed the same piece before.
 - A page left open while the server moved to another version no longer comes up
   empty when the player leaves a game: it reloads.
+- A download that is stopped leaves nothing behind. Up to 8 MB of it stayed on the
+  device before.
 - Tombs Nexus and TRX for handheld consoles come as packages that PortMaster
   installs, with instructions: see
   [tombs-nexus-portmaster](https://github.com/goldfish-g/tombs-nexus-portmaster).

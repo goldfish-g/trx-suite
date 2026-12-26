@@ -227,7 +227,8 @@ export async function download(url: string, options: DownloadOptions = {}): Prom
         } finally {
             clearTimeout(stall);
             signal?.removeEventListener('abort', abort);
-            await keepPending();
+            // Stopped for good, not cut off: what it kept is being discarded, and this would stay behind.
+            if (signal?.aborted !== true) await keepPending();
         }
     };
 
