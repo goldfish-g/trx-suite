@@ -107,6 +107,13 @@ menu, store sign-in and offline support.
   files on the device are converted the same way. What a builder's game
   flow hides from the settings or enforces stays so, except the touch
   controls' settings, which on a phone are the only controls there are.
+- **TombEngine's games, being built.** With `TEN_GAMES=1` on the server and
+  TombEngine's converter in the build, Browse and the Library have a TEN tab.
+  A game's archive downloads to the disk and a worker of its own
+  (`src/ten/convert/`) turns it into files for the browser, one at a time, for
+  some reach two gigabytes. They are kept in a database of their own,
+  `trx-suite-ten`, so an earlier version of the app never meets them. Playing
+  them comes next.
 - **Custom levels play on their own.** A custom level's session holds only
   the level and what it borrows from the game it builds on (its title and
   home levels, music, sounds and videos), and the engine's own copies of
@@ -213,6 +220,7 @@ src/
   flyby/       culled rendering of levels, smooth camera routes
   menu/        the home screen, the ring and its artifacts, the panels
   custom/      custom levels: Library and Browse, TRCustoms, the converter's worker
+  ten/         TombEngine's games: their converter's worker, the space they take
   stage/       the WebGL canvas behind the menus
   input/       keyboard, gamepad, mouse and touch as one stream of actions
   account/     sign-in and the catalog, remembered for offline use
@@ -227,6 +235,8 @@ vite/          dev proxy, service worker template and its build plugin
 scripts/       dev runner, icon and level-list generators
 dev/           preview pages
 converter/     the TRX Level Converter (trx-update-tool), a submodule
+ten-converter/ TombEngine's converter, not part of this repository yet; without it the
+               build offers none of its games (vite/ten-converter.ts, $TEN_CONVERTER)
 ```
 
 ## License
