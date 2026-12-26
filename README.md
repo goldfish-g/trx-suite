@@ -113,8 +113,15 @@ menu, store sign-in and offline support.
   A game's archive downloads to the disk and a worker of its own
   (`src/ten/convert/`) turns it into files for the browser, one at a time, for
   some reach two gigabytes. They are kept in a database of their own,
-  `trx-suite-ten`, so an earlier version of the app never meets them. Playing
-  them comes next.
+  `trx-suite-ten`, so an earlier version of the app never meets them.
+  They play in the same frame and with the same screens as TRX's, on the newest
+  build of TombEngine the server offers (`src/ten/`). The engine gets the
+  scripts and pictures before it starts, and each level and piece of music as
+  it asks for it, for a game has more of them than a phone has memory. Videos play
+  from where they are stored. Profiles and saves stay on the device; they are
+  kept the way TRX's are, for the cloud to read later. Some games never save,
+  so the menus speak of saves only once there are some. When the browser takes
+  the graphics away, the game goes on from the newest save with one press.
 - **Custom levels play on their own.** A custom level's session holds only
   the level and what it borrows from the game it builds on (its title and
   home levels, music, sounds and videos), and the engine's own copies of

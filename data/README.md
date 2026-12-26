@@ -19,6 +19,12 @@ data/
       trx-engine.js
       TRX.wasm
       TRX.data
+  ten-engines/            TombEngine WebGL builds (TEN_ENGINES_DIR)
+    2.0.2-70-g5d37bc8d1/
+      TombEngine.js
+      TombEngine.wasm
+      TombEngine.data
+      LICENSE
 ```
 
 ## Engine builds
@@ -44,6 +50,24 @@ Profiles keep the build they were made with while the server offers it. Once
 `manifest.json` stops listing a build, the app moves its profiles to the
 newest it lists, so leave the old directory in place until the page has been
 updated everywhere.
+
+## TombEngine's builds
+
+The games made with TombEngine play on an engine of their own, built from the
+browser port ([goldfish-g/TombEngine](https://github.com/goldfish-g/TombEngine),
+branch `feature/webgl`) with `Tools/WebGL/build.sh`. Each build is a directory
+named after its version, `git describe` without the `v`. TombEngine's licence
+has to go with it, and it forbids earning anything with the engine.
+
+The two newest directories are offered, whatever else is there. Every game plays
+on the newest, on every start. To take a bad build back, remove its directory:
+players get the one before it at their next start. A directory whose name
+starts with a dot is passed over, so copy a new build under such a name and
+rename it once it is whole. A `manifest.json`, as for TRX, lists the builds by
+hand instead.
+
+The builds are served with `TEN_GAMES` off too, so that games players have
+installed go on playing.
 
 ## catalog.json
 
@@ -117,6 +141,7 @@ Engine builds, flyby levels and the ring's objects go to everyone.
 | `STEAM_API_KEY_FILE` | none | A file holding the key instead, such as a mounted Docker secret, which keeps it out of the container's environment. |
 | `DATA_DIR` | `./data` | This directory. |
 | `ENGINES_DIR` | `$DATA_DIR/engines` | The engine builds. Without `manifest.json` in it, its subdirectories are the versions. |
+| `TEN_ENGINES_DIR` | `$DATA_DIR/ten-engines` | TombEngine's builds, for the games made with it. The two newest are offered. |
 | `STATIC_DIR` | `./dist` | The built page (`pnpm build`). |
 | `HTTPS_KEY`, `HTTPS_CERT` | none | PEM files to serve https directly, for testing on phones on the LAN: browsers only run the engine in secure contexts. A local CA such as mkcert works. |
 | `AUTH_MOCK` | off | `1` offers `POST /api/auth/mock`, which signs in a made-up account owning whatever it says. For end-to-end tests only: it unlocks every game for anyone, and the server refuses it when `NODE_ENV=production`. |
@@ -172,7 +197,7 @@ node server/src/main.ts     # Node 22.18 or later runs the TypeScript as is
 
 Behind a reverse proxy, set `PUBLIC_URL`, pass `X-Forwarded-Proto` through,
 leave the `Cross-Origin-*` headers alone, and do not compress or buffer
-`/api/gamedata` and `/engines`: downloads resume with Range requests.
+`/api/gamedata`, `/engines` and `/ten-engines`: downloads resume with Range requests.
 
 ## Legal
 
