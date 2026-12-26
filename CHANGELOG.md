@@ -54,6 +54,11 @@ players rely on.
   bright as before. The light TRX starts Tomb Raider III with, the PlayStation's,
   is still there: Graphics, Rendering, Lighting model, Saturate. A light chosen in
   such a level before the new conversion is set back once.
+- Old Tomb Raider I levels without a script of their own start with their first level:
+  Recovering the Scion, Rebirth and Amazon Jungle began with a cutscene or the end
+  before, and most of them stopped there. The Call of Cthulhu starts too.
+- Old Tomb Raider II levels keep their light. Some dark rooms grew brighter the
+  longer Lara stayed in the level.
 
 ## 1.1.1 (2026-12-18)
 

@@ -1,0 +1,167 @@
+// Games made for the original programs that said nothing of their own about
+// what TRX has to know or takes another way: the order of the levels, which
+// tombati.exe has built in, the frame of an animation that has none, the
+// colours of plain faces, and a sunset the script does not turn on.
+import { describe, expect, it } from 'vitest';
+import { keepPlainColours } from '../../../converter/client/src/converter/colours.ts';
+import { addMissingFrames } from '../../../converter/client/src/converter/frames.ts';
+import { setupCustomGameflow } from '../../../converter/client/src/converter/gameflow.ts';
+import { endSunsets } from '../../../converter/client/src/converter/sunset.ts';
+import type { MappedFile } from '../../../converter/client/src/converter/types.ts';
+
+const mod = 'custom-original';
+const TRX_GAME: MappedFile[] = [{ path: 'cfg/tr2/gameflow.json5', data: Uint8Array.of() }];
+
+const s16 = (...values: number[]): number[] => values.flatMap((v) => [v & 255, (v >> 8) & 255]);
+const s32 = (...values: number[]): number[] => values.flatMap((v) => [...s16(v & 65535), ...s16(v >>> 16)]);
+const zeros = (n: number): number[] => new Array<number>(n).fill(0);
+
+describe('a Tomb Raider I game without a script', () => {
+    async function levels(...names: string[]): Promise<{ path: string; type?: string }[]> {
+        const files = names.map((name): MappedFile => ({ path: `games/${mod}/levels/${name}`, data: Uint8Array.of(0x20, 0, 0, 0) }));
+        const out = await setupCustomGameflow(files, mod, 1, false, 'Test');
+        const flow = JSON.parse(new TextDecoder().decode(out.find((file) => file.path === `games/${mod}/gameflow.json5`)!.data));
+        return flow.levels.map(({ path, type }: { path: string; type?: string }) => (type ? { path, type } : { path }));
+    }
+
+    it('starts with its first level, not with a cutscene lying beside it (TRCustoms 2512, 3146)', async () => {
+        expect(await levels('cut1.phd', 'cut2.phd', 'cut3.phd', 'cut4.phd', 'gym.phd', 'level1.phd', 'title.phd'))
+            .toEqual([{ path: 'gym.phd', type: 'gym' }, { path: 'level1.phd' }]);
+    });
+
+    it('has its levels in the order of the original program, and others after them (TRCustoms 3358)', async () => {
+        expect(await levels('end.phd', 'end2.phd', 'extra.phd', 'level1.phd', 'level10a.phd', 'level2.phd', 'level3a.phd', 'title.phd'))
+            .toEqual(['level1.phd', 'level2.phd', 'level3a.phd', 'level10a.phd', 'end.phd', 'end2.phd', 'extra.phd'].map((path) => ({ path })));
+    });
+});
+
+describe('an animation without a frame', () => {
+    const FRAME = [...zeros(18), ...s16(0x4000)];
+
+    /** A level with nothing but two objects of one mesh and an animation each, and the frames of these. */
+    function level(game: 1 | 2 | 3, ...frames: number[][]): Uint8Array {
+        const animation = (i: number): number[] => [...s32(i * 20), 1, 10, ...zeros(26)];
+        const object = (i: number): number[] => [...s32(i), ...s16(1, 0), ...s32(0, i * 20), ...s16(i)];
+        return Uint8Array.from([
+            ...s32({ 1: 0x20, 2: 45, 3: 0xff180038 }[game]), ...(game === 1 ? [] : zeros(1792)), ...s32(0, 0), ...s16(0), // palettes, pages, rooms
+            ...s32(0, 0, 0), ...s32(2), ...animation(0), ...animation(1), ...s32(0, 0, 0, 0), // floor data to animations, and up to bones
+            ...s32(frames.length * 10), ...frames.flat(), ...s32(2), ...object(0), ...object(1), 1, 2, 3, 4,
+        ]);
+    }
+
+    function complete(data: Uint8Array) {
+        const files: MappedFile[] = [{ path: `games/${mod}/levels/a.tr2`, data }, { path: `games/${mod}/images/a.webp`, data }];
+        const notes = addMissingFrames(files, mod);
+        return { level: files[0]!.data, picture: files[1]!.data, notes };
+    }
+
+    it('gets one that leaves the object as it is, where it is the last (TRCustoms 2059)', () => {
+        for (const game of [2, 3] as const) {
+            const data = level(game, zeros(20));
+            const done = complete(data);
+            expect(done.level).toEqual(level(game, zeros(20), FRAME));
+            expect(done.picture).toBe(data);
+            expect(done.notes).toEqual(['Gave the last animation of a.tr2 the frame the level does not have.']);
+        }
+    });
+
+    it('is left alone in Tomb Raider I and where every animation has a frame', () => {
+        for (const data of [level(1, zeros(20)), level(3, zeros(20), zeros(20)), Uint8Array.of(1, 2, 3)]) {
+            expect(complete(data)).toEqual({ level: data, picture: data, notes: [] });
+        }
+    });
+});
+
+describe('the colour of a plain face', () => {
+    /** The 16-bit palette: black, but for these entries. */
+    const palette = (entries: Record<number, number[]>): number[] => Array.from({ length: 256 }, (_, i) => [...(entries[i] ?? [0, 0, 0]), 0]).flat();
+
+    /** A level with one mesh, whose plain triangles have these colours. */
+    function level(game: 1 | 2 | 3, colours: number[], entries: Record<number, number[]> = {}): Uint8Array {
+        const mesh = [...zeros(10), ...s16(0, 0, 0, 0, 0), ...s16(colours.length), ...colours.flatMap((colour) => [...zeros(6), ...s16(colour)])];
+        return Uint8Array.from([
+            ...s32({ 1: 0x20, 2: 45, 3: 0xff180038 }[game]), ...(game === 1 ? [] : [...zeros(768), ...palette(entries)]), ...s32(0, 0), ...s16(0), // palettes, pages, rooms
+            ...s32(0), ...s32(mesh.length / 2), ...mesh, ...s32(2, 0, 0), ...zeros(7 * 4), // floor data, the mesh and two pointers to it, animations to objects
+        ]);
+    }
+
+    function keep(data: Uint8Array, gameVersion: number, upload: MappedFile[] = []) {
+        const files: MappedFile[] = [{ path: `games/${mod}/levels/a.tr2`, data }];
+        const notes = keepPlainColours(files, mod, gameVersion, upload);
+        return { data: files[0]!.data, notes };
+    }
+
+    const RED = [255, 0, 0], GREY = [169, 169, 169];
+
+    it('moves from the upper half of the palette to an entry TRX reads (TRCustoms 2211)', () => {
+        for (const game of [2, 3] as const) {
+            const data = level(game, [0xfe07, 0x0102, 0xfe08, 0xfc09], { 1: GREY, 254: RED, 252: GREY });
+            const done = keep(data, game);
+            expect(done.data).toEqual(level(game, [0x0207, 0x0102, 0x0208, 0x0109], { 1: GREY, 2: RED, 254: RED, 252: GREY }));
+            expect(done.notes).toEqual(['Kept the colour of 3 plain faces of a.tr2, which TRX takes for another.']);
+        }
+    });
+
+    it('becomes the nearest one where every entry is taken', () => {
+        const colours = Array.from({ length: 127 }, (_, i) => (i + 1) << 8);
+        const entries = { 9: [250, 0, 0], 200: RED };
+        expect(keep(level(2, [...colours, 200 << 8], entries), 2).data).toEqual(level(2, [...colours, 9 << 8], entries));
+    });
+
+    it('is the low byte in Tomb Raider I (TRCustoms 3205)', () => {
+        expect(keep(level(1, [0x1093, 5]), 1, TRX_GAME)).toEqual({ data: level(1, [0x93, 5]), notes: ['Kept the colour of 1 plain face of a.tr2, which TRX takes for another.'] });
+    });
+
+    it('stays as the builder saw it in a game made with TRX, and where TRX reads it right', () => {
+        const data = level(2, [0xfe07], { 254: RED });
+        expect(keep(data, 2, TRX_GAME)).toEqual({ data, notes: [] });
+        for (const fine of [level(1, [255]), level(2, [0x7f07]), Uint8Array.of(1, 2, 3)]) expect(keep(fine, 2)).toEqual({ data: fine, notes: [] });
+    });
+});
+
+describe('a sunset', () => {
+    /** A level with rooms lit these ways. */
+    const level = (...modes: number[]): Uint8Array => Uint8Array.from([
+        ...s32(45), ...zeros(1792), ...s32(0, 0), ...s16(modes.length),
+        ...modes.flatMap((mode) => [...zeros(16), ...s32(1), ...s16(3, 0, 1, 1), ...zeros(8), ...s16(3, 3, mode, 0, 0), ...zeros(4)]), 3, 0, 3, 0,
+    ]);
+
+    function end(data: Uint8Array, { gameVersion = 2, upload = [] as MappedFile[], sequence = ['loop_game'] } = {}) {
+        const flow = { levels: [{ path: 'A.tr2', sequence: sequence.map((type) => ({ type })) }] };
+        const files: MappedFile[] = [{ path: `games/${mod}/gameflow.json5`, data: new TextEncoder().encode(JSON.stringify(flow)) }, { path: `games/${mod}/levels/a.tr2`, data }];
+        const notes = endSunsets(files, mod, gameVersion, upload);
+        return { data: files[1]!.data, notes };
+    }
+
+    it('does not fall in rooms marked for one where the script does not turn it on (TRCustoms 2203)', () => {
+        expect(end(level(3, 1, 3, 2, 0))).toEqual({
+            data: level(0, 1, 0, 2, 0),
+            notes: ['Keeps the light of a.tr2 as it is: its rooms are marked for a sunset its script does not turn on.'],
+        });
+    });
+
+    it('falls where the script says so, and in a game made with TRX', () => {
+        const data = level(3, 0);
+        for (const options of [{ sequence: ['enable_sunset', 'loop_game'] }, { upload: TRX_GAME }, { gameVersion: 3 }]) expect(end(data, options)).toEqual({ data, notes: [] });
+        expect(end(level(0, 1)).notes).toEqual([]);
+        expect(end(Uint8Array.of(1, 2, 3)).notes).toEqual([]);
+    });
+
+    it('falls only the second time where the script plays a level without it and then with it (TRCustoms 2188)', () => {
+        const play = (path: string, ...types: string[]) => ({ path, sequence: types.map((type) => ({ type })) });
+        const flow = { name: 'Venice', levels: [play('Venice.tr2', 'loop_game'), play('Venice.tr2', 'enable_sunset', 'loop_game')] };
+        const files: MappedFile[] = [{ path: `games/${mod}/gameflow.json5`, data: new TextEncoder().encode(JSON.stringify(flow)) }, { path: `games/${mod}/levels/venice.tr2`, data: level(3, 1) }];
+        expect(endSunsets(files, mod, 2, [])).toEqual(['Keeps the light of venice.tr2 as it is where its script turns no sunset on.']);
+        expect(files.slice(1)).toEqual([{ path: `games/${mod}/levels/venice.tr2`, data: level(3, 1) }, { path: `games/${mod}/levels/venice-day.tr2`, data: level(0, 1) }]);
+        expect(JSON.parse(new TextDecoder().decode(files[0]!.data))).toEqual({ ...flow, levels: [play('venice-day.tr2', 'loop_game'), flow.levels[1]] });
+    });
+
+    it('falls in a level that takes the place of Bartoli\'s Hideout and brings no script', async () => {
+        const names = ['level1.tr2', 'Venice.tr2'];
+        const files = names.map((name): MappedFile => ({ path: `games/${mod}/levels/${name}`, data: level(3) }));
+        const out = await setupCustomGameflow(files, mod, 2, false, 'Test');
+        const notes = endSunsets(out, mod, 2, []);
+        expect(names.map((name) => out.find((file) => file.path === `games/${mod}/levels/${name}`)!.data)).toEqual([level(0), level(3)]);
+        expect(notes).toHaveLength(1);
+    });
+});
