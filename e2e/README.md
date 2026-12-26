@@ -10,6 +10,7 @@ and fails (exit code 1) when anything was wrong. Screenshots go to `$SHOTS`
 BASE=https://localhost:5173 node e2e/play.mjs     # dev server: free download, play, back to the menu, test sign-in
 BASE=https://localhost:5173 node e2e/input.mjs    # gamepad (simulated), mouse, keyboard
 BASE=https://localhost:8080 node e2e/offline.mjs  # built app (pnpm build && pnpm start): installs, downloads, plays offline
+BASE=https://localhost:5173 node e2e/saves.mjs    # saves the browser refuses, for want of room, and keeps later
 ```
 
 `menu.mjs` holds what they share. WebGL runs in SwiftShader, so frames are

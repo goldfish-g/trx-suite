@@ -1452,10 +1452,10 @@ html[data-input='keyboard'] .source__repo:focus {
     color: #ffd6cc;
 }
 
-/* A line over the game, which lets every touch through to it. */
+/* A line over the game, below its touch buttons at the top. Every touch goes through to the game. */
 .play__notes {
     position: absolute;
-    top: calc(12px + var(--safe-top));
+    top: calc(44px + var(--safe-top));
     left: 12px;
     right: 12px;
     display: flex;
