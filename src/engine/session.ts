@@ -8,7 +8,7 @@ import { GAMES, type EngineNumber } from '../games/catalog';
 import { useInputDevice } from '../input/controller';
 import type { RetryNotice } from '../lib/download';
 import { markProfilePlayed, noteStorageMod, profileStoragePath, settleProfileEngine } from '../profiles/store';
-import type { ProfileRecord } from '../profiles/types';
+import type { TrxProfile } from '../profiles/types';
 import { createLaraTracker } from '../stats/lara';
 import { playedLabel, report, startPlayClock } from '../stats/report';
 import { createAdapters } from './adapters';
@@ -33,7 +33,7 @@ export type SessionStage =
     | { kind: 'running' };
 
 export interface SessionOptions {
-    profile: ProfileRecord;
+    profile: TrxProfile;
     /** The game to start, when not the profile's own: one the player switched to in the engine. */
     mod?: string;
     canvas: HTMLCanvasElement;
@@ -76,7 +76,7 @@ export function checkBrowserSupport(): string | null {
  * the switcher offers nothing. Other custom levels always stay out, so they
  * never weigh on a session they are not part of.
  */
-async function gameDataFor(profile: ProfileRecord): Promise<StagedGame[]> {
+async function gameDataFor(profile: TrxProfile): Promise<StagedGame[]> {
     const own = await getGameData(profile.gamedataId);
     if (own === undefined || own.engineKind === 'ten' || own.status !== 'ready') {
         throw new Error('The game data for this profile is not ready. Check the library.');
@@ -107,7 +107,7 @@ function engineOf(mod: string, games: readonly StagedGame[]): EngineNumber | und
 }
 
 /** What the engine is told to play. A lone level plays through trN-level. */
-function engineArgs(profile: ProfileRecord, own: TrxGameData, mod: string, engine: EngineNumber): string[] {
+function engineArgs(profile: TrxProfile, own: TrxGameData, mod: string, engine: EngineNumber): string[] {
     const args = ['--engine', String(engine)];
     if (mod === profile.mod && own.layout === 'level' && own.startLevel !== undefined) {
         return [...args, '--level', `/${own.startLevel}`];

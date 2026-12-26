@@ -2,6 +2,8 @@
 // (fakeDb) instead of the browser's. They do what the app asks of the real
 // ones, by key and by game.
 
+import { isTenKey } from './tenKeys';
+
 type Kept = Record<string, unknown>;
 
 export interface FakeLibrary {
@@ -60,7 +62,7 @@ export function fakeDb(library: () => FakeLibrary, ten: () => FakeLibrary = fake
     return {
         getDb: async () => library().db,
         getTenDb: async () => ten().db,
-        dbOf: async (key: string) => (/^(gamedata:)?ten-/.test(key) ? ten() : library()).db,
+        dbOf: async (key: string) => (isTenKey(key) ? ten() : library()).db,
         newId: () => `new-${++ids}`,
         newTenId: () => `ten-new-${++ids}`,
     };

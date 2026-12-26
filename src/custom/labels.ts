@@ -3,12 +3,18 @@
 import type { CustomLevelSummary } from '../../shared/api.ts';
 import type { GameDataRecord } from '../gamedata/types';
 import { ENGINE_NAMES, findGame, type EngineNumber } from '../games/catalog';
+import { hasSaves, type ProfileRecord } from '../profiles/types';
 
 /** The tabs of the custom levels screen: a Tomb Raider, or TombEngine, whose games belong to none. */
 export type LevelTab = EngineNumber | 'ten';
 
 export function tabOf(record: GameDataRecord): LevelTab {
     return record.engineKind === 'ten' ? 'ten' : record.engine;
+}
+
+/** Whether to speak of a level's saves: some of TombEngine's games never make any, so theirs count once there are. */
+export function keepsSaves(record: GameDataRecord, profiles: readonly ProfileRecord[]): boolean {
+    return record.engineKind !== 'ten' || profiles.some((profile) => profile.gamedataId === record.id && hasSaves(profile));
 }
 
 /** The short name of a tab: TR1, or TEN. */

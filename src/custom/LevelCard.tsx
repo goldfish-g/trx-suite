@@ -123,10 +123,12 @@ interface InstalledCardProps {
     inCloud?: boolean;
     /** How many profiles play it; more than one are named on the card. */
     profiles?: number;
+    /** Whether it has saves to go with it (labels.ts keepsSaves). */
+    saves: boolean;
     onDetails(): void;
 }
 
-export function InstalledCard({ record, info, progress, lastPlayed, inCloud = false, profiles = 0, onDetails }: InstalledCardProps) {
+export function InstalledCard({ record, info, progress, lastPlayed, inCloud = false, profiles = 0, saves, onDetails }: InstalledCardProps) {
     const [confirm, setConfirm] = useState(false);
     const cover = useObjectUrl(info?.cover);
     const facts: Facts = info?.details ?? { name: record.name, authors: [], rating: null, difficulty: null, duration: null };
@@ -146,7 +148,7 @@ export function InstalledCard({ record, info, progress, lastPlayed, inCloud = fa
                     </span>
                 ) : null}
                 {formatBytes(record.sizeBytes)}
-                {lastPlayed !== null ? ` · played ${formatWhen(lastPlayed)}` : record.engineKind === 'ten' ? '' : ' · not played yet'}
+                {lastPlayed !== null ? ` · played ${formatWhen(lastPlayed)}` : ' · not played yet'}
                 {profiles > 1 ? ` · ${profiles} profiles` : ''}
                 {convertedByAnother(record) ? (
                     <span className="level-card__fresh">New conversion available</span>
@@ -172,13 +174,13 @@ export function InstalledCard({ record, info, progress, lastPlayed, inCloud = fa
             <span className="level-card__prompts">
                 {confirm ? (
                     <>
-                        <span className="level-card__ask">{inCloud ? 'Remove it from this device? Your cloud keeps it and its saves.' : 'Delete it with its saves?'}</span>
+                        <span className="level-card__ask">{inCloud ? 'Remove it from this device? Your cloud keeps it and its saves.' : saves ? 'Delete it with its saves?' : 'Delete it?'}</span>
                         <Prompt variant="row" action="confirm" label={inCloud ? 'Remove' : 'Delete'} className="prompt--danger" onPress={() => void removeCustomLevel(record)} />
                         <Prompt variant="row" action="back" label="Keep" onPress={() => setConfirm(false)} />
                     </>
                 ) : (
                     <>
-                        {record.status === 'ready' && record.engineKind !== 'ten' ? (
+                        {record.status === 'ready' ? (
                             <Prompt variant="row" action="confirm" label="Play" icon={<PlayIcon />} onPress={() => void playCustomLevel(record)} />
                         ) : null}
                         {record.status === 'failed' && record.source.kind !== 'upload' ? (

@@ -24,8 +24,8 @@ import type { TrxGameData } from '../gamedata/types';
 import { onCloudSyncRequest } from '../lib/changes';
 import { getDb } from '../lib/db';
 import { isGameOpen, onGameClosed } from '../lib/gameOpen';
-import { deleteProfile, getProfile, listProfiles, noteStorageMod, profileStoragePath, putProfile, updateProfile } from '../profiles/store';
-import type { ProfileRecord } from '../profiles/types';
+import { deleteProfile, getProfile, listTrxProfiles, noteStorageMod, profileStoragePath, putProfile, updateProfile } from '../profiles/store';
+import type { ProfileRecord, TrxProfile } from '../profiles/types';
 import { adoptTheme, themePick } from '../ui/theme';
 import {
     CloudError,
@@ -134,7 +134,7 @@ type SavesOutcome = 'synced' | 'deferred';
  */
 async function syncSaves(
     account: string,
-    profile: ProfileRecord,
+    profile: TrxProfile,
     mod: string,
     remote: CloudSaves | undefined,
     writeLocal: boolean,
@@ -195,7 +195,7 @@ async function syncSaves(
 
 // ----------------------------------------------------------- profiles
 
-function metaOf(profile: ProfileRecord, title: string): CloudProfileMeta<SupportedGame> {
+function metaOf(profile: TrxProfile, title: string): CloudProfileMeta<SupportedGame> {
     return {
         id: profile.id,
         name: profile.name,
@@ -220,7 +220,7 @@ function behind(meta: CloudProfileMeta, there: SupportedProfile): boolean {
 
 /** Profiles deleted from the cloud go from this device too. */
 async function applyRemovals(index: SupportedIndex, account: string): Promise<void> {
-    for (const profile of await listProfiles()) {
+    for (const profile of await listTrxProfiles()) {
         if (profile.cloud?.account === account && index.removedProfiles[profile.id] !== undefined) await deleteProfile(profile.id);
     }
 }
@@ -286,7 +286,7 @@ async function sendProfiles(index: SupportedIndex, account: string, refusals: Cl
     const levels = new Set(index.levels.map((level) => level.mod));
     let changed = false;
 
-    for (const profile of await listProfiles()) {
+    for (const profile of await listTrxProfiles()) {
         if (profile.cloud !== undefined && profile.cloud.account !== account) continue;
         if (index.removedProfiles[profile.id] !== undefined) continue;
         const record = gamedata.get(profile.gamedataId);
@@ -311,7 +311,7 @@ async function sendProfiles(index: SupportedIndex, account: string, refusals: Cl
             }
             changed = true;
         }
-        const patch: Partial<ProfileRecord> = {};
+        const patch: Partial<TrxProfile> = {};
         if (profile.cloud?.account !== account) patch.cloud = { account };
         if (profile.title === undefined) patch.title = title;
         if (isLater(there.updatedAt, profile.updatedAt ?? profile.createdAt) && there.name !== profile.name) {
@@ -353,7 +353,7 @@ async function sendLevels(index: SupportedIndex, refusals: CloudError[]): Promis
 
 /** Makes the cloud's profiles on this device, for the games and levels it has. */
 async function bringProfiles(index: SupportedIndex, account: string): Promise<void> {
-    const local = new Set((await listProfiles()).map((profile) => profile.id));
+    const local = new Set((await listTrxProfiles()).map((profile) => profile.id));
     const ready = (await listTrxGameData()).filter((record) => record.status === 'ready');
     const versions = await loadEngineVersions().catch(() => [] as string[]);
     for (const remote of index.profiles) {
@@ -380,7 +380,7 @@ async function bringProfiles(index: SupportedIndex, account: string): Promise<vo
 
 async function syncEverySaves(index: SupportedIndex, account: string): Promise<void> {
     const remote = new Map(index.profiles.map((profile) => [profile.id, profile]));
-    for (const profile of await listProfiles()) {
+    for (const profile of await listTrxProfiles()) {
         const there = remote.get(profile.id);
         if (profile.cloud?.account !== account || there === undefined) continue;
         for (const mod of new Set([...profile.storageMods, ...Object.keys(there.saves)])) {
@@ -638,7 +638,7 @@ export async function pullSavesForSession(profileId: string, mod: string, timeou
     const account = steamAccount();
     if (account === null || !navigator.onLine) return;
     const profile = await getProfile(profileId);
-    if (profile === undefined || (profile.cloud !== undefined && profile.cloud.account !== account)) return;
+    if (profile === undefined || profile.engineKind === 'ten' || (profile.cloud !== undefined && profile.cloud.account !== account)) return;
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(new DOMException('The cloud took too long.', 'TimeoutError')), timeoutMs);
     try {
@@ -668,7 +668,7 @@ export async function pushSavesForSession(profileId: string, mods: readonly stri
     const account = steamAccount();
     if (account === null || !navigator.onLine) return;
     const profile = await getProfile(profileId);
-    if (profile?.cloud?.account !== account) return;
+    if (profile === undefined || profile.engineKind === 'ten' || profile.cloud?.account !== account) return;
     for (const mod of mods) {
         const base = await getBase(profile.id, mod);
         if (base?.account !== account) continue;

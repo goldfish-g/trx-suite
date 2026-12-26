@@ -8,18 +8,18 @@ import type { SupportedLevel } from '../cloud/types';
 import { importGameData, importTenGame, redownloadGameData, removeGameData } from '../gamedata/imports';
 import { LayoutError, loneLevelPath } from '../gamedata/layout';
 import { putLevelInfo } from '../gamedata/store';
-import type { GameDataRecord, TrxGameData } from '../gamedata/types';
+import type { GameDataRecord } from '../gamedata/types';
 import { customMod, type EngineNumber } from '../games/catalog';
 import { engineFromHeader } from '../games/detect';
-import { loadEngineVersions } from '../engine/versions';
-import { createProfile, deleteProfile, listProfiles } from '../profiles/store';
+import { loadEngineVersions, loadTenEngineVersions } from '../engine/versions';
+import { createProfile, createTenProfile, deleteProfile, listProfiles } from '../profiles/store';
 import type { ProfileRecord } from '../profiles/types';
 import { describeDetection, playProfile, type PickedFiles } from '../menu/actions';
 import { fetchLevelDetails } from './api';
 import { levelNameFromArchive } from './labels';
 
-async function newestEngine(): Promise<string> {
-    const newest = (await loadEngineVersions())[0];
+async function newestEngine(offered: typeof loadEngineVersions): Promise<string> {
+    const newest = (await offered())[0];
     if (newest === undefined) throw new Error('The server offers no engine build yet.');
     return newest;
 }
@@ -203,27 +203,27 @@ export async function addLevelFromFiles(picked: PickedFiles, level?: string): Pr
 }
 
 /** Makes a new set of saves for a custom level. */
-export async function newCustomProfile(record: TrxGameData, name = record.name): Promise<ProfileRecord> {
+export async function newCustomProfile(record: GameDataRecord, name = record.name): Promise<ProfileRecord> {
+    const common = { name, gamedataId: record.id, title: record.mod };
+    if (record.engineKind === 'ten') return createTenProfile({ ...common, mod: record.mod, engineVersion: await newestEngine(loadTenEngineVersions) });
     return createProfile({
-        name,
-        gamedataId: record.id,
-        title: record.mod,
+        ...common,
         // A lone level plays through the engine's own trN-level.
         mod: record.layout === 'level' ? `tr${record.engine}-level` : record.mod,
         engine: record.engine,
-        engineVersion: await newestEngine(),
+        engineVersion: await newestEngine(loadEngineVersions),
     });
 }
 
-const profilesOfLevel = async (record: TrxGameData) => (await listProfiles()).filter((profile) => profile.gamedataId === record.id);
+const profilesOfLevel = async (record: GameDataRecord) => (await listProfiles()).filter((profile) => profile.gamedataId === record.id);
 
 /**
  * Plays a custom level with the profile played last. A first profile on
  * this device is the cloud's, when it keeps one; else a new one.
  */
-export async function playCustomLevel(record: TrxGameData): Promise<void> {
+export async function playCustomLevel(record: GameDataRecord): Promise<void> {
     let [latest] = await profilesOfLevel(record);
-    if (latest === undefined) {
+    if (latest === undefined && record.engineKind !== 'ten') {
         await adoptCloudProfiles();
         [latest] = await profilesOfLevel(record);
     }

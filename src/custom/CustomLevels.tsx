@@ -19,13 +19,14 @@ import { BackIcon, PlusIcon, SearchIcon, SortIcon } from '../ui/icons';
 import { Glyph, MoveHint, Prompt, PromptBar } from '../ui/Prompt';
 import { AddLevelSheet } from './AddLevelSheet';
 import { browseKey, hasMore, loadMore, SORTS, useBrowse, type BrowseQuery } from './browse';
-import { gameTitle, keepFocus, tabName, tabOf, type LevelTab } from './labels';
+import { gameTitle, keepFocus, keepsSaves, tabName, tabOf, type LevelTab } from './labels';
 import { BrowseCard, CloudCard, InstalledCard } from './LevelCard';
 import { installedCopy, LevelDetails } from './LevelDetails';
 import { PoweredBy, useCreditPlace } from './PoweredBy';
 import { useTenOffered } from '../ten/offered';
 import { useCloud } from '../cloud/sync';
 import type { SupportedIndex, SupportedLevel } from '../cloud/types';
+import type { ProfileRecord } from '../profiles/types';
 import { cloudLevelOf, cloudOnlyLevels, cloudProfilesOf } from '../cloud/view';
 
 type Section = 'installed' | 'browse';
@@ -344,7 +345,7 @@ export function CustomLevels({ onClose }: { onClose(): void }) {
                         lastPlayed={(record) =>
                             profiles.filter((profile) => profile.gamedataId === record.id).map((profile) => profile.lastPlayedAt).find((when) => when !== null) ?? null
                         }
-                        profilesOf={(record) => profiles.filter((profile) => profile.gamedataId === record.id).length}
+                        profilesOf={(record) => profiles.filter((profile) => profile.gamedataId === record.id)}
                     />
                 )}
             </div>
@@ -487,7 +488,7 @@ interface InstalledGridProps {
     levelInfo: ReturnType<typeof useLibrary.getState>['levelInfo'];
     progress: ReturnType<typeof useImports.getState>['progress'];
     lastPlayed(record: GameDataRecord): string | null;
-    profilesOf(record: GameDataRecord): number;
+    profilesOf(record: GameDataRecord): ProfileRecord[];
     onOpen(record: GameDataRecord): void;
     onOpenCloud(level: SupportedLevel): void;
     onBrowse(): void;
@@ -524,7 +525,8 @@ function InstalledGrid({ records, cloudLevels, cloudIndex, game, levelInfo, prog
                             progress={progress[record.id]}
                             lastPlayed={lastPlayed(record)}
                             inCloud={cloudLevelOf(cloudIndex, record) !== undefined}
-                            profiles={profilesOf(record)}
+                            profiles={profilesOf(record).length}
+                            saves={keepsSaves(record, profilesOf(record))}
                             onDetails={() => onOpen(record)}
                         />
                     ))}

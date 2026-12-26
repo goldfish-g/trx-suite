@@ -40,6 +40,43 @@ describe('games made with TombEngine', () => {
     });
 });
 
+describe('profiles of TombEngine’s games', () => {
+    const fields = { name: 'The Jade Coin', gamedataId: 'ten-jade', title: 'jade', mod: 'jade', engineVersion: '2.0.2-70-g5d37bc8' };
+
+    it('are kept in their library, listed with TRX’s, and gone when deleted', async () => {
+        const { createTenProfile, deleteProfile, getProfile, listProfiles, listTrxProfiles, updateProfile } = await import('../profiles/store');
+        const { id } = await createTenProfile(fields);
+        expect(id).toMatch(/^ten-/);
+        expect(library.stores.profiles!.size).toBe(2);
+        await updateProfile(id, { saved: true });
+        expect(await getProfile(id)).toMatchObject({ engineKind: 'ten', saved: true });
+        expect((await listProfiles()).map((profile) => profile.id).sort()).toEqual(['lara', id]);
+        expect((await listTrxProfiles()).map((profile) => profile.id)).toEqual(['lara']);
+        await deleteProfile(id);
+        expect(ten.stores.profiles!.size).toBe(0);
+    });
+
+    it('never ask for a cloud sync', async () => {
+        const { onCloudSyncRequest } = await import('../lib/changes');
+        const asked = vi.fn();
+        onCloudSyncRequest(asked);
+        const { createTenProfile, renameProfile } = await import('../profiles/store');
+        const { id } = await createTenProfile(fields);
+        await renameProfile(id, 'Second try');
+        expect(asked).not.toHaveBeenCalled();
+    });
+
+    it('are spoken of as saves only once there are some', async () => {
+        const { keepsSaves } = await import('../custom/labels');
+        const { createTenProfile, listProfiles, updateProfile } = await import('../profiles/store');
+        const { id } = await createTenProfile(fields);
+        expect(keepsSaves(JADE as never, await listProfiles())).toBe(false);
+        expect(keepsSaves(TR2 as never, [])).toBe(true);
+        await updateProfile(id, { saved: true });
+        expect(keepsSaves(JADE as never, await listProfiles())).toBe(true);
+    });
+});
+
 describe('something of another kind among TRX’s games', () => {
     it('is told by its engineKind, and TRX’s by having none', () => {
         expect(isTrx({})).toBe(true);

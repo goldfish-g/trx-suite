@@ -26,7 +26,7 @@ import { fetchLevelDetails } from './api';
 import { Description } from './Description';
 import { Shot, useObjectUrl } from './LevelCard';
 import { ProfilesSheet } from './ProfilesSheet';
-import { authorsLine, gameTitle, keepFocus, lengthLabel, loneLevelNotice, ratingTone, tabOf } from './labels';
+import { authorsLine, gameTitle, keepFocus, keepsSaves, lengthLabel, loneLevelNotice, ratingTone, tabOf } from './labels';
 
 interface Props {
     /** A level from TRCustoms, as a list showed it. */
@@ -73,7 +73,9 @@ export function LevelDetails({ summary: given, recordId, cloudMod, onClose }: Pr
     const [confirm, setConfirm] = useState(false);
     const [confirmCloud, setConfirmCloud] = useState(false);
     const [showProfiles, setShowProfiles] = useState(false);
-    const profileCount = useLibrary((state) => (record === undefined ? 0 : state.profiles.filter((profile) => profile.gamedataId === record.id).length));
+    const profiles = useLibrary((state) => state.profiles);
+    const profileCount = record === undefined ? 0 : profiles.filter((profile) => profile.gamedataId === record.id).length;
+    const saves = record !== undefined && keepsSaves(record, profiles);
     const [shot, setShot] = useState(0);
     const [busy, setBusy] = useState(false);
 
@@ -164,8 +166,7 @@ export function LevelDetails({ summary: given, recordId, cloudMod, onClose }: Pr
     const unplayable = record === undefined && listed === undefined ? level?.unplayable : undefined;
     let primary = null;
     if (record?.status === 'ready') {
-        // TombEngine's games install, and play from the version that brings their engine.
-        if (record.engineKind !== 'ten') primary = <Prompt action="confirm" label="Play" variant="primary" global icon={<PlayIcon />} disabled={busy} onPress={() => void run(() => playCustomLevel(record))} />;
+        primary = <Prompt action="confirm" label="Play" variant="primary" global icon={<PlayIcon />} disabled={busy} onPress={() => void run(() => playCustomLevel(record))} />;
     } else if (record?.status === 'failed' && record.source.kind !== 'upload') {
         primary = <Prompt action="confirm" label="Try again" variant="primary" global disabled={busy} onPress={() => void run(() => retryImport(record.id))} />;
     } else if (record === undefined && listed !== undefined && listed.source.kind !== 'upload') {
@@ -286,19 +287,19 @@ export function LevelDetails({ summary: given, recordId, cloudMod, onClose }: Pr
                     {record?.status === 'failed' ? <p className="notice notice--error">{record.error ?? 'Adding it failed.'}</p> : null}
                     {unplayable !== undefined ? <p className="notice notice--error">{unplayable}</p> : null}
                     {record?.layout === 'level' && !hasBase ? <p className="notice">{loneLevelNotice(record.engine)}</p> : null}
-                    {replacing ? <p className="details__note">Downloading it again. Your saves stay, and so does the level you had if this fails.</p> : null}
+                    {replacing ? <p className="details__note">Downloading it again. {saves ? 'Your saves stay, and so does the level you had if this fails.' : 'The level you had stays if this fails.'}</p> : null}
                     {record?.reimportError !== undefined ? (
                         <p className="notice notice--error">Downloading it again failed: {record.reimportError} The level you had stays as it was.</p>
                     ) : null}
                     {newerFile !== null && record?.status === 'ready' && source?.kind === 'trcustoms' ? (
                         <p className="notice">
-                            TRCustoms has version {newerFile.version} of it; you have version {source.version}. Updating keeps your saves, though a save
-                            in a level the author has changed since may not load.
+                            TRCustoms has version {newerFile.version} of it; you have version {source.version}.
+                            {saves ? ' Updating keeps your saves, though a save in a level the author has changed since may not load.' : null}
                         </p>
                     ) : stale ? (
                         <p className="notice">
-                            It was converted by an older version of the converter. Download it again to convert it with the fixes made since; your saves
-                            stay.
+                            It was converted by an older version of the converter. Download it again to convert it with the fixes made since
+                            {saves ? '; your saves stay.' : '.'}
                         </p>
                     ) : null}
                     {record === undefined && listed !== undefined ? (
@@ -353,7 +354,9 @@ export function LevelDetails({ summary: given, recordId, cloudMod, onClose }: Pr
                                     ? 'Stop adding it?'
                                     : listed !== undefined
                                       ? 'Remove it from this device? Your cloud keeps it and its saves.'
-                                      : 'Delete it with its saves?'}
+                                      : saves
+                                        ? 'Delete it with its saves?'
+                                        : 'Delete it?'}
                             </span>
                             <Prompt
                                 action="confirm"
@@ -393,7 +396,7 @@ export function LevelDetails({ summary: given, recordId, cloudMod, onClose }: Pr
                             ) : listed !== undefined ? (
                                 <Prompt action="extra" label="Delete from cloud" global iconic icon={<TrashIcon />} disabled={!online} onPress={() => setConfirmCloud(true)} />
                             ) : null}
-                            {record?.status === 'ready' && profileCount > 0 ? (
+                            {record?.status === 'ready' && profileCount > 0 && saves ? (
                                 <Prompt action="view" label={profileCount > 1 ? `Profiles · ${profileCount}` : 'Profiles'} global iconic icon={<ProfilesIcon />} onPress={() => setShowProfiles(true)} />
                             ) : null}
                             <Prompt action="back" label="Back" global icon={<BackIcon />} onPress={onClose} className="prompt-bar__end details__back" />
@@ -402,7 +405,7 @@ export function LevelDetails({ summary: given, recordId, cloudMod, onClose }: Pr
                 </PromptBar>
             </div>
         </div>
-        {showProfiles && record !== undefined && record.engineKind !== 'ten' ? <ProfilesSheet record={record} onClose={() => setShowProfiles(false)} /> : null}
+        {showProfiles && record !== undefined ? <ProfilesSheet record={record} onClose={() => setShowProfiles(false)} /> : null}
         </>
     );
 }

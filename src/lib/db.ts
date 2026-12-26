@@ -3,6 +3,7 @@ import type { CloudSavesBase } from '../cloud/types';
 import type { GameDataFile, GameDataRecord, LevelInfoRecord } from '../gamedata/types';
 import type { ProfileRecord } from '../profiles/types';
 import type { PartialDownload, PartialDownloadPart, StoredFile } from './download';
+import { isTenKey, TEN_ID } from './tenKeys';
 
 interface ShellDb extends DBSchema {
     profiles: {
@@ -64,11 +65,12 @@ export function getTenDb(): Library {
     return open('trx-suite-ten', 4);
 }
 
-const TEN_ID = 'ten-';
-
-/** The library that holds what is kept under a game's id, or under a key made from one. */
+/**
+ * The library that holds what is kept under a game's or a profile's id, under
+ * a key made from one, or under the address of an engine's file.
+ */
 export function dbOf(key: string): Library {
-    return key.slice(key.indexOf(':') + 1).startsWith(TEN_ID) ? getTenDb() : getDb();
+    return isTenKey(key) ? getTenDb() : getDb();
 }
 
 function open(name: string, version: number): Library {
@@ -110,7 +112,7 @@ export function newId(): string {
     return crypto.randomUUID();
 }
 
-/** An id for a TombEngine game, which tells where it is kept (dbOf). */
+/** An id for a TombEngine game, or for a profile that plays one, which tells where it is kept (dbOf). */
 export function newTenId(): string {
     return TEN_ID + newId();
 }

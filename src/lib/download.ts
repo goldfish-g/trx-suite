@@ -6,7 +6,7 @@
 // IndexedDB every few megabytes, so a download that a reload or a crash cut
 // short carries on where it stopped next time.
 
-import { dbOf, getDb } from './db';
+import { dbOf } from './db';
 
 const PART_BYTES = 8 * 1024 * 1024;
 const MAX_WAIT_MS = 15_000;
@@ -269,8 +269,8 @@ export async function download(url: string, options: DownloadOptions = {}): Prom
     return new Blob(parts);
 }
 
-/** Asks the server which version of url it has, without downloading it. */
-async function fetchVersion(url: string): Promise<{ version: string; size?: number } | null> {
+/** Asks the server which version of url it has, without downloading it. Null when it does not answer. */
+export async function fetchVersion(url: string): Promise<{ version: string; size?: number } | null> {
     try {
         const response = await fetch(url, {
             method: 'HEAD',
@@ -332,7 +332,7 @@ export interface StoredDownload {
 export async function downloadStored(url: string, options: StoredDownloadOptions): Promise<StoredDownload> {
     const { legacyCache, ...rest } = options;
     const absolute = new URL(url, location.href).href;
-    const db = await getDb();
+    const db = await dbOf(absolute);
     const kept = await db.getAllKeysFromIndex('stored', 'byUrl', absolute);
     const server = await fetchVersion(absolute);
     const found = (blob: Blob, key: string): StoredDownload => {
@@ -394,13 +394,19 @@ async function readLegacyCache(cacheName: string, absolute: string): Promise<{ b
     }
 }
 
-/** Forgets every stored file whose address keep turns down. */
-export async function forgetStored(keep: (url: string) => boolean): Promise<void> {
-    const db = await getDb();
-    for (const key of await db.getAllKeys('stored')) {
-        const url = key.slice(0, key.lastIndexOf('?v='));
-        if (!keep(url)) await db.delete('stored', key);
+/** The address a stored file's key was made from, which names no version. */
+const addressOf = (key: string) => key.slice(0, key.lastIndexOf('?v='));
+
+/** Forgets every stored file of a library whose address keep turns down. */
+export async function forgetStored(library: Awaited<ReturnType<typeof dbOf>>, keep: (url: string) => boolean): Promise<void> {
+    for (const key of await library.getAllKeys('stored')) {
+        if (!keep(addressOf(key))) await library.delete('stored', key);
     }
+}
+
+/** The addresses of a library's stored files. */
+export async function listStored(library: Awaited<ReturnType<typeof dbOf>>): Promise<string[]> {
+    return (await library.getAllKeys('stored')).map(addressOf);
 }
 
 /** Whether a stored Blob's first and last bytes still read, as they do unless its data is gone. */

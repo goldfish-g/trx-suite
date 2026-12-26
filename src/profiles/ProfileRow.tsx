@@ -10,7 +10,7 @@ import { CloudIcon, PlayIcon, TrashIcon } from '../ui/icons';
 import { Prompt } from '../ui/Prompt';
 import { Row } from '../ui/Row';
 import { renameProfile } from './store';
-import type { ProfileRecord } from './types';
+import { hasSaves, type ProfileRecord } from './types';
 
 export function ProfileRow({
     profile,
@@ -72,7 +72,7 @@ export function ProfileRow({
                 }
             >
                 <span className="row__title">
-                    {synced ? `Delete ${profile.name} and its saves here, in the cloud and on your other devices?` : `Delete ${profile.name} and its saves?`}
+                    {synced ? `Delete ${profile.name} and its saves here, in the cloud and on your other devices?` : `Delete ${profile.name}${hasSaves(profile) ? ' and its saves' : ''}?`}
                 </span>
             </Row>
         );
@@ -90,7 +90,7 @@ export function ProfileRow({
         >
             <span className="row__title">{profile.name}</span>
             <span className="row__meta">
-                Played {formatWhen(profile.lastPlayedAt)} · TRX {profile.engineVersion}
+                Played {formatWhen(profile.lastPlayedAt)} · {profile.engineKind === 'ten' ? 'TombEngine' : 'TRX'} {profile.engineVersion}
                 {synced ? (
                     <span className="row__cloud" title="Its saves are in your cloud">
                         <CloudIcon />

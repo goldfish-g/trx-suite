@@ -1,9 +1,10 @@
 import { offeredEngine } from '../engine/versions';
 import type { EngineNumber } from '../games/catalog';
 import { isTrx } from '../games/kinds';
+import { ofTen } from '../gamedata/store';
 import { announceLibraryChange, requestCloudSync } from '../lib/changes';
-import { getDb, newId } from '../lib/db';
-import type { ProfileRecord } from './types';
+import { dbOf, getDb, newId, newTenId } from '../lib/db';
+import type { ProfileRecord, TenProfile, TrxProfile } from './types';
 
 /**
  * Where a profile keeps a mod's saves and settings. Each place is a database
@@ -13,19 +14,32 @@ export function profileStoragePath(profileId: string, mod: string): string {
     return `/profiles/${profileId}/${mod}`;
 }
 
-/** The profiles, but for any of another kind of game (games/kinds.ts), which stay as they are. */
-export async function listProfiles(): Promise<ProfileRecord[]> {
+/** Last played first. */
+function byLastPlayed(a: ProfileRecord, b: ProfileRecord): number {
+    return (b.lastPlayedAt ?? b.createdAt).localeCompare(a.lastPlayedAt ?? a.createdAt);
+}
+
+/** The profiles of the games TRX plays, but for any of another kind (games/kinds.ts), which stay as they are. */
+export async function listTrxProfiles(): Promise<TrxProfile[]> {
     const db = await getDb();
-    const all = (await db.getAll('profiles')).filter(isTrx);
-    return all.sort((a, b) =>
-        (b.lastPlayedAt ?? b.createdAt).localeCompare(a.lastPlayedAt ?? a.createdAt),
-    );
+    return (await db.getAll('profiles')).filter(isTrx).sort(byLastPlayed);
+}
+
+/** The profiles, those of TombEngine's games among them. */
+export async function listProfiles(): Promise<ProfileRecord[]> {
+    const [trx, ten] = await Promise.all([listTrxProfiles(), ofTen((db) => db.getAll('profiles'))]);
+    return [...trx, ...ten].sort(byLastPlayed);
+}
+
+/** Whether a profile is of the kind its library is for. */
+function belongs(profile: ProfileRecord): boolean {
+    return profile.id.startsWith('ten-') ? profile.engineKind === 'ten' : isTrx(profile);
 }
 
 export async function getProfile(id: string): Promise<ProfileRecord | undefined> {
-    const db = await getDb();
+    const db = await dbOf(id);
     const profile = await db.get('profiles', id);
-    return profile !== undefined && isTrx(profile) ? profile : undefined;
+    return profile !== undefined && belongs(profile) ? profile : undefined;
 }
 
 export interface NewProfile {
@@ -38,35 +52,40 @@ export interface NewProfile {
     engineVersion: string;
 }
 
-export async function createProfile(fields: NewProfile): Promise<ProfileRecord> {
+const fresh = () => {
     const now = new Date().toISOString();
-    const profile: ProfileRecord = {
-        ...fields,
-        id: newId(),
-        storageMods: [],
-        createdAt: now,
-        updatedAt: now,
-        lastPlayedAt: null,
-    };
-    const db = await getDb();
-    await db.put('profiles', profile);
-    announceLibraryChange();
+    return { storageMods: [], createdAt: now, updatedAt: now, lastPlayedAt: null };
+};
+
+export async function createProfile(fields: NewProfile): Promise<TrxProfile> {
+    const profile: TrxProfile = { ...fields, id: newId(), ...fresh() };
+    await putProfile(profile);
     requestCloudSync();
     return profile;
 }
 
-/** Keeps a profile as given: one that came from the cloud. */
+/** Makes a profile for a game made with TombEngine. */
+export async function createTenProfile(fields: Omit<NewProfile, 'engine'>): Promise<TenProfile> {
+    const profile: TenProfile = { ...fields, engineKind: 'ten', id: newTenId(), ...fresh() };
+    await putProfile(profile);
+    return profile;
+}
+
+/** Keeps a profile as given. */
 export async function putProfile(profile: ProfileRecord): Promise<void> {
-    const db = await getDb();
+    const db = await dbOf(profile.id);
     await db.put('profiles', profile);
     announceLibraryChange();
 }
 
-export async function updateProfile(id: string, patch: Partial<ProfileRecord>): Promise<void> {
-    const db = await getDb();
+/** What may change in a profile, whichever kind it is of. */
+type ProfilePatch = Partial<Omit<TrxProfile, 'id' | 'engineKind'>> & Pick<TenProfile, 'saved'>;
+
+export async function updateProfile(id: string, patch: ProfilePatch): Promise<void> {
+    const db = await dbOf(id);
     const profile = await db.get('profiles', id);
-    if (profile === undefined || !isTrx(profile)) return;
-    await db.put('profiles', { ...profile, ...patch });
+    if (profile === undefined || !belongs(profile)) return;
+    await db.put('profiles', { ...profile, ...patch } as ProfileRecord);
     announceLibraryChange();
 }
 
@@ -74,7 +93,7 @@ export async function updateProfile(id: string, patch: Partial<ProfileRecord>): 
  * The build a profile plays (versions.ts offeredEngine), kept with it once it
  * moves to another, so the cloud and the profile list name that one.
  */
-export async function settleProfileEngine(profile: ProfileRecord): Promise<string> {
+export async function settleProfileEngine(profile: TrxProfile): Promise<string> {
     const engineVersion = await offeredEngine(profile.engineVersion);
     if (engineVersion !== profile.engineVersion) {
         await updateProfile(profile.id, { engineVersion, updatedAt: new Date().toISOString() });
@@ -82,14 +101,14 @@ export async function settleProfileEngine(profile: ProfileRecord): Promise<strin
     return engineVersion;
 }
 
-/** Moves every profile whose build the server no longer offers onto the newest it does. */
+/** Moves every profile whose build of TRX the server no longer offers onto the newest it does. */
 export async function settleProfileEngines(): Promise<void> {
-    for (const profile of await listProfiles()) await settleProfileEngine(profile);
+    for (const profile of await listTrxProfiles()) await settleProfileEngine(profile);
 }
 
 export async function renameProfile(id: string, name: string): Promise<void> {
     await updateProfile(id, { name, updatedAt: new Date().toISOString() });
-    requestCloudSync();
+    if (!id.startsWith('ten-')) requestCloudSync();
 }
 
 export function markProfilePlayed(id: string): Promise<void> {
@@ -120,7 +139,7 @@ export async function deleteProfile(id: string): Promise<void> {
     for (const mod of profile.storageMods) {
         await deleteDatabase(profileStoragePath(id, mod));
     }
-    const db = await getDb();
+    const db = await dbOf(id);
     const tx = db.transaction(['profiles', 'cloudsaves'], 'readwrite');
     await tx.objectStore('profiles').delete(id);
     for (const mod of profile.storageMods) await tx.objectStore('cloudsaves').delete(`${id}/${mod}`);

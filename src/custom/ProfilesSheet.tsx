@@ -3,7 +3,7 @@
 // last; this is where to pick another.
 
 import { useState } from 'react';
-import type { TrxGameData } from '../gamedata/types';
+import type { GameDataRecord } from '../gamedata/types';
 import { useLibrary } from '../library/store';
 import { describeError } from '../menu/actions';
 import { ProfileRow } from '../profiles/ProfileRow';
@@ -12,7 +12,7 @@ import { PlusIcon } from '../ui/icons';
 import { Sheet } from '../ui/Sheet';
 import { newCustomProfile } from './actions';
 
-export function ProfilesSheet({ record, onClose }: { record: TrxGameData; onClose(): void }) {
+export function ProfilesSheet({ record, onClose }: { record: GameDataRecord; onClose(): void }) {
     const allProfiles = useLibrary((state) => state.profiles);
     const profiles = allProfiles.filter((profile) => profile.gamedataId === record.id);
     const [editing, setEditing] = useState<string | null>(null);

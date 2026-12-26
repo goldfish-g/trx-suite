@@ -5,7 +5,7 @@ import { discardPartial } from '../lib/download';
 import type { GameDataFile, GameDataRecord, LevelInfoRecord, TrxGameData } from './types';
 
 /** What a store of TombEngine's library holds. If that one does not open, TRX's games still list. */
-async function ofTen<T>(read: (db: Awaited<ReturnType<typeof getTenDb>>) => Promise<T[]>): Promise<T[]> {
+export async function ofTen<T>(read: (db: Awaited<ReturnType<typeof getTenDb>>) => Promise<T[]>): Promise<T[]> {
     try {
         return await read(await getTenDb());
     } catch (error) {
@@ -116,7 +116,8 @@ export function filePlaces(id: string): [string, ...string[]] {
 export async function deleteStrayTenFiles(): Promise<void> {
     const db = await getTenDb();
     const places = new Set((await db.getAllKeys('files')).map(([place]) => place));
-    const downloads = new Set((await db.getAllKeys('partialParts')).map(([key]) => key));
+    // Its engine's downloads are kept there too, and are not a game's.
+    const downloads = new Set((await db.getAllKeys('partialParts')).map(([key]) => key).filter((key) => key.startsWith('gamedata:')));
     if (places.size === 0 && downloads.size === 0) return;
     for (const record of await db.getAll('gamedata')) {
         if (record.engineKind === 'ten' && record.filesIn !== undefined) places.delete(record.filesIn);

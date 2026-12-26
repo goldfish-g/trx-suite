@@ -5,7 +5,9 @@ import { EngineStoppedError } from '../engine/stopped';
 import { redownloadGameData } from '../gamedata/imports';
 import { DamagedGameDataError, getGameData } from '../gamedata/store';
 import { KEYS, pushLayer } from '../input/controller';
+import type { RetryNotice } from '../lib/download';
 import { getProfile } from '../profiles/store';
+import { runTenSession, TenGameStoppedError } from '../ten/session';
 import { formatBytes } from '../ui/format';
 import { GameText } from '../ui/GameText';
 import { ProgressBar } from '../ui/ProgressBar';
@@ -18,7 +20,7 @@ interface Repair {
     run(): void;
 }
 
-type ScreenState = SessionStage | { kind: 'loading' } | { kind: 'error'; message: string; repair?: Repair };
+type ScreenState = SessionStage | { kind: 'loading' } | { kind: 'error'; heading?: string; message: string; repair?: Repair };
 
 /**
  * What to tell the player about a game whose stored files read back damaged,
@@ -82,8 +84,11 @@ function start(pass: () => void): void {
 
 export function PlayScreen() {
     const { profileId } = useParams<{ profileId: string }>();
+    const [search] = useSearchParams();
     // Another game the player switched to in the engine, which this page plays instead of the profile's own.
-    const mod = useSearchParams()[0].get('mod') ?? undefined;
+    const mod = search.get('mod') ?? undefined;
+    // Going on after a TombEngine game stopped (ten/session.ts).
+    const resume = search.get('resume') ?? undefined;
     const canvasRef = useRef<HTMLCanvasElement>(null);
     const [state, setState] = useState<ScreenState>({ kind: 'loading' });
     const [notice, setNotice] = useState<string | null>(null);
@@ -104,16 +109,26 @@ export function PlayScreen() {
             if (profile === undefined) return fail('This profile does not exist any more.');
             document.title = `${profile.name} · Tombs Nexus`;
             gameHost()?.setTitle(document.title);
-            await runSession({
-                profile,
-                mod,
+            const common = {
                 canvas: canvasRef.current!,
                 signal: controller.signal,
-                onStage: (stage) => {
+                onStage: (stage: SessionStage) => {
                     step = stage;
                     setNotice(null);
                     setState(stage);
                 },
+                onRetry: ({ waitMs, reason }: RetryNotice) =>
+                    setNotice(`Connection lost (${reason}). Trying again in ${Math.ceil(waitMs / 1000)} s…`),
+            };
+            if (profile.engineKind === 'ten') {
+                await runTenSession({ ...common, profile, resume });
+                leave();
+                return;
+            }
+            await runSession({
+                ...common,
+                profile,
+                mod,
                 // A fresh frame, with a fresh engine, for each game, as for each session.
                 onSwitchMod: (next) => {
                     const url = next === profile.mod ? `/play/${profile.id}` : `/play/${profile.id}?mod=${encodeURIComponent(next)}`;
@@ -121,8 +136,6 @@ export function PlayScreen() {
                     if (host !== null) host.switchTo(url);
                     else location.replace(url);
                 },
-                onRetry: ({ waitMs, reason }) =>
-                    setNotice(`Connection lost (${reason}). Trying again in ${Math.ceil(waitMs / 1000)} s…`),
             });
             leave();
         })().catch(async (error: unknown) => {
@@ -133,23 +146,31 @@ export function PlayScreen() {
                 return;
             }
             console.error(error);
+            if (error instanceof TenGameStoppedError) {
+                const { message, save } = error;
+                const repair = { label: save === null ? 'Start again' : 'Go on', run: () => location.replace(`${location.pathname}?resume=${save ?? 'none'}`) };
+                setState({ kind: 'error', heading: 'The game stopped', message, repair });
+                return;
+            }
             if (!(error instanceof Error)) return fail(String(error));
             if (error instanceof EngineStoppedError) return fail(error.message);
             // The kind of error and the step tell more than a browser's message alone.
             fail(`${error.message} (${error.name}, at "${describeStage(step).heading}")`);
         });
         return () => controller.abort();
-    }, [profileId, mod]);
+    }, [profileId, mod, resume]);
 
     // The engine hears keys only while the canvas has focus, which nothing
     // gives it once the start button goes. Focus it whenever the game runs,
-    // and take it back if a key lands anywhere else.
+    // and take it back if a key lands anywhere else, but for the field
+    // TombEngine shows while a game asks for text, which is beside it.
     const running = state.kind === 'running';
     useEffect(() => {
         if (!running) return;
         const canvas = canvasRef.current!;
         const focus = () => {
-            if (document.activeElement !== canvas) canvas.focus({ preventScroll: true });
+            const focused = document.activeElement;
+            if (focused !== canvas && focused?.closest('#tenWebTextEntry') == null) canvas.focus({ preventScroll: true });
         };
         focus();
         window.addEventListener('keydown', focus, true);
@@ -230,7 +251,7 @@ function Overlay({ state, notice, rootRef }: { state: ScreenState; notice: strin
                 <div className="play__overlay" ref={rootRef}>
                     <div className="play__panel">
                         <h1 className="play__heading">
-                            <GameText text="The game could not start" />
+                            <GameText text={state.heading ?? 'The game could not start'} />
                         </h1>
                         <p className="play__error">{state.message}</p>
                         <PromptBar className="play__prompts">
