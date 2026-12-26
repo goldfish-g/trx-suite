@@ -14,18 +14,19 @@ players rely on.
   game of senet. Many smaller things are put right in all the games: see
   [what is new in TRX 1.13](https://github.com/LostArtefacts/TRX/releases/tag/trx-1.13).
   Saves, settings and installed custom levels carry over, and nothing has to
-  be downloaded or converted again apart from the engine itself and the three
-  levels in the next point.
+  be downloaded again apart from the engine itself.
+- The app offers a new conversion for every installed custom level, made for
+  TRX 1.13. Saves stay. In levels with monks or other allies of Lara's, the
+  statistics no longer count them among the enemies to kill.
 - Tomb Raider III levels whose builder raised the brightness before TRX 1.11
   look the way the builder saw them again. Antartic Expedition was nearly all
   white, Underground Mystery twice as bright as it should be, and Lara was too
-  dark in the Black Pyramid demo. The app offers a new conversion for every
-  installed custom level, but only these three and the levels in the next point
-  come out different.
+  dark in the Black Pyramid demo. The new conversion puts this right.
 - Custom levels that stopped as soon as they started now play: Cape Fear, the
-  second level of The Lost Domain, and about thirty older games. In old Tomb
-  Raider III levels Lara looks the way her builder made her again. Every part of
-  her body showed the same piece before.
+  second level of The Lost Domain, The Alatyr Stone demo, Tomb Raider 1
+  Reimagined and about forty other games. In old Tomb Raider III levels Lara
+  looks the way her builder made her again. Every part of her body showed the
+  same piece before.
 - A page left open while the server moved to another version no longer comes up
   empty when the player leaves a game: it reloads.
 - Tombs Nexus and TRX for handheld consoles come as packages that PortMaster
