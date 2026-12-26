@@ -7,6 +7,8 @@ declare module 'ten-converter' {
         path: string;
         size: number;
         read(): Promise<Blob>;
+        /** Its first bytes alone. Without it the converter reads the whole file for them, seconds for a large level. */
+        head?(bytes: number): Promise<Blob>;
     }
 
     export interface ConvertedGame {

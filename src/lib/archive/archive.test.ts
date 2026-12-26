@@ -123,6 +123,16 @@ describe('readArchive', () => {
         expect(entry?.size).toBe(1000);
     });
 
+    it('gives a zip entry’s first bytes without the rest', async () => {
+        const zip = await makeZip([
+            { name: 'stored.ten', data: 'TEN stored and more' },
+            { name: 'deflated.ten', data: `TEN${'x'.repeat(300_000)}`, deflate: true },
+            { name: 'short.ten', data: 'TE', deflate: true },
+        ]);
+        const heads = await Promise.all((await readArchive(zip)).map(async (entry) => (await entry.head!(10)).text()));
+        expect(heads).toEqual(['TEN stored', 'TENxxxxxxx', 'TE']);
+    });
+
     it('reads tar archives, plain and gzipped, with long names', async () => {
         const longPath = `games/tr1/${'deep/'.repeat(25)}level.phd`;
         const tar = makeTar([

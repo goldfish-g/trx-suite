@@ -4,6 +4,8 @@ export interface ArchiveEntry {
     path: string;
     size: number;
     read(): Promise<Blob>;
+    /** Its first bytes alone, from an archive that gives them without unpacking the rest. */
+    head?(bytes: number): Promise<Blob>;
 }
 
 /** An archive the shell cannot read, with a reason to show the player: a download of it is not kept. */

@@ -73,13 +73,21 @@ interface Located {
     crc: number;
 }
 
-async function unpack(blob: Blob, { localOffset, compressedSize, size, method }: Located): Promise<Blob> {
+/** A file's bytes as the archive holds them. */
+async function packed(blob: Blob, { localOffset, compressedSize }: Located): Promise<Blob> {
     const header = await viewOf(blob, localOffset, localOffset + 30);
     if (header.getUint32(0, true) !== LOCAL_HEADER) {
         throw new DamagedArchiveError('The zip archive is damaged: a file header is missing.');
     }
     const start = localOffset + 30 + header.getUint16(26, true) + header.getUint16(28, true);
-    const data = blob.slice(start, start + compressedSize);
+    return blob.slice(start, start + compressedSize);
+}
+
+const inflated = (data: Blob) => data.stream().pipeThrough(new DecompressionStream('deflate-raw'));
+
+async function unpack(blob: Blob, entry: Located): Promise<Blob> {
+    const { size, method } = entry;
+    const data = await packed(blob, entry);
     if (method === METHOD_STORED) return data;
     if (method === METHOD_LZMA) {
         // A version, the length of the properties, then the properties.
@@ -88,8 +96,29 @@ async function unpack(blob: Blob, { localOffset, compressedSize, size, method }:
         const props = bytes.subarray(4, 4 + propsSize);
         return new Blob([decodeLzma(props, bytes, 4 + propsSize, size) as BlobPart]);
     }
-    const inflated = data.stream().pipeThrough(new DecompressionStream('deflate-raw'));
-    return new Response(inflated).blob();
+    return new Response(inflated(data)).blob();
+}
+
+/** The first bytes of a stored or deflated file, which no checksum covers alone. */
+async function readHead(blob: Blob, entry: Located, bytes: number): Promise<Blob> {
+    const data = await packed(blob, entry);
+    if (entry.method === METHOD_STORED) return data.slice(0, bytes);
+    const reader = inflated(data).getReader();
+    const parts: BlobPart[] = [];
+    let length = 0;
+    try {
+        while (length < bytes) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            parts.push(value as BlobPart);
+            length += value.byteLength;
+        }
+    } catch {
+        throw new DamagedArchiveError(`The zip archive is damaged: ${entry.path} cannot be unpacked.`);
+    } finally {
+        void reader.cancel().catch(() => {});
+    }
+    return new Blob(parts).slice(0, bytes);
 }
 
 async function readEntry(blob: Blob, entry: Located): Promise<Blob> {
@@ -161,13 +190,12 @@ export async function readZip(blob: Blob): Promise<ArchiveEntry[]> {
         if (path.endsWith('/')) continue;
         // A file the shell cannot read only matters if it is needed.
         const problem = unreadable(path, flags, method);
+        const located = { path, localOffset, compressedSize, size, method, crc };
         entries.push({
             path,
             size,
-            read: () =>
-                problem !== null
-                    ? Promise.reject(new ArchiveError(problem))
-                    : readEntry(blob, { path, localOffset, compressedSize, size, method, crc }),
+            read: () => (problem !== null ? Promise.reject(new ArchiveError(problem)) : readEntry(blob, located)),
+            ...(problem === null && method !== METHOD_LZMA ? { head: (bytes: number) => readHead(blob, located, bytes) } : {}),
         });
     }
     return entries;
