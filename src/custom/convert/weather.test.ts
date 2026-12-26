@@ -1,6 +1,7 @@
 // tomb3.exe made rain and snow by the place a level had in its script, and
 // the community's program by commands it added to the script. TRX has them as
 // settings of a level, which a level made for either program does not bring.
+import { unzlibSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
 import { applyLevelRules } from '../../../converter/client/src/converter/levelrules.ts';
 import { setupCustomGameflow } from '../../../converter/client/src/converter/gameflow.ts';
@@ -55,9 +56,9 @@ const COMMUNITY_EXE = exe(...text('data\\tombPC.dat'), 0, ...COMMUNITY);
 const mod = 'custom-1';
 const path = (name: string): string => `games/${mod}/${name}`;
 
-interface Game { levels?: string[]; brings?: string[]; says?: Parameters<typeof script>[1]; cutscenes?: string[]; upload?: MappedFile[] }
+interface Game { levels?: string[]; brings?: string[]; says?: Parameters<typeof script>[1]; cutscenes?: string[]; upload?: MappedFile[]; settings?: object }
 
-async function convert({ levels = LEVELS, brings = levels, says, cutscenes = [], upload = [] }: Game = {}) {
+async function convert({ levels = LEVELS, brings = levels, says, cutscenes = [], upload = [], settings }: Game = {}) {
     // A level with nothing in it.
     const level = Uint8Array.from([...s32(0xff180038), ...zeros(1792 + 256)]);
     const files = await setupCustomGameflow([
@@ -67,6 +68,8 @@ async function convert({ levels = LEVELS, brings = levels, says, cutscenes = [],
     ], mod, 3, false);
     const conditions = gameConditions(files, mod, 3, upload);
     const rules = applyLevelRules(files, mod, 3, null, { gameScript: '', lostArtifact: false } as Parameters<typeof applyLevelRules>[4], conditions);
+    const starting = path('starting_settings.json5');
+    if (settings) rules.files.push({ path: starting, data: encoder.encode(JSON.stringify(settings)) });
     const notes = keepWeather(rules.files, mod, conditions);
     const read = (name: string): string => new TextDecoder().decode(rules.files.find((file) => file.path === path(name))?.data);
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -75,7 +78,10 @@ async function convert({ levels = LEVELS, brings = levels, says, cutscenes = [],
     const having = (key: string, list = 'levels'): Record<string, unknown> =>
         Object.fromEntries(flow[list]!.filter((entry) => entry[key] !== undefined).map((entry) => [entry.path.replace('.tr2', ''), entry[key]]));
     const cold = brings.map((name) => name.replace('.tr2', '')).filter((name) => read(`scripts/${name}.lua`).includes('room.cold = true'));
-    return { having, cold, notes, flow };
+    const heavy = brings.map((name) => name.replace('.tr2', '')).filter((name) => read(`scripts/${name}.lua`).includes('trx.weather.severity = 2'));
+    const starts = rules.files.some((file) => file.path === starting) ? JSON.parse(read('starting_settings.json5')) as unknown : null;
+    const flake = rules.files.find((file) => file.path === path('injections/original_snow.bin'))?.data;
+    return { having, cold, notes, flow, heavy, starts, flake };
 }
 
 describe('the weather of a level made for the original Tomb Raider III', () => {
@@ -201,6 +207,64 @@ describe('the weather of a cutscene', () => {
         expect(game.having('weather_type', 'cutscenes')).toEqual({ cut1: 'rain' });
         expect(game.having('water_particles', 'cutscenes')).toEqual({ cut1: true });
         expect(game.having('weather_type')).toEqual({ l2: 'rain', l3: 'snow' });
+    });
+});
+
+describe('the look of the weather', () => {
+    it('has twice the flakes, and no more drops', async () => {
+        const game = await convert();
+        expect(game.heavy).toEqual(['l16', 'l19']);
+        expect((await convert({ upload: [exe(...WITHOUT_WEATHER)] })).heavy).toEqual([]);
+        expect((await convert({ upload: [COMMUNITY_EXE], says: { 4: { before: [RAIN] }, 5: { before: [SNOW] } } })).heavy).toEqual(['l5']);
+    });
+
+    it('starts with the rain of the program the game was made for', async () => {
+        const settings = { lighting_curve: 'flat' };
+        const library = [exe(...RETAIL, ...text('tomb3.dll')), dll('tomb3.dll', ...COMMUNITY)];
+        expect((await convert({ settings })).starts).toEqual({ ...settings, enable_rain_splashes: false });
+        expect((await convert({ settings, upload: library })).starts).toEqual({ ...settings, enable_ps1_rain: true, enable_rain_splashes: false });
+        const says = { 4: { before: [RAIN] } };
+        expect((await convert({ upload: [COMMUNITY_EXE], says })).starts).toEqual({ enable_ps1_rain: true, enable_rain_splashes: false });
+    });
+
+    it('leaves settings the game came with alone', async () => {
+        const settings = { 'visuals.enable_rain_splashes': true, lighting_curve: 'saturate' };
+        expect((await convert({ settings })).starts).toEqual(settings);
+    });
+
+    it('takes no setting where it does not rain', async () => {
+        expect((await convert({ brings: ['l16.tr2'] })).starts).toBeNull();
+        expect((await convert({ brings: ['l2.tr2'] })).starts).toBeNull();
+    });
+
+    it('has flakes of its own where it snows', async () => {
+        const game = await convert({ cutscenes: ['cut1.tr2'], says: { 16: { after: [CUTSCENE, 0] } } });
+        expect(game.having('injections')).toEqual({ l16: ['original_snow.bin'], l19: ['original_snow.bin'] });
+        expect(game.having('injections', 'cutscenes')).toEqual({ cut1: ['original_snow.bin'] });
+        expect((await convert({ brings: ['l1.tr2'] })).flake).toBeUndefined();
+    });
+
+    it('has a snowflake that reaches the edges of its picture', async () => {
+        const { flake } = await convert({ brings: ['l16.tr2'] });
+        const head = new DataView(flake!.buffer, flake!.byteOffset);
+        expect(new TextDecoder().decode(flake!.subarray(0, 4))).toBe('TRXI');
+        const data = unzlibSync(flake!.subarray(20));
+        expect(data).toHaveLength(head.getInt32(12, true));
+        // Behind the tests, of which there are none, stand the texture data: a palette and one page.
+        const view = new DataView(data.buffer);
+        const block = 4 + 4 + 16;
+        const page = block + 12 + 768 + 12;
+        expect([view.getInt32(block + 12 + 768, true), view.getInt32(page - 4, true)]).toEqual([1, 256 * 256 * 5]);
+        const light = (x: number, y: number): number => data[page + (y * 256 + x) * 4]!;
+        expect([light(16, 16), light(16, 4), light(4, 16), light(27, 16)]).toEqual([255, 255, 255, 255]);
+        expect([light(0, 0), light(31, 0), light(0, 31), light(32, 16)]).toEqual([0, 0, 0, 0]);
+        // One sprite of 32 by 32, for the object TRX draws the snow with.
+        const sprite = page + 256 * 256 * 5 + 16 + 12;
+        expect([view.getUint16(sprite + 4, true), view.getUint16(sprite + 6, true)]).toEqual([32 * 256 - 1, 32 * 256 - 1]);
+        const sequence = sprite + 16 + 12;
+        expect([view.getInt32(sequence, true), view.getInt32(sequence + 4, true), view.getInt16(sequence + 8, true), view.getInt16(sequence + 10, true)])
+            .toEqual([0, 377, -1, 0]);
+        expect(data).toHaveLength(sequence + 12);
     });
 });
 
