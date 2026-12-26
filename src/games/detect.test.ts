@@ -48,6 +48,13 @@ describe('readModMeta', () => {
 });
 
 describe('detectGame', () => {
+    it('knows a TombEngine game by its game flow, whatever levels it holds', async () => {
+        const files = [file('My Game/Scripts/Gameflow.lua'), file('My Game/Data/a.ten'), file('My Game/extras/old.tr4', HEADERS[4])];
+        expect(await detectGame(files)).toEqual({ kind: 'ten' });
+        // One script of that name alone is no game flow.
+        expect((await detectGame([file('gameflow.lua'), ...levels('tr1', 1)])).kind).toBe('game');
+    });
+
     it('recognises each game from its level files', async () => {
         for (const [mod, engine] of [
             ['tr1', 1],

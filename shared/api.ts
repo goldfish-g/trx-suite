@@ -50,6 +50,8 @@ export interface MeResponse {
     unlocked: string[];
     /** Which sign-in methods the server offers. */
     providers: { steam: boolean; mock: boolean };
+    /** Set where the server offers the games made with TombEngine. */
+    tenGames?: boolean;
 }
 
 /** POST /api/auth/steam/start */
@@ -83,10 +85,11 @@ export interface ApiError {
 // ------------------------------------------------------------ custom levels
 
 /**
- * The games whose custom levels the app lists from TRCustoms: the ones the
- * TRX Level Converter turns into packages TRX plays.
+ * What the app lists TRCustoms' levels by: the game a level was made for,
+ * which are the ones the TRX Level Converter turns into packages TRX plays,
+ * or TombEngine, whose levels are games of their own.
  */
-export type CustomLevelGame = 1 | 2 | 3;
+export type CustomLevelGame = 1 | 2 | 3 | 'ten';
 
 export type CustomLevelSort = 'newest' | 'rating' | 'downloads' | 'name';
 
@@ -95,7 +98,7 @@ export interface CustomLevelSummary {
     /** TRCustoms' id for the level. */
     id: number;
     name: string;
-    /** The game it was made for, by TRCustoms' engine: TR1, TR2 or TR3; null for the others. */
+    /** The game it was made for, by TRCustoms' engine: TR1, TR2, TR3 or TombEngine; null for the others. */
     game: CustomLevelGame | null;
     /** TRCustoms' name for that engine, such as TR1 or TEN. */
     engineName: string;

@@ -18,6 +18,8 @@ export type Detection =
     | { kind: 'level'; engine: EngineNumber; levels: string[] }
     /** A level made for the original games or an older engine, which TRX needs converted. */
     | { kind: 'convert'; reason: string }
+    /** A game made with TombEngine. */
+    | { kind: 'ten' }
     | { kind: 'unknown'; reason: string };
 
 const LEVEL_FILE = /\.(phd|tub|tr2|tr4)$/i;
@@ -120,6 +122,9 @@ function conversionReason(paths: readonly string[]): string | null {
 export async function detectGame(entries: readonly ArchiveEntry[]): Promise<Detection> {
     const levels = entries.filter((entry) => LEVEL_FILE.test(entry.path));
     let reason: string | null = null;
+
+    // TombEngine's games keep a game flow of their own, in Lua.
+    if (entries.some((entry) => /(^|\/)scripts\/gameflow\.lua$/i.test(entry.path))) return { kind: 'ten' };
 
     // A TRX custom level names its engine in its gameflow, and keeps its
     // levels in the folder beside it. It may keep what it was converted from

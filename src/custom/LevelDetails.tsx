@@ -21,12 +21,12 @@ import { useAccount } from '../account/store';
 import { cloudLevelFor, deleteFromCloud, useCloud } from '../cloud/sync';
 import { cloudLevelOf, cloudProfilesOf } from '../cloud/view';
 import { installFromCloud, installFromTrcustoms, playCustomLevel, redownloadCustomLevel, removeCustomLevel } from './actions';
-import { CONVERTER_VERSION } from './convert';
+import { convertedByAnother } from './converted';
 import { fetchLevelDetails } from './api';
 import { Description } from './Description';
 import { Shot, useObjectUrl } from './LevelCard';
 import { ProfilesSheet } from './ProfilesSheet';
-import { authorsLine, gameTitle, keepFocus, lengthLabel, loneLevelNotice, ratingTone } from './labels';
+import { authorsLine, gameTitle, keepFocus, lengthLabel, loneLevelNotice, ratingTone, tabOf } from './labels';
 
 interface Props {
     /** A level from TRCustoms, as a list showed it. */
@@ -143,7 +143,7 @@ export function LevelDetails({ summary: given, recordId, cloudMod, onClose }: Pr
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [shotCount]);
 
-    const engine = record?.engine ?? level?.game ?? null;
+    const engine = record !== undefined ? tabOf(record) : (level?.game ?? null);
     // Converted levels fetch what they use of the original game as they come in; only lone level files lean on it.
     const lone = record?.layout === 'level';
     const hasBase = !lone || gamedata.some((candidate) => candidate.layout === 'game' && candidate.mod === baseModOf(record) && candidate.status === 'ready');
@@ -164,7 +164,8 @@ export function LevelDetails({ summary: given, recordId, cloudMod, onClose }: Pr
     const unplayable = record === undefined && listed === undefined ? level?.unplayable : undefined;
     let primary = null;
     if (record?.status === 'ready') {
-        primary = <Prompt action="confirm" label="Play" variant="primary" global icon={<PlayIcon />} disabled={busy} onPress={() => void run(() => playCustomLevel(record))} />;
+        // TombEngine's games install, and play from the version that brings their engine.
+        if (record.engineKind !== 'ten') primary = <Prompt action="confirm" label="Play" variant="primary" global icon={<PlayIcon />} disabled={busy} onPress={() => void run(() => playCustomLevel(record))} />;
     } else if (record?.status === 'failed' && record.source.kind !== 'upload') {
         primary = <Prompt action="confirm" label="Try again" variant="primary" global disabled={busy} onPress={() => void run(() => retryImport(record.id))} />;
     } else if (record === undefined && listed !== undefined && listed.source.kind !== 'upload') {
@@ -218,7 +219,7 @@ export function LevelDetails({ summary: given, recordId, cloudMod, onClose }: Pr
     const newerFile = source?.kind === 'trcustoms' && level?.file != null && level.file.version > source.version ? level.file : null;
     const sameFile = source?.kind === 'trcustoms' && level?.file != null && level.file.id === source.fileId ? level.file : undefined;
     // A level converted by another converter than this one may lack its fixes.
-    const stale = record?.convert === true && record.status === 'ready' && record.convertedWith !== CONVERTER_VERSION;
+    const stale = record?.status === 'ready' && convertedByAnother(record);
     const canRedownload = record !== undefined && record.status === 'ready' && record.source.kind !== 'upload';
     const replacing = record?.status === 'importing' && record.replacing !== undefined;
 
@@ -401,7 +402,7 @@ export function LevelDetails({ summary: given, recordId, cloudMod, onClose }: Pr
                 </PromptBar>
             </div>
         </div>
-        {showProfiles && record !== undefined ? <ProfilesSheet record={record} onClose={() => setShowProfiles(false)} /> : null}
+        {showProfiles && record !== undefined && record.engineKind !== 'ten' ? <ProfilesSheet record={record} onClose={() => setShowProfiles(false)} /> : null}
         </>
     );
 }

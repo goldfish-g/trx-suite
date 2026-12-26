@@ -10,10 +10,12 @@ import { FilePicker } from '../menu/FilePicker';
 import { GameText } from '../ui/GameText';
 import { Sheet } from '../ui/Sheet';
 import { addLevelFromFiles } from './actions';
+import { useTenOffered } from '../ten/offered';
 import { loneLevelNotice } from './labels';
 
 export function AddLevelSheet({ onClose, onAdded }: { onClose(): void; onAdded(record: GameDataRecord): void }) {
     const { gamedata } = useLibrary();
+    const tenOffered = useTenOffered();
     const [picked, setPicked] = useState<PickedFiles | null>(null);
     const [level, setLevel] = useState('');
     const [busy, setBusy] = useState(false);
@@ -47,7 +49,7 @@ export function AddLevelSheet({ onClose, onAdded }: { onClose(): void; onAdded(r
     };
 
     const detection = picked?.detection;
-    const addable = detection?.kind === 'custom' || detection?.kind === 'level' || detection?.kind === 'convert';
+    const addable = detection?.kind === 'custom' || detection?.kind === 'level' || detection?.kind === 'convert' || (detection?.kind === 'ten' && tenOffered);
     // Converted levels fetch what they use of the original game as they come in; only lone level files lean on it.
     const loneEngine = detection?.kind === 'level' ? detection.engine : null;
     const hasBase =

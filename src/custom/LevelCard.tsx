@@ -9,7 +9,6 @@ import { deleteFromCloud, describeCloudError } from '../cloud/sync';
 import type { SupportedLevel } from '../cloud/types';
 import { cancelRedownload, retryImport, type ImportProgress } from '../gamedata/imports';
 import type { GameDataRecord, LevelInfoRecord } from '../gamedata/types';
-import { ENGINE_NAMES, type EngineNumber } from '../games/catalog';
 import { describeProgress } from '../library/describe';
 import { formatBytes, formatWhen } from '../ui/format';
 import { GameText } from '../ui/GameText';
@@ -17,8 +16,8 @@ import { CheckIcon, CloudIcon, DownloadIcon, PlayIcon, TrashIcon } from '../ui/i
 import { ProgressBar } from '../ui/ProgressBar';
 import { Prompt } from '../ui/Prompt';
 import { installFromCloud, playCustomLevel, removeCustomLevel } from './actions';
-import { CONVERTER_VERSION } from './convert';
-import { authorsLine, lengthLabel, ratingTone } from './labels';
+import { convertedByAnother } from './converted';
+import { authorsLine, lengthLabel, ratingTone, tabName, tabOf, type LevelTab } from './labels';
 
 /** An object URL for a stored image, for as long as the card shows it. */
 export function useObjectUrl(blob: Blob | null | undefined): string | null {
@@ -35,7 +34,7 @@ export function useObjectUrl(blob: Blob | null | undefined): string | null {
     return url;
 }
 
-export function Shot({ src, engine, className }: { src: string | null; engine: EngineNumber | null; className?: string }) {
+export function Shot({ src, engine, className }: { src: string | null; engine: LevelTab | null; className?: string }) {
     const [failed, setFailed] = useState(false);
     return (
         <div className={`shot ${className ?? ''}`}>
@@ -43,7 +42,7 @@ export function Shot({ src, engine, className }: { src: string | null; engine: E
                 <img src={src} alt="" loading="lazy" decoding="async" draggable={false} onError={() => setFailed(true)} />
             ) : (
                 <span className="shot__placeholder">
-                    <GameText text={engine === null ? 'TRX' : ENGINE_NAMES[engine]} />
+                    <GameText text={engine === null ? 'TRX' : tabName(engine)} />
                 </span>
             )}
         </div>
@@ -147,9 +146,9 @@ export function InstalledCard({ record, info, progress, lastPlayed, inCloud = fa
                     </span>
                 ) : null}
                 {formatBytes(record.sizeBytes)}
-                {lastPlayed !== null ? ` · played ${formatWhen(lastPlayed)}` : ' · not played yet'}
+                {lastPlayed !== null ? ` · played ${formatWhen(lastPlayed)}` : record.engineKind === 'ten' ? '' : ' · not played yet'}
                 {profiles > 1 ? ` · ${profiles} profiles` : ''}
-                {record.convert === true && record.convertedWith !== CONVERTER_VERSION ? (
+                {convertedByAnother(record) ? (
                     <span className="level-card__fresh">New conversion available</span>
                 ) : null}
             </span>
@@ -167,7 +166,7 @@ export function InstalledCard({ record, info, progress, lastPlayed, inCloud = fa
 
     return (
         <li className={`level-card level-card--installed ${confirm ? 'level-card--confirm' : ''}`} tabIndex={0} data-scope="" data-record={record.id} onClick={click}>
-            <Shot src={cover} engine={record.engine} />
+            <Shot src={cover} engine={tabOf(record)} />
             <CardText level={{ ...facts, name: record.name }} />
             <span className="level-card__foot">{status}</span>
             <span className="level-card__prompts">
@@ -179,7 +178,7 @@ export function InstalledCard({ record, info, progress, lastPlayed, inCloud = fa
                     </>
                 ) : (
                     <>
-                        {record.status === 'ready' ? (
+                        {record.status === 'ready' && record.engineKind !== 'ten' ? (
                             <Prompt variant="row" action="confirm" label="Play" icon={<PlayIcon />} onPress={() => void playCustomLevel(record)} />
                         ) : null}
                         {record.status === 'failed' && record.source.kind !== 'upload' ? (

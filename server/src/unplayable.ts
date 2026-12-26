@@ -151,7 +151,7 @@ export class Unplayable {
         if (count >= REPORTS_PER_DAY) return 'ignored';
         // Only the file TRCustoms offers now: the lists mark nothing else.
         const level = await this.options.describe(levelId).catch(() => null);
-        if (level === null || level.game === null || level.file?.id !== fileId || level.file.sizeBytes > MAX_ARCHIVE_BYTES) return 'ignored';
+        if (level === null || level.game === null || level.game === 'ten' || level.file?.id !== fileId || level.file.sizeBytes > MAX_ARCHIVE_BYTES) return 'ignored';
         for (const [address, entry] of this.reporters) if (entry.day !== day) this.reporters.delete(address);
         this.reporters.set(reporter, { day, count: count + 1 });
         this.enqueue(levelId, fileId);

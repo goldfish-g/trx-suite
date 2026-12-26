@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
-import type { CustomLevelDetails, CustomLevelPage } from '../../shared/api.ts';
+import type { CustomLevelDetails, CustomLevelPage, MeResponse } from '../../shared/api.ts';
 import { fakeFetch, json, makeApp, makeFixture, type FakeCall, type Fixture } from './helpers.ts';
 
 const SITE = 'https://trcustoms.test';
@@ -121,6 +121,22 @@ describe('GET /api/trcustoms/levels', () => {
         const engines = calls.filter((call) => call.url.pathname === '/api/levels/').map((call) => call.url.searchParams.get('engines'));
         expect(engines).toContain('3');
         expect(engines).toContain('4');
+    });
+
+    it('lists TombEngine’s games only where they are offered', async () => {
+        const off = await app.inject({ url: '/api/trcustoms/levels?game=ten' });
+        expect(off.statusCode).toBe(400);
+        const offering = await makeApp(fixture, { tenGames: true }, { fetch: fakeFetch({
+            [`${SITE}/api/levels/`]: ({ url }) => {
+                expect(url.searchParams.get('engines')).toBe('6');
+                return json({ current_page: 1, last_page: 1, total_count: 1, results: [{ ...level, engine: { id: 6, name: 'TEN' } }] });
+            },
+        }).fetch });
+        const page = (await offering.inject({ url: '/api/trcustoms/levels?game=ten' })).json<CustomLevelPage>();
+        expect(page.levels[0]).toMatchObject({ game: 'ten', engineName: 'TEN', file: { id: 4242, sizeBytes: ARCHIVE.length } });
+        expect((await offering.inject({ url: '/api/me' })).json<MeResponse>().tenGames).toBe(true);
+        expect((await app.inject({ url: '/api/me' })).json()).not.toHaveProperty('tenGames');
+        await offering.close();
     });
 
     it('answers an empty page past the end', async () => {

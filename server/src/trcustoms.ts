@@ -26,12 +26,13 @@ import type { Unplayable } from './unplayable.ts';
 
 const UPSTREAM: Upstream = { service: 'TRCustoms', code: 'trcustoms_unreachable' };
 
-/** TRCustoms' engine ids for the games the converter takes. */
-const ENGINE_IDS: Record<CustomLevelGame, number> = { 1: 5, 2: 3, 3: 4 };
+/** TRCustoms' engine ids for the games the app takes. */
+const ENGINE_IDS: Record<CustomLevelGame, number> = { 1: 5, 2: 3, 3: 4, ten: 6 };
 const GAMES_BY_ENGINE = new Map<number, CustomLevelGame>([
     [5, 1],
     [3, 2],
     [4, 3],
+    [6, 'ten'],
 ]);
 
 const SORTS: Record<CustomLevelSort, string> = {
@@ -58,6 +59,8 @@ export interface TrcustomsOptions {
     baseUrl: string;
     /** Where its images live, such as https://data.trcustoms.org/media/. */
     mediaUrl: string;
+    /** Whether to list the games made with TombEngine; without it they are for no game the app takes. */
+    tenGames: boolean;
 }
 
 // ------------------------------------------------------------ reading answers
@@ -103,10 +106,11 @@ function fileOf(value: unknown): CustomLevelFile | null {
 function summaryOf(level: Record<string, unknown>, options: TrcustomsOptions): CustomLevelSummary {
     const engine = isRecord(level.engine) ? level.engine : {};
     const rating = isRecord(level.rating_class) ? level.rating_class : null;
+    const game = GAMES_BY_ENGINE.get(count(engine.id)) ?? null;
     return {
         id: count(level.id),
         name: text(level.name) || 'Untitled',
-        game: GAMES_BY_ENGINE.get(count(engine.id)) ?? null,
+        game: game === 'ten' && !options.tenGames ? null : game,
         engineName: text(engine.name),
         authors: (Array.isArray(level.authors) ? level.authors : []).map(authorName).filter((name): name is string => name !== null),
         difficulty: nameOf(level.difficulty),
@@ -198,10 +202,11 @@ function imageCache() {
 
 // ------------------------------------------------------------ routes
 
-function parseGame(value: unknown): CustomLevelGame {
+function parseGame(value: unknown, tenGames: boolean): CustomLevelGame {
+    if (tenGames && value === 'ten') return value;
     const game = Number(value);
     if (game === 1 || game === 2 || game === 3) return game;
-    throw badRequest('game must be 1, 2 or 3.');
+    throw badRequest(`game must be 1, 2 or 3${tenGames ? ', or ten' : ''}.`);
 }
 
 function parseId(value: string, what: string): number {
@@ -235,7 +240,7 @@ export function registerTrcustomsRoutes(
     app.get<{ Querystring: { game?: string; page?: string; sort?: string; search?: string } }>(
         '/api/trcustoms/levels',
         async (request, reply): Promise<CustomLevelPage> => {
-            const game = parseGame(request.query.game);
+            const game = parseGame(request.query.game, options.tenGames);
             const page = Math.max(1, Math.min(10_000, Math.floor(Number(request.query.page ?? 1)) || 1));
             const sort = SORTS[request.query.sort as CustomLevelSort] ?? SORTS.newest;
             const search = (request.query.search ?? '').trim().slice(0, 100);

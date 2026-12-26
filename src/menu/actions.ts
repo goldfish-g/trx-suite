@@ -7,7 +7,7 @@ import { adoptCloudProfiles } from '../cloud/sync';
 import { loadEngineVersions } from '../engine/versions';
 import { importGameData } from '../gamedata/imports';
 import { LayoutError, planLayout } from '../gamedata/layout';
-import type { GameDataRecord } from '../gamedata/types';
+import type { TrxGameData } from '../gamedata/types';
 import { ENGINE_NAMES } from '../games/catalog';
 import { detectGame, type Detection } from '../games/detect';
 import { ArchiveError, readArchive, readFolder, type ArchiveEntry } from '../lib/archive';
@@ -24,7 +24,7 @@ export function describeError(error: unknown): string {
 }
 
 /** Downloads a game from the server into the library. */
-export async function downloadGame(entry: CatalogEntry): Promise<GameDataRecord> {
+export async function downloadGame(entry: CatalogEntry): Promise<TrxGameData> {
     return importGameData(
         {
             name: entry.name,
@@ -56,7 +56,7 @@ export function playProfile(profile: ProfileRecord): void {
 }
 
 /** Makes a new set of saves for a game. */
-export async function newGameProfile(record: GameDataRecord, name: string): Promise<ProfileRecord> {
+export async function newGameProfile(record: TrxGameData, name: string): Promise<ProfileRecord> {
     return createProfile({
         name,
         gamedataId: record.id,
@@ -71,7 +71,7 @@ export async function newGameProfile(record: GameDataRecord, name: string): Prom
  * Plays a game with the profile played last. A first profile on this
  * device is the cloud's, when it keeps one; else a new one.
  */
-export async function playGame(record: GameDataRecord, game: OfficialGame): Promise<void> {
+export async function playGame(record: TrxGameData, game: OfficialGame): Promise<void> {
     let [latest] = await profilesOf(record.id);
     if (latest === undefined) {
         await adoptCloudProfiles();
@@ -97,13 +97,16 @@ export interface PickedFiles {
     name: string;
     entries: ArchiveEntry[];
     detection: Detection;
+    /** The archive itself, when one was picked. */
+    archive?: File;
 }
 
 export async function inspectPicked(files: File[], fromFolder: boolean): Promise<PickedFiles> {
     const entries = await readPicked(files, fromFolder);
     const first = files[0];
     const name = fromFolder ? (first?.webkitRelativePath.split('/')[0] ?? 'Folder') : (first?.name ?? 'Files');
-    return { name, entries, detection: await detectGame(entries) };
+    const archive = !fromFolder && files.length === 1 ? first : undefined;
+    return { name, entries, detection: await detectGame(entries), archive };
 }
 
 export function describeDetection(detection: Detection): string {
@@ -122,6 +125,8 @@ export function describeDetection(detection: Detection): string {
                 : `${detection.levels.length} level files for ${ENGINE_NAMES[detection.engine]}, played one at a time.`;
         case 'convert':
             return `${detection.reason} The TRX Level Converter turns it into a package of the current TRX as it is added.`;
+        case 'ten':
+            return 'A game made with TombEngine.';
         case 'unknown':
             return detection.reason;
     }
@@ -131,7 +136,7 @@ export function describeDetection(detection: Detection): string {
  * Adds the player's own copy of an official game, after checking the files
  * really are that game.
  */
-export async function importOwnCopy(game: OfficialGame, picked: PickedFiles): Promise<GameDataRecord> {
+export async function importOwnCopy(game: OfficialGame, picked: PickedFiles): Promise<TrxGameData> {
     const { detection } = picked;
     if (detection.kind !== 'game') {
         throw new LayoutError(`These files are not ${game.title}. ${describeDetection(detection)}`);

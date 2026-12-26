@@ -208,7 +208,7 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
     });
     app.addHook('onReady', async () => unplayable.start());
     app.addHook('onClose', async () => unplayable.stop());
-    trcustoms = registerTrcustomsRoutes(app, context, { baseUrl: config.trcustomsUrl, mediaUrl: config.trcustomsMediaUrl }, unplayable);
+    trcustoms = registerTrcustomsRoutes(app, context, { baseUrl: config.trcustomsUrl, mediaUrl: config.trcustomsMediaUrl, tenGames: config.tenGames }, unplayable);
     // Levels converted here for devices that cannot run the converter.
     const packages = new LevelPackages({
         dir: config.packagesDir,
@@ -229,7 +229,7 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
     });
     describeLevel = async (id) => {
         const { name, authors, game, cover } = await trcustoms!.describe(id);
-        return { name, authors, game, cover };
+        return { name, authors, game: game === 'ten' ? null : game, cover };
     };
     if (stats !== null) registerStatsRoutes(app, context, stats);
     registerCloudRoutes(app, context, new CloudStore(config.cloudDir, { quotaBytes: config.cloudQuotaBytes }, context.now));

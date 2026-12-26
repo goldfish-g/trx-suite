@@ -25,6 +25,8 @@ export interface Config {
     /** TRCustoms, which the custom levels browser lists, and where its images live. */
     trcustomsUrl: string;
     trcustomsMediaUrl: string;
+    /** Whether players get the games made with TombEngine. Off, they are not listed anywhere. */
+    tenGames: boolean;
     /** Where the cloud saves of players signed in with Steam are kept. */
     cloudDir: string;
     /** What one account may keep in the cloud, in bytes. */
@@ -165,6 +167,7 @@ export function loadConfig(env: NodeJS.ProcessEnv, cwd = process.cwd()): LoadedC
             httpsCertFile: httpsCertFile && resolve(cwd, httpsCertFile),
             trcustomsUrl: (nonEmpty(env.TRCUSTOMS_URL) ?? 'https://trcustoms.org').replace(/\/+$/, ''),
             trcustomsMediaUrl: (nonEmpty(env.TRCUSTOMS_MEDIA_URL) ?? 'https://data.trcustoms.org/media').replace(/\/*$/, '/'),
+            tenGames: env.TEN_GAMES === '1',
             cloudDir: resolve(cwd, nonEmpty(env.CLOUD_DIR) ?? resolve(dataDir, 'cloud')),
             cloudQuotaBytes: Math.round(cloudQuotaMb * 1024 * 1024),
             stats: env.STATS !== '0',

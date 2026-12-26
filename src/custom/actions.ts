@@ -5,10 +5,10 @@
 import type { CustomLevelDetails, CustomLevelFile, CustomLevelSummary } from '../../shared/api.ts';
 import { adoptCloudProfiles, cloudLevelFor } from '../cloud/sync';
 import type { SupportedLevel } from '../cloud/types';
-import { importGameData, redownloadGameData, removeGameData } from '../gamedata/imports';
+import { importGameData, importTenGame, redownloadGameData, removeGameData } from '../gamedata/imports';
 import { LayoutError, loneLevelPath } from '../gamedata/layout';
 import { putLevelInfo } from '../gamedata/store';
-import type { GameDataRecord } from '../gamedata/types';
+import type { GameDataRecord, TrxGameData } from '../gamedata/types';
 import { customMod, type EngineNumber } from '../games/catalog';
 import { engineFromHeader } from '../games/detect';
 import { loadEngineVersions } from '../engine/versions';
@@ -50,6 +50,7 @@ async function keepLevelInfo(gamedataId: string, level: CustomLevelSummary | Cus
  */
 export async function installFromTrcustoms(level: CustomLevelSummary | CustomLevelDetails): Promise<GameDataRecord> {
     if (level.game === null) throw new Error(`This level is for ${level.engineName}, which TRX does not play.`);
+    if (level.game === 'ten') return installTenGame(level);
     const listed = cloudLevelFor(level.id);
     const source = listed?.source.kind === 'trcustoms' ? listed.source : null;
     const file: CustomLevelFile | null =
@@ -69,6 +70,23 @@ export async function installFromTrcustoms(level: CustomLevelSummary | CustomLev
             engine: level.game,
             layout: 'custom',
             convert: true,
+            source: { kind: 'trcustoms', levelId: level.id, fileId: file.id, version: file.version, url: file.url },
+            sizeBytes: file.sizeBytes,
+        },
+        { kind: 'download' },
+    );
+    void keepLevelInfo(record.id, level).catch((error: unknown) => console.warn('[custom] keeping the level’s details failed:', error));
+    return record;
+}
+
+/** Downloads the newest version of a game made with TombEngine, to convert and keep. */
+async function installTenGame(level: CustomLevelSummary | CustomLevelDetails): Promise<GameDataRecord> {
+    const { file } = level;
+    if (file === null) throw new Error('TRCustoms has no archive for this level.');
+    const record = await importTenGame(
+        {
+            name: level.name,
+            mod: trcustomsMod(level),
             source: { kind: 'trcustoms', levelId: level.id, fileId: file.id, version: file.version, url: file.url },
             sizeBytes: file.sizeBytes,
         },
@@ -162,6 +180,10 @@ export async function addLevelFromFiles(picked: PickedFiles, level?: string): Pr
     const { detection } = picked;
     const source = { kind: 'upload' as const, name: picked.name };
     const input = { kind: 'files' as const, entries: picked.entries };
+    if (detection.kind === 'ten') {
+        const name = levelNameFromArchive(picked.name);
+        return importTenGame({ name, mod: customMod(name), source }, picked.archive !== undefined ? { kind: 'archive', blob: picked.archive } : input);
+    }
     if (detection.kind === 'custom' || detection.kind === 'convert') {
         const name = detection.kind === 'custom' ? detection.name : levelNameFromArchive(picked.name);
         const engine = detection.kind === 'custom' ? detection.engine : await engineOf(picked);
@@ -181,7 +203,7 @@ export async function addLevelFromFiles(picked: PickedFiles, level?: string): Pr
 }
 
 /** Makes a new set of saves for a custom level. */
-export async function newCustomProfile(record: GameDataRecord, name = record.name): Promise<ProfileRecord> {
+export async function newCustomProfile(record: TrxGameData, name = record.name): Promise<ProfileRecord> {
     return createProfile({
         name,
         gamedataId: record.id,
@@ -193,13 +215,13 @@ export async function newCustomProfile(record: GameDataRecord, name = record.nam
     });
 }
 
-const profilesOfLevel = async (record: GameDataRecord) => (await listProfiles()).filter((profile) => profile.gamedataId === record.id);
+const profilesOfLevel = async (record: TrxGameData) => (await listProfiles()).filter((profile) => profile.gamedataId === record.id);
 
 /**
  * Plays a custom level with the profile played last. A first profile on
  * this device is the cloud's, when it keeps one; else a new one.
  */
-export async function playCustomLevel(record: GameDataRecord): Promise<void> {
+export async function playCustomLevel(record: TrxGameData): Promise<void> {
     let [latest] = await profilesOfLevel(record);
     if (latest === undefined) {
         await adoptCloudProfiles();

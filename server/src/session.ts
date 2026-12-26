@@ -99,6 +99,7 @@ export function buildMe(accounts: LinkedAccount[], config: Config): MeResponse {
         accounts,
         unlocked: unlockedIds(accounts),
         providers: { steam: config.steamApiKey !== undefined, mock: config.authMock },
+        ...(config.tenGames ? { tenGames: true } : {}),
     };
 }
 

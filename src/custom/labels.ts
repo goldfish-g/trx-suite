@@ -1,7 +1,20 @@
 // How the custom levels screen words what TRCustoms says about a level.
 
 import type { CustomLevelSummary } from '../../shared/api.ts';
-import { findGame, type EngineNumber } from '../games/catalog';
+import type { GameDataRecord } from '../gamedata/types';
+import { ENGINE_NAMES, findGame, type EngineNumber } from '../games/catalog';
+
+/** The tabs of the custom levels screen: a Tomb Raider, or TombEngine, whose games belong to none. */
+export type LevelTab = EngineNumber | 'ten';
+
+export function tabOf(record: GameDataRecord): LevelTab {
+    return record.engineKind === 'ten' ? 'ten' : record.engine;
+}
+
+/** The short name of a tab: TR1, or TEN. */
+export function tabName(tab: LevelTab): string {
+    return tab === 'ten' ? 'TEN' : ENGINE_NAMES[tab];
+}
 
 /** "Long (3+ hours)" reads "3+ hours"; a length without hours keeps its name. */
 export function lengthLabel(duration: string | null): string | null {
@@ -18,7 +31,8 @@ export function ratingTone(position: number): 'best' | 'good' | 'mixed' | 'bad' 
     return 'bad';
 }
 
-export function gameTitle(engine: EngineNumber): string {
+export function gameTitle(engine: LevelTab): string {
+    if (engine === 'ten') return 'TombEngine';
     return findGame(`tr${engine}`)?.title ?? `TR${engine}`;
 }
 

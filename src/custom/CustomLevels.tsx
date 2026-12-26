@@ -2,14 +2,14 @@
 // (Library), with those the cloud lists from other devices to download
 // again, and the ones on TRCustoms (Browse), each by the game they were
 // made for. The triggers switch between Library and Browse, the bumpers
-// between Tomb Raider I, II and III; a click or a tap on a tab does too.
+// between Tomb Raider I, II and III, and TombEngine where the server offers
+// its games; a click or a tap on a tab does too.
 // Levels are cards: (A) opens one, or plays one already installed.
 
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import type { CustomLevelGame, CustomLevelSort, CustomLevelSummary } from '../../shared/api.ts';
 import type { GameDataRecord } from '../gamedata/types';
 import { useImports } from '../gamedata/imports';
-import { ENGINE_NAMES, type EngineNumber } from '../games/catalog';
 import { playEffect } from '../audio/effects';
 import { pushLayer, useInputDevice } from '../input/controller';
 import { focusables } from '../input/spatial';
@@ -19,10 +19,11 @@ import { BackIcon, PlusIcon, SearchIcon, SortIcon } from '../ui/icons';
 import { Glyph, MoveHint, Prompt, PromptBar } from '../ui/Prompt';
 import { AddLevelSheet } from './AddLevelSheet';
 import { browseKey, hasMore, loadMore, SORTS, useBrowse, type BrowseQuery } from './browse';
-import { gameTitle, keepFocus } from './labels';
+import { gameTitle, keepFocus, tabName, tabOf, type LevelTab } from './labels';
 import { BrowseCard, CloudCard, InstalledCard } from './LevelCard';
 import { installedCopy, LevelDetails } from './LevelDetails';
 import { PoweredBy, useCreditPlace } from './PoweredBy';
+import { useTenOffered } from '../ten/offered';
 import { useCloud } from '../cloud/sync';
 import type { SupportedIndex, SupportedLevel } from '../cloud/types';
 import { cloudLevelOf, cloudOnlyLevels, cloudProfilesOf } from '../cloud/view';
@@ -71,24 +72,30 @@ export function CustomLevels({ onClose }: { onClose(): void }) {
     // Levels added on another device, which the cloud lists for downloading here.
     const cloudIndex = useCloud((state) => state.index);
     const cloudOnly = useMemo(() => cloudOnlyLevels(cloudIndex, gamedata), [cloudIndex, gamedata]);
-    // A tab for TR4 too, once the library holds a level for it.
-    const installedGames = useMemo<EngineNumber[]>(
-        () => (installed.some((record) => record.engine === 4) || cloudOnly.some((level) => level.engine === 4) ? [1, 2, 3, 4] : [1, 2, 3]),
-        [installed, cloudOnly],
-    );
+    const tenOffered = useTenOffered();
+    const browseGames = useMemo<CustomLevelGame[]>(() => (tenOffered ? [...BROWSE_GAMES, 'ten'] : [...BROWSE_GAMES]), [tenOffered]);
+    // A tab for TR4 too, once the library holds a level for it; and one for
+    // TombEngine's games that are here, so they can still be removed, when
+    // the server no longer offers them.
+    const installedGames = useMemo<LevelTab[]>(() => {
+        const games: LevelTab[] = [1, 2, 3];
+        if (installed.some((record) => record.engine === 4) || cloudOnly.some((level) => level.engine === 4)) games.push(4);
+        if (tenOffered || installed.some((record) => record.engineKind === 'ten')) games.push('ten');
+        return games;
+    }, [installed, cloudOnly, tenOffered]);
 
     const [section, setSection] = useState<Section>(() =>
         remembered<Section>(SECTION_KEY, ['installed', 'browse'], installed.length > 0 ? 'installed' : 'browse'),
     );
-    const [game, setGame] = useState<EngineNumber>(() => remembered<EngineNumber>(GAME_KEY, [1, 2, 3, 4], 1));
+    const [game, setGame] = useState<LevelTab>(() => remembered<LevelTab>(GAME_KEY, [1, 2, 3, 4, 'ten'], 1));
     const [sort, setSort] = useState<CustomLevelSort>(() => remembered<CustomLevelSort>(SORT_KEY, ['newest', 'rating', 'downloads', 'name'], 'newest'));
     const [typed, setTyped] = useState('');
     const [query, setQuery] = useState('');
     const [opened, setOpened] = useState<Opened | null>(null);
     const [adding, setAdding] = useState(false);
 
-    const games: readonly EngineNumber[] = section === 'browse' ? BROWSE_GAMES : installedGames;
-    const shownGame: EngineNumber = games.includes(game) ? game : 1;
+    const games: readonly LevelTab[] = section === 'browse' ? browseGames : installedGames;
+    const shownGame: LevelTab = games.includes(game) ? game : 1;
 
     useEffect(() => remember(SECTION_KEY, section), [section]);
     useCreditPlace(root, section === 'browse');
@@ -246,7 +253,7 @@ export function CustomLevels({ onClose }: { onClose(): void }) {
                                 className={`game-tab ${candidate === shownGame ? 'game-tab--on' : ''}`}
                                 onClick={() => setGame(candidate)}
                             >
-                                <GameText text={ENGINE_NAMES[candidate]} />
+                                <GameText text={tabName(candidate)} />
                             </button>
                         ))}
                         <Glyph name="next" />
@@ -324,7 +331,7 @@ export function CustomLevels({ onClose }: { onClose(): void }) {
                     />
                 ) : (
                     <InstalledGrid
-                        records={installed.filter((record) => record.engine === shownGame).reverse()}
+                        records={installed.filter((record) => tabOf(record) === shownGame).reverse()}
                         cloudLevels={cloudOnly.filter((level) => level.engine === shownGame)}
                         cloudIndex={cloudIndex}
                         game={shownGame}
@@ -365,7 +372,7 @@ export function CustomLevels({ onClose }: { onClose(): void }) {
                     onAdded={(record) => {
                         setAdding(false);
                         setSection('installed');
-                        setGame(record.engine);
+                        setGame(tabOf(record));
                     }}
                 />
             ) : null}
@@ -459,7 +466,7 @@ function BrowseGrid({ query, scroller, gamedata, onOpen, onClearSearch }: Browse
             ) : null}
             {list !== undefined && !list.loading && list.error === null && levels.length === 0 ? (
                 <div className="custom__empty">
-                    <p className="sheet__text">{query.search !== '' ? `No ${ENGINE_NAMES[query.game]} level matches “${query.search}”.` : 'TRCustoms lists no levels here yet.'}</p>
+                    <p className="sheet__text">{query.search !== '' ? `No ${tabName(query.game)} level matches “${query.search}”.` : 'TRCustoms lists no levels here yet.'}</p>
                     {query.search !== '' ? (
                         <button type="button" className="button" onClick={onClearSearch}>
                             <GameText text="Clear the search" />
@@ -476,7 +483,7 @@ interface InstalledGridProps {
     /** Levels the cloud lists that this device has not got. */
     cloudLevels: SupportedLevel[];
     cloudIndex: SupportedIndex | null;
-    game: EngineNumber;
+    game: LevelTab;
     levelInfo: ReturnType<typeof useLibrary.getState>['levelInfo'];
     progress: ReturnType<typeof useImports.getState>['progress'];
     lastPlayed(record: GameDataRecord): string | null;
@@ -491,7 +498,7 @@ function InstalledGrid({ records, cloudLevels, cloudIndex, game, levelInfo, prog
     if (records.length === 0 && cloudLevels.length === 0) {
         return (
             <div className="custom__empty">
-                <p className="sheet__text">No {gameTitle(game)} levels in your library yet. Thousands are made by the community.</p>
+                <p className="sheet__text">No {gameTitle(game)} levels in your library yet.{game === 'ten' ? '' : ' Thousands are made by the community.'}</p>
                 <div className="sheet__actions">
                     {game !== 4 ? (
                         <button type="button" className="button button--primary" onClick={onBrowse}>

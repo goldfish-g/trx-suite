@@ -134,7 +134,7 @@ export class LevelPackages {
         if (!CLOUD_MOD.test(mod) || !mod.startsWith('custom-')) throw badRequest('mod must be the directory of a custom level, custom-….');
         const title = asked.title ?? level.name;
         if (typeof title !== 'string' || title.length === 0 || title.length > 120) throw badRequest('title must be text of up to 120 characters.');
-        if (level.game === null) return { status: 'unplayable', mod, reason: `This level is for ${level.engineName}, which TRX does not play.` };
+        if (level.game === null || level.game === 'ten') return { status: 'unplayable', mod, reason: `This level is for ${level.engineName}, which TRX does not play.` };
         if (level.unplayable !== undefined) return { status: 'unplayable', mod, reason: level.unplayable };
         const file = level.file;
         if (file === null) return { status: 'failed', mod, message: 'TRCustoms has no archive for this level.' };
