@@ -111,7 +111,7 @@ describe('a brightness chosen before TRX had lighting models', () => {
 
 describe('a level for the original program', () => {
     /** What the players of a game start from, and the notes about its light. */
-    async function start(files: MappedFile[], game: 2 | 3 = 3) {
+    async function start(files: MappedFile[], game: 1 | 2 | 3 = 3) {
         const mod = 'custom-light';
         const { mapped } = processFiles(files, mod);
         const flow = await setupCustomGameflow(mapped, mod, game, false, 'Test');
@@ -142,10 +142,20 @@ describe('a level for the original program', () => {
         expect(named.notes).toEqual([]);
     });
 
-    it('starts as TRX does in Tomb Raider II, which has one light', async () => {
-        const { settings, notes } = await start(game(TR2_LEVEL), 2);
-        expect(settings).toBeUndefined();
-        expect(notes).toEqual([]);
+    it('starts with the contrast of the original in Tomb Raider II (TRCustoms 2186, 2408)', async () => {
+        const { settings, enforced, notes } = await start(game(TR2_LEVEL), 2);
+        expect(settings).toEqual({ lighting_contrast: 'low' });
+        expect(enforced?.lighting_contrast).toBeUndefined();
+        expect(notes).toHaveLength(1);
+        const named = await start([...game(TR2_LEVEL), { path: 'Game/cfg/TR2X.json5', data: json({ fov_value: 70, lighting_contrast: 'high' }) }], 2);
+        expect(named.settings).toEqual({ fov_value: 70, lighting_contrast: 'high' });
+        expect(named.notes).toEqual([]);
+    });
+
+    it('starts as TRX does in Tomb Raider I, and in a Tomb Raider II game made with TRX', async () => {
+        const first = await start([{ path: 'Game/tombati.exe', data: executable('1.0.0.1') }, { path: 'Game/data/level1.phd', data: level(0x20) }], 1);
+        expect(first.settings).toBeUndefined();
+        expect(await convert({ engine: 'TRX 1.12', shaders: NEW_SHADERS, game: 2 })).toEqual({ enforced: undefined, settings: undefined });
     });
 });
 

@@ -31,6 +31,9 @@ players rely on.
 - Custom levels that come with the translations of the original game start in
   every language. Eleven of them stopped at once in most languages but English,
   such as Temple of Orca and Natla Technologies.
+- In Why do you bother, Lara is a van that rolls along the road by itself. It stood
+  still under a black sky. After the new conversion it rolls again, and the sky is
+  yellow.
 - A page left open while the server moved to another version no longer comes up
   empty when the player leaves a game: it reloads.
 - A download that is stopped leaves nothing behind. Up to 8 MB of it stayed on the
@@ -55,6 +58,10 @@ players rely on.
   game they were made for: rain in Hindenburg 2, snow in Ice Heart 1. The cold, floors
   that electrocute, rapids, and the colour of the water are back with it. This needs
   the new conversion too.
+- Old Tomb Raider II levels start with the lighting contrast of the original game.
+  Bright walls were washed out before, and Lara's skin was pale yellow in some of
+  them. Graphics, Rendering, Lighting contrast still changes it. A contrast chosen in
+  such a level before the new conversion is set back once.
 - Old Tomb Raider I levels without a script of their own start with their first level:
   Recovering the Scion, Rebirth and Amazon Jungle began with a cutscene or the end
   before, and most of them stopped there. The Call of Cthulhu starts too.
