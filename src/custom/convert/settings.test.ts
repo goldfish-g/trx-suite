@@ -9,6 +9,8 @@ import { setupCustomGameflow } from '../../../converter/client/src/converter/gam
 import { STOCK_BLOBS } from '../../../converter/client/src/converter/history.generated.ts';
 import { migrateToCurrentTRX } from '../../../converter/client/src/converter/migrate.ts';
 import { startingSettings } from '../../../converter/client/src/converter/settings.ts';
+import { settleSingleLevels, SINGLE_LEVELS, viewDistance } from '../../../converter/client/src/converter/singlelevels.ts';
+import { blobId } from '../../../converter/client/src/converter/stock.ts';
 import type { MappedFile } from '../../../converter/client/src/converter/types.ts';
 
 const encoder = new TextEncoder();
@@ -216,5 +218,49 @@ describe("the touch controls' settings", () => {
         expect(gameflow.hidden_config).toEqual(['save_crystal_mode']);
         expect(gameflow.enforced_config).toEqual({ save_crystal_mode: 'off' });
         expect(notes.join('\n')).not.toContain('touch control setting');
+    });
+});
+
+// A level that rests on what TRX puts right: the van of "Why do you bother".
+describe('a single level', () => {
+    const ini = (lines: string) => ({ path: 'Game/Patches/tombati.ini', data: encoder.encode(`[Patch]\r\n; draw_distance_override = false\r\n${lines}\r\n`) });
+    const distance = 'draw_distance_override = true\r\ndraw_distance_fade = 73728\r\ndraw_distance_max = 20479';
+    const level = { path: 'Game/DATA/LEVEL1.PHD', data: encoder.encode('the level as its author published it') };
+    const game = () => ({ path: 'games/van/gameflow.json5', data: json({ enforced_config: { enable_braid: false }, levels: [] }) });
+    const settle = async (upload: MappedFile[]) => {
+        const flow = game();
+        const known = [{ size: level.data.length, id: await blobId(level.data), config: { fix_bridge_collision: false, enable_crawling: false }, note: 'the van' }];
+        const notes = await settleSingleLevels([flow], 'van', upload, known);
+        return { notes, flow: JSON.parse(decoder.decode(flow.data)), untouched: decoder.decode(flow.data) === decoder.decode(game().data) };
+    };
+
+    it('fixes the settings its game needs, beside those it had', async () => {
+        const { notes, flow } = await settle([level]);
+        expect(flow.enforced_config).toEqual({ enable_braid: false, fix_bridge_collision: false, enable_crawling: false });
+        expect(flow.fog_start).toBeUndefined();
+        expect(notes).toEqual(['the van']);
+    });
+
+    it('is seen as far as its author set it', async () => {
+        const { flow } = await settle([level, ini(distance)]);
+        expect([flow.fog_start, flow.fog_end]).toEqual([72, 80]);
+    });
+
+    it('leaves every other game alone', async () => {
+        const other = { path: level.path, data: encoder.encode('the level as its author published 1t') };
+        expect(other.data.length).toBe(level.data.length);
+        const { notes, untouched } = await settle([other, ini(distance)]);
+        expect(untouched).toBe(true);
+        expect(notes).toEqual([]);
+    });
+
+    it('reads the view distance of tombati.ini', () => {
+        expect(viewDistance('draw_distance_override = true\ndraw_distance_fade = 12288\ndraw_distance_max = 20480')).toEqual({ fog_start: 12, fog_end: 20 });
+        expect(viewDistance('draw_distance_override = false\ndraw_distance_fade = 73728\ndraw_distance_max = 81920')).toBeNull();
+        expect(viewDistance('draw_distance_override = true')).toBeNull();
+    });
+
+    it('names Why do you bother', () => {
+        expect(SINGLE_LEVELS.map((known) => [known.size, known.id, known.config])).toEqual([[1631157, '4e19e41056257b66', { fix_bridge_collision: false, enable_crawling: false }]]);
     });
 });

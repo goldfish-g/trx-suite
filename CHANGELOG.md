@@ -31,6 +31,9 @@ players rely on.
 - Custom levels that come with the translations of the original game start in
   every language. Eleven of them stopped at once in most languages but English,
   such as Temple of Orca and Natla Technologies.
+- In Why do you bother, Lara is a van that rolls along the road by itself. It stood
+  still under a black sky. After the new conversion it rolls again, and the sky is
+  yellow.
 - A page left open while the server moved to another version no longer comes up
   empty when the player leaves a game: it reloads.
 - A download that is stopped leaves nothing behind. Up to 8 MB of it stayed on the
