@@ -109,12 +109,58 @@ describe('a brightness chosen before TRX had lighting models', () => {
     });
 });
 
+describe('a level for the original program', () => {
+    /** What the players of a game start from, and the notes about its light. */
+    async function start(files: MappedFile[], game: 2 | 3 = 3) {
+        const mod = 'custom-light';
+        const { mapped } = processFiles(files, mod);
+        const flow = await setupCustomGameflow(mapped, mod, game, false, 'Test');
+        const { files: out, notes } = await migrateToCurrentTRX(flow, { modDir: mod, gameVersion: game, upload: files });
+        const read = (name: string) => {
+            const file = out.find((f) => f.path === `games/${mod}/${name}`);
+            return file === undefined ? undefined : JSON.parse(decoder.decode(file.data));
+        };
+        return { settings: read('starting_settings.json5'), enforced: read('gameflow.json5').enforced_config, notes: notes.filter((note) => /lighting/i.test(note)) };
+    }
+    const game = (data: Uint8Array): MappedFile[] => [
+        { path: 'Game/tomb3.exe', data: executable('1.0.0.1') },
+        { path: 'Game/data/antarc.tr2', data },
+    ];
+
+    it('starts with the light of the PC in Tomb Raider III, which the player may change', async () => {
+        const { settings, enforced, notes } = await start(game(TR3_LEVEL));
+        expect(settings).toEqual({ lighting_curve: 'flat' });
+        expect(enforced?.lighting_curve).toBeUndefined();
+        expect(notes).toHaveLength(1);
+    });
+
+    it('keeps the settings its archive came with beside it, and a light they name', async () => {
+        const came = (settings: Record<string, unknown>) => start([...game(TR3_LEVEL), { path: 'Game/cfg/TR3X.json5', data: json(settings) }]);
+        expect((await came({ fov_value: 70, gamma: 2.0 })).settings).toEqual({ fov_value: 70, gamma: 2.0, lighting_curve: 'flat' });
+        const named = await came({ fov_value: 70, lighting_curve: 'saturate' });
+        expect(named.settings).toEqual({ fov_value: 70, lighting_curve: 'saturate' });
+        expect(named.notes).toEqual([]);
+    });
+
+    it('starts as TRX does in Tomb Raider II, which has one light', async () => {
+        const { settings, notes } = await start(game(TR2_LEVEL), 2);
+        expect(settings).toBeUndefined();
+        expect(notes).toEqual([]);
+    });
+});
+
 describe('the lighting stays as it is', () => {
     it('for a brightness chosen on an engine with lighting models, development builds among them', async () => {
         const enforced = { game_brightness: 1.3, gamma: 2.0 };
         for (const engine of ['TRX 1.12', 'TRX 1.10.2-304-g1f5f941']) {
             const out = await convert({ engine, shaders: NEW_SHADERS, enforced, settings: enforced });
             expect(out).toEqual({ enforced, settings: enforced });
+        }
+    });
+
+    it('for a game made with TRX that changes nothing about it', async () => {
+        for (const engine of ['TRX 1.9.3', 'TRX 1.12']) {
+            expect(await convert({ engine, shaders: engine === 'TRX 1.12' ? NEW_SHADERS : OLD_SHADERS })).toEqual({ enforced: undefined, settings: undefined });
         }
     });
 
