@@ -2,3 +2,7 @@
 	path = converter
 	url = ../trx-update-tool.git
 	branch = main
+[submodule "ten-converter"]
+	path = ten-converter
+	url = ../ten-convert.git
+	branch = main

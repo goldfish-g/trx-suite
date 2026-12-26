@@ -1,7 +1,8 @@
 // TombEngine's converter, ten-convert, for the page: 'ten-converter', as
 // src/ten/convert/ten-converter.d.ts describes it. It is a project of its
-// own, which a build finds in ten-converter/, or in $TEN_CONVERTER. Built
-// without it, the app offers none of TombEngine's games.
+// own, the submodule ten-converter/, unless $TEN_CONVERTER names another folder.
+// Built without it, the app offers none of TombEngine's games. Its one
+// dependency, mediabunny, is among this app's own, as a submodule installs none.
 
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';

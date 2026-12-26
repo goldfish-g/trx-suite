@@ -108,7 +108,8 @@ menu, store sign-in and offline support.
   flow hides from the settings or enforces stays so, except the touch
   controls' settings, which on a phone are the only controls there are.
 - **TombEngine's games, being built.** With `TEN_GAMES=1` on the server and
-  TombEngine's converter in the build, Browse and the Library have a TEN tab.
+  TombEngine's converter ([ten-convert](https://github.com/goldfish-g/ten-convert), the
+  `ten-converter` submodule), Browse and the Library have a TEN tab.
   A game's archive downloads to the disk and a worker of its own
   (`src/ten/convert/`) turns it into files for the browser, one at a time, for
   some reach two gigabytes. They are kept in a database of their own,
@@ -148,7 +149,7 @@ No game data is in the repository. See [data/README.md](data/README.md) for
 the server's data directory, its catalog and every environment variable.
 
 ```bash
-git submodule update --init   # the converter, in converter/
+git submodule update --init   # the converters, in converter/ and ten-converter/
 pnpm install
 pnpm dev            # API server on :3002 and Vite on :5173, proxied together
 pnpm test           # unit tests: level reader, layout, archives, server
@@ -235,8 +236,8 @@ vite/          dev proxy, service worker template and its build plugin
 scripts/       dev runner, icon and level-list generators
 dev/           preview pages
 converter/     the TRX Level Converter (trx-update-tool), a submodule
-ten-converter/ TombEngine's converter, not part of this repository yet; without it the
-               build offers none of its games (vite/ten-converter.ts, $TEN_CONVERTER)
+ten-converter/ TombEngine's converter (ten-convert), a submodule; without it the build offers none of
+               its games (vite/ten-converter.ts)
 ```
 
 ## License
