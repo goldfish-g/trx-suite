@@ -51,6 +51,10 @@ players rely on.
   bright as before. The light TRX starts Tomb Raider III with, the PlayStation's,
   is still there: Graphics, Rendering, Lighting model, Saturate. A light chosen in
   such a level before the new conversion is set back once.
+- It rains and snows again in old Tomb Raider III levels, wherever it did in the
+  game they were made for: rain in Hindenburg 2, snow in Ice Heart 1. The cold, floors
+  that electrocute, rapids, and the colour of the water are back with it. This needs
+  the new conversion too.
 
 ## 1.1.1 (2026-12-18)
 
