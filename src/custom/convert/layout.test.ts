@@ -145,6 +145,17 @@ describe('a TR1X game', () => {
         expect(gameflow.levels[0].lara_outfit).toBe('level_default');
     });
 
+    it.each([['TR1X 4.1.2', 'level1.phd'], ['T1M 2.16', 'caves.phd'], [null, 'level1.phd']])('takes the game flow its own engine read where it carries one of each name (%s)', async (engine, path) => {
+        const { gameflow } = await convert([
+            ...(engine === null ? [] : [{ path: engine.startsWith('T1M') ? 'Tomb1Main.exe' : 'TR1X.exe', data: executable(engine) }]),
+            { path: 'cfg/Tomb1Main_gameflow.json5', data: json({ levels: [legacyLevel('data/caves.phd')] }) },
+            { path: 'cfg/TR1X_gameflow.json5', data: json({ levels: [legacyLevel('data/level1.phd')] }) },
+            { path: 'data/caves.phd', data: TR1_LEVEL },
+            { path: 'data/level1.phd', data: TR1_LEVEL },
+        ], 'custom-tr1x-two');
+        expect(gameflow.levels.map((l: { path: string }) => l.path)).toEqual([path]);
+    });
+
     it('leaves out the events TRX no longer knows, as it refuses a game that has one', async () => {
         const events = (...types: string[]) => types.map((type) => ({ type }));
         const { gameflow } = await convert([
