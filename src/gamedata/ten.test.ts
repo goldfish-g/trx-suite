@@ -124,6 +124,20 @@ describe('installing a TombEngine game', () => {
         expect(requests).toHaveLength(2);
     });
 
+    it('downloads what was no archive afresh when it is tried again', async () => {
+        const { ArchiveError } = await import('../lib/archive');
+        convert = vi.fn(convert).mockRejectedValueOnce(new ArchiveError('This is not a zip.'));
+        const { id } = await install();
+        await settled();
+        expect(record()).toMatchObject({ status: 'failed', error: 'This is not a zip.' });
+        expect(ten.stores.partials!.size + ten.stores.partialParts!.size).toBe(0);
+        const { retryImport } = await import('./imports');
+        await retryImport(id);
+        await settled();
+        expect(record()).toMatchObject({ status: 'ready' });
+        expect(requests).toHaveLength(2);
+    });
+
     it('leaves nothing when it is cancelled as it downloads', async () => {
         vi.stubGlobal('fetch', async (_url: string, { signal }: RequestInit) => {
             const body = new ReadableStream({
