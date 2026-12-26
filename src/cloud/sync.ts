@@ -41,7 +41,7 @@ import {
     putCloudSettings,
     SavesConflictError,
 } from './api';
-import { readSaveFiles, sha256Hex, writeSaveFiles, type SaveFileData } from './idbfs';
+import { isStorageNew, readSaveFiles, sha256Hex, writeSaveFiles, type SaveFileData } from './idbfs';
 import { mergeSaves } from './merge';
 import type { CloudSavesBase } from './types';
 
@@ -149,7 +149,9 @@ async function syncSaves(
         bytes.set(file.path, file.bytes);
     }
     const stored = await getBase(profile.id, mod);
-    const base = stored?.account === account ? stored.files : {};
+    // A storage with nothing in it at all was lost, not emptied by the player:
+    // the cloud's saves come back instead of going too.
+    const base = stored?.account === account && (files.length > 0 || !(await isStorageNew(root))) ? stored.files : {};
     let theirs: CloudSaves = remote ?? { rev: 0, updatedAt: '', files: {} };
 
     for (let attempt = 0; attempt < 3; attempt++) {

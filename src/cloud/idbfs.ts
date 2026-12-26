@@ -6,6 +6,7 @@
 // come into the game next time it starts.
 
 import { CLOUD_SAVE_PATH } from '../../shared/cloud.ts';
+import { noteStorageHurt, storageMended } from '../lib/mend';
 
 const DB_VERSION = 21;
 const STORE = 'FILE_DATA';
@@ -18,6 +19,22 @@ interface IdbfsEntry {
     mode: number;
     contents?: Uint8Array;
 }
+
+/** The part of Emscripten's IDBFS object the app uses. */
+export interface Idbfs {
+    syncfs(mount: Mount, populate: boolean, callback: (error: unknown) => void): void;
+    /** Every file and directory of a mount in memory, and when it was last written. Calls back at once. */
+    getLocalSet(mount: Mount, callback: (error: unknown, set?: { entries: Record<string, { timestamp: Date }> }) => void): void;
+    /** One of them, as the database holds it. Calls back at once. */
+    loadLocalEntry(path: string, callback: (error: unknown, entry?: IdbfsEntry) => void): void;
+}
+
+export interface Mount {
+    mountpoint: string;
+}
+
+/** The browser gave no reason for not keeping a change. Safari gives none on a full device. */
+class RefusedError extends Error {}
 
 export interface SaveFileData {
     /** Within the storage, such as saves/save_tr1_00.dat. */
@@ -37,12 +54,20 @@ function request<T>(req: IDBRequest<T>): Promise<T> {
 function done(tx: IDBTransaction): Promise<void> {
     return new Promise((resolve, reject) => {
         tx.oncomplete = () => resolve();
-        tx.onerror = tx.onabort = () => reject(tx.error ?? new Error('The browser storage refused the change.'));
+        // A failed request ends in this too, and only here is the reason known.
+        tx.onabort = () => reject(tx.error ?? new RefusedError('The browser storage refused the change.'));
     });
 }
 
+/** Whether a change was refused because the device, or what this site may use of it, is full. */
+export function isStorageFull(error: unknown): boolean {
+    if (error instanceof RefusedError) return true;
+    return error instanceof DOMException && (error.name === 'QuotaExceededError' || error.message.includes('NO_SPACE'));
+}
+
 /** Opens a storage as IDBFS does, making it as IDBFS would when it is new. */
-function open(root: string): Promise<IDBDatabase> {
+async function open(root: string): Promise<IDBDatabase> {
+    await storageMended();
     return new Promise((resolve, reject) => {
         const req = indexedDB.open(root, DB_VERSION);
         req.onupgradeneeded = () => {
@@ -51,7 +76,10 @@ function open(root: string): Promise<IDBDatabase> {
             if (!store.indexNames.contains('timestamp')) store.createIndex('timestamp', 'timestamp', { unique: false });
         };
         req.onsuccess = () => resolve(req.result);
-        req.onerror = () => reject(req.error);
+        req.onerror = () => {
+            noteStorageHurt();
+            reject(req.error);
+        };
         // Another page with an older version would hold it; IDBFS never changes its version.
         req.onblocked = () => reject(new Error('The saves are open elsewhere.'));
     });
@@ -81,6 +109,75 @@ export async function readSaveFiles(root: string): Promise<SaveFileData[]> {
             files.push({ path, bytes, mtime: entry.timestamp instanceof Date ? entry.timestamp.getTime() : Number(entry.timestamp) });
         });
         return files;
+    } finally {
+        db.close();
+    }
+}
+
+/** Whether nothing was ever written to a storage: one a game wrote to keeps its directories, saves or none. */
+export async function isStorageNew(root: string): Promise<boolean> {
+    const db = await open(root);
+    try {
+        return (await request(db.transaction(STORE, 'readonly').objectStore(STORE).count())) === 0;
+    } finally {
+        db.close();
+    }
+}
+
+/** When each file and directory of a storage was last written, in ms since 1970. */
+export function storageTimes(idbfs: Idbfs, mount: Mount): Map<string, number> {
+    const times = new Map<string, number>();
+    idbfs.getLocalSet(mount, (error, set) => {
+        if (set === undefined) throw error;
+        for (const [path, entry] of Object.entries(set.entries)) times.set(path, entry.timestamp.getTime());
+    });
+    return times;
+}
+
+/**
+ * Makes a storage's database match its directory, all of it or nothing, as
+ * IDBFS.syncfs does. IDBFS itself goes on with the connection it opened first
+ * after the browser dropped it, so that no later save is kept, and never
+ * answers when the browser refuses in a way it did not think of, as Firefox
+ * and Safari do on a full device. This opens the database anew each time.
+ */
+export async function writeStorage(idbfs: Idbfs, mount: Mount): Promise<void> {
+    const db = await open(mount.mountpoint);
+    try {
+        const tx = db.transaction(STORE, 'readwrite');
+        const store = tx.objectStore(STORE);
+        const cursors = store.index('timestamp').openKeyCursor();
+        const there = new Map<string, number>();
+        let failure: unknown;
+        cursors.onsuccess = () => {
+            const cursor = cursors.result;
+            if (cursor !== null) {
+                there.set(String(cursor.primaryKey), Number(cursor.key));
+                cursor.continue();
+                return;
+            }
+            try {
+                const here = storageTimes(idbfs, mount);
+                for (const [path, time] of here) {
+                    if (there.get(path) === time) continue;
+                    idbfs.loadLocalEntry(path, (error, entry) => {
+                        if (entry === undefined) throw error;
+                        store.put(entry, path);
+                    });
+                }
+                for (const path of there.keys()) if (!here.has(path)) store.delete(path);
+            } catch (error) {
+                failure = error;
+                tx.abort();
+            }
+        };
+        await done(tx).catch((error: unknown) => {
+            throw failure ?? error;
+        });
+    } catch (error) {
+        // More than a plain refusal: the browser may have closed every database over it.
+        if (!(error instanceof DOMException && error.name === 'QuotaExceededError')) noteStorageHurt();
+        throw error;
     } finally {
         db.close();
     }

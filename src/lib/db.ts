@@ -3,6 +3,7 @@ import type { CloudSavesBase } from '../cloud/types';
 import type { GameDataFile, GameDataRecord, LevelInfoRecord } from '../gamedata/types';
 import type { ProfileRecord } from '../profiles/types';
 import type { PartialDownload, PartialDownloadPart, StoredFile } from './download';
+import { noteStorageHurt, storageMended } from './mend';
 
 interface ShellDb extends DBSchema {
     profiles: {
@@ -47,7 +48,17 @@ interface ShellDb extends DBSchema {
 let dbPromise: Promise<IDBPDatabase<ShellDb>> | null = null;
 
 export function getDb(): Promise<IDBPDatabase<ShellDb>> {
-    dbPromise ??= openDB<ShellDb>('trx-shell-library', 4, {
+    dbPromise ??= openLibrary().catch((error: unknown) => {
+        // The next use tries again.
+        dbPromise = null;
+        throw error;
+    });
+    return dbPromise;
+}
+
+async function openLibrary(): Promise<IDBPDatabase<ShellDb>> {
+    await storageMended();
+    return openDB<ShellDb>('trx-shell-library', 4, {
         upgrade(db, oldVersion) {
             if (oldVersion < 1) {
                 db.createObjectStore('profiles', { keyPath: 'id' });
@@ -74,8 +85,13 @@ export function getDb(): Promise<IDBPDatabase<ShellDb>> {
             void dbPromise?.then((db) => db.close());
             dbPromise = null;
         },
+        // Safari drops the connection while the app is in the background,
+        // Chromium when the device is full. The next use opens a new one.
+        terminated() {
+            dbPromise = null;
+            noteStorageHurt();
+        },
     });
-    return dbPromise;
 }
 
 export function newId(): string {
