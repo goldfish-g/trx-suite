@@ -165,6 +165,8 @@ describe('a TR2X game', () => {
             }) },
             { path: 'data/monastry.tr2', data: TR2_LEVEL },
         ], 'custom-tr2x');
-        expect(read('scripts/_game.lua')).toContain('"monk_1"');
+        // At the script's top level: the kill count runs no event.
+        expect(read('scripts/monastry.lua')).toMatch(/^  if id\("monk_1"\) ~= nil then trx\.creatures\.add_ally\(id\("monk_1"\)\) end$/m);
+        expect(read('scripts/_game.lua')).not.toContain('monk_1');
     });
 });
