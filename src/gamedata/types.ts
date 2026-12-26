@@ -22,31 +22,18 @@ export type GameDataLayout = 'game' | 'custom' | 'level';
 
 export type GameDataStatus = 'importing' | 'ready' | 'failed';
 
-export interface GameDataRecord {
+/** What the library keeps of every game. */
+interface GameDataCommon {
     id: string;
     name: string;
     mod: string;
-    /** One of a kind this version does not play never gets here (games/kinds.ts). */
-    engineKind?: 'trx';
-    engine: EngineNumber;
-    layout: GameDataLayout;
     source: GameDataSource;
     status: GameDataStatus;
     /** Why the import failed, for a failed record. */
     error?: string;
     sizeBytes: number;
     fileCount: number;
-    /** For the level layout, the level the engine starts, such as games/x/levels/a.tr2. */
-    startLevel?: string;
-    /**
-     * Whether the TRX Level Converter turns the files into a package of the
-     * current TRX first: custom levels made for the original games or an
-     * older engine, and TRCustoms downloads, which may be either.
-     */
-    convert?: boolean;
-    /** The official game a custom level builds on, from its gameflow's "extends". */
-    extendsMod?: string;
-    /** Which converter made the files, as CONVERTER_VERSION gives it; set when a conversion succeeds. */
+    /** Which converter made the files, set when a conversion succeeds: CONVERTER_VERSION, or TEN_CONVERTER_VERSION for a TombEngine game. */
     convertedWith?: string;
     /**
      * While the files of a record that played are fetched again: where they
@@ -58,6 +45,38 @@ export interface GameDataRecord {
     reimportError?: string;
     createdAt: string;
 }
+
+/** A game or level TRX plays. */
+export interface TrxGameData extends GameDataCommon {
+    engineKind?: 'trx';
+    engine: EngineNumber;
+    layout: GameDataLayout;
+    /** For the level layout, the level the engine starts, such as games/x/levels/a.tr2. */
+    startLevel?: string;
+    /**
+     * Whether the TRX Level Converter turns the files into a package of the
+     * current TRX first: custom levels made for the original games or an
+     * older engine, and TRCustoms downloads, which may be either.
+     */
+    convert?: boolean;
+    /** The official game a custom level builds on, from its gameflow's "extends". */
+    extendsMod?: string;
+}
+
+/** A game made with TombEngine, whose files lie as its converter laid them out. */
+export interface TenGameData extends GameDataCommon {
+    engineKind: 'ten';
+    engine?: undefined;
+    layout: 'ten';
+    /**
+     * What its files are kept under (GameDataFile.gamedataId). A new
+     * conversion is written beside the one that plays and takes its place
+     * once it is whole, so there are two places by turns (gamedata/ten.ts).
+     */
+    filesIn?: string;
+}
+
+export type GameDataRecord = TrxGameData | TenGameData;
 
 /**
  * What TRCustoms says about a level in the library, kept with it so the

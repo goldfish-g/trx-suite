@@ -4,7 +4,7 @@
 import { useState } from 'react';
 import { useAccount } from '../../account/store';
 import { removeGameData, retryImport } from '../../gamedata/imports';
-import type { GameDataRecord } from '../../gamedata/types';
+import type { TrxGameData } from '../../gamedata/types';
 import { describeProgress, describeSource } from '../../library/describe';
 import { useLibrary } from '../../library/store';
 import { useCloud } from '../../cloud/sync';
@@ -182,7 +182,7 @@ function Installed({
     busy,
     run,
 }: {
-    record: GameDataRecord;
+    record: TrxGameData;
     item: RingItem;
     busy: boolean;
     run(task: () => Promise<unknown>): Promise<void>;

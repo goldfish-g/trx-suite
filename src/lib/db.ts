@@ -1,18 +1,17 @@
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
 import type { CloudSavesBase } from '../cloud/types';
 import type { GameDataFile, GameDataRecord, LevelInfoRecord } from '../gamedata/types';
-import type { UnsupportedGame } from '../games/kinds';
 import type { ProfileRecord } from '../profiles/types';
 import type { PartialDownload, PartialDownloadPart, StoredFile } from './download';
 
 interface ShellDb extends DBSchema {
     profiles: {
         key: string;
-        value: ProfileRecord | UnsupportedGame;
+        value: ProfileRecord;
     };
     gamedata: {
         key: string;
-        value: GameDataRecord | UnsupportedGame;
+        value: GameDataRecord;
     };
     files: {
         key: [string, string];
@@ -45,15 +44,37 @@ interface ShellDb extends DBSchema {
     };
 }
 
-let dbPromise: Promise<IDBPDatabase<ShellDb>> | null = null;
+type Library = Promise<IDBPDatabase<ShellDb>>;
+const opened = new Map<string, Library>();
 
 /**
  * Opens the library. A page cannot open one of a later version, so going back
- * to an earlier version of the app only works while this number stays: what a
- * new kind of game needs goes into the records there are (games/kinds.ts).
+ * to an earlier version of the app only works while its number stays.
  */
-export function getDb(): Promise<IDBPDatabase<ShellDb>> {
-    dbPromise ??= openDB<ShellDb>('trx-shell-library', 4, {
+export function getDb(): Library {
+    return open('trx-shell-library', 4);
+}
+
+/**
+ * Opens the library of TombEngine's games: the same stores, apart from TRX's,
+ * where a version of the app from before them never looks. Such a version
+ * would take one for a custom level of TRX's, and stop syncing over it.
+ */
+export function getTenDb(): Library {
+    return open('trx-suite-ten', 4);
+}
+
+const TEN_ID = 'ten-';
+
+/** The library that holds what is kept under a game's id, or under a key made from one. */
+export function dbOf(key: string): Library {
+    return key.slice(key.indexOf(':') + 1).startsWith(TEN_ID) ? getTenDb() : getDb();
+}
+
+function open(name: string, version: number): Library {
+    const existing = opened.get(name);
+    if (existing !== undefined) return existing;
+    const library = openDB<ShellDb>(name, version, {
         upgrade(db, oldVersion) {
             if (oldVersion < 1) {
                 db.createObjectStore('profiles', { keyPath: 'id' });
@@ -77,13 +98,19 @@ export function getDb(): Promise<IDBPDatabase<ShellDb>> {
         },
         // A page still on the old version would block the upgrade in another.
         blocking() {
-            void dbPromise?.then((db) => db.close());
-            dbPromise = null;
+            opened.delete(name);
+            void library.then((db) => db.close());
         },
     });
-    return dbPromise;
+    opened.set(name, library);
+    return library;
 }
 
 export function newId(): string {
     return crypto.randomUUID();
+}
+
+/** An id for a TombEngine game, which tells where it is kept (dbOf). */
+export function newTenId(): string {
+    return TEN_ID + newId();
 }

@@ -1,21 +1,12 @@
-// Which kinds of game (shared/kinds.ts) this version of the app plays. The
-// library, the profiles and the cloud can hold others: a newer version put
-// them there, and then an older one runs again. Everything that reads them
-// passes over those, so they wait as they are for the newer one.
+// The kinds of game (shared/kinds.ts) as the page meets them. TombEngine's
+// games are kept in a database of their own (lib/db.ts), so an earlier
+// version of the app, which knows only TRX's, runs on the same device as if
+// they were not there. A record of another kind among TRX's is some other
+// version's: everything that reads them passes over it and leaves it as it is.
 
-import { engineKindOf, type EngineKind, type TenGame, type TrxGame } from '../../shared/kinds.ts';
+import { engineKindOf, type TrxGame } from '../../shared/kinds.ts';
 
-export const SUPPORTED_KINDS: readonly EngineKind[] = ['trx'];
-
-/** The games this version plays. */
-export type SupportedGame = TrxGame;
-
-/** Something kept in this browser about a game this version does not play. */
-export interface UnsupportedGame extends TenGame {
-    id: string;
-}
-
-/** Whether this version plays the game something is about, and so may show and change it. */
-export function isSupported<Entry extends { engineKind?: string }>(entry: Entry): entry is Entry & SupportedGame {
-    return SUPPORTED_KINDS.some((kind) => kind === engineKindOf(entry));
+/** Whether something kept is about a game TRX plays. */
+export function isTrx<Entry extends { engineKind?: string }>(entry: Entry): entry is Entry & TrxGame {
+    return engineKindOf(entry) === 'trx';
 }

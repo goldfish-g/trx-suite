@@ -6,15 +6,15 @@
 // stay).
 
 import { getDb } from '../lib/db';
-import { listGameData, updateGameData } from './store';
-import type { GameDataRecord } from './types';
+import { listTrxGameData, updateGameData } from './store';
+import type { TrxGameData } from './types';
 
 let checked: Promise<void> | null = null;
 
 /** Marks failed every installed game whose files read back damaged. Once per page; safe to await again. */
 export function findDamagedGameData(): Promise<void> {
     checked ??= (async () => {
-        for (const record of await listGameData()) {
+        for (const record of await listTrxGameData()) {
             if (record.status !== 'ready' || (await readsWhole(record.id))) continue;
             console.warn(`[gamedata] ${record.name}: its files read back damaged from this browser's storage.`);
             await updateGameData(record.id, { status: 'failed', error: damagedMessage(record) });
@@ -23,7 +23,7 @@ export function findDamagedGameData(): Promise<void> {
     return checked;
 }
 
-function damagedMessage(record: GameDataRecord): string {
+function damagedMessage(record: TrxGameData): string {
     const what = "Its files came back damaged from this browser's storage, where an earlier version of Tombs Nexus put them.";
     return record.source.kind === 'upload'
         ? `${what} Remove them and add them again; profiles and saves stay.`

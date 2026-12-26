@@ -6,7 +6,7 @@
 
 import { GAMES, type EngineNumber } from '../games/catalog';
 import { readGameDataFile } from '../gamedata/store';
-import type { GameDataFile, GameDataRecord } from '../gamedata/types';
+import type { GameDataFile, TrxGameData } from '../gamedata/types';
 
 /** The part of the engine's file system staging uses. */
 export interface StagingFs {
@@ -19,7 +19,7 @@ export interface StagingFs {
 }
 
 export interface StagedGame {
-    record: GameDataRecord;
+    record: TrxGameData;
     files: readonly GameDataFile[];
 }
 
@@ -167,6 +167,6 @@ export class GameFiles {
 }
 
 /** The official game a custom level builds on: its gameflow's "extends", else its engine's game. */
-export function baseModOf(record: GameDataRecord): string {
+export function baseModOf(record: TrxGameData): string {
     return record.extendsMod ?? `tr${record.engine}`;
 }

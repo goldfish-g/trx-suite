@@ -2,10 +2,10 @@
 // the cloud, and next to a server that turns down one entry.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fakeLibrary, TEN_GAME, TEN_PROFILE, type FakeLibrary } from '../lib/db.fake';
+import { fakeDb, fakeLibrary, TEN_GAME, TEN_PROFILE, type FakeLibrary } from '../lib/db.fake';
 
 let library: FakeLibrary;
-vi.mock('../lib/db', () => ({ getDb: async () => library.db, newId: () => 'new' }));
+vi.mock('../lib/db', () => fakeDb(() => library));
 
 const STEAM = { provider: 'steam', id: '7656' };
 const profile = (id: string, mod: string) => ({

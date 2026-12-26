@@ -2,8 +2,8 @@
 // until the engine exits.
 
 import { pullSavesForSession, pushSavesForSession } from '../cloud/sync';
-import { getGameData, listGameData, listGameDataFiles } from '../gamedata/store';
-import type { GameDataRecord } from '../gamedata/types';
+import { getGameData, listTrxGameData, listGameDataFiles } from '../gamedata/store';
+import type { TrxGameData } from '../gamedata/types';
 import { GAMES, type EngineNumber } from '../games/catalog';
 import { useInputDevice } from '../input/controller';
 import type { RetryNotice } from '../lib/download';
@@ -78,12 +78,12 @@ export function checkBrowserSupport(): string | null {
  */
 async function gameDataFor(profile: ProfileRecord): Promise<StagedGame[]> {
     const own = await getGameData(profile.gamedataId);
-    if (own === undefined || own.status !== 'ready') {
+    if (own === undefined || own.engineKind === 'ten' || own.status !== 'ready') {
         throw new Error('The game data for this profile is not ready. Check the library.');
     }
     // Newest last, so a game imported twice plays its newer copy.
-    const games = new Map<string, GameDataRecord>();
-    for (const record of await listGameData()) {
+    const games = new Map<string, TrxGameData>();
+    for (const record of await listTrxGameData()) {
         if (record.id === own.id || record.mod === own.mod) continue;
         if (record.status === 'ready' && record.layout === 'game') games.set(record.mod, record);
     }
@@ -97,7 +97,7 @@ async function gameDataFor(profile: ProfileRecord): Promise<StagedGame[]> {
 }
 
 /** Custom levels play on their own, without the game switcher. */
-function isolated(record: GameDataRecord): boolean {
+function isolated(record: TrxGameData): boolean {
     return record.layout !== 'game';
 }
 
@@ -107,7 +107,7 @@ function engineOf(mod: string, games: readonly StagedGame[]): EngineNumber | und
 }
 
 /** What the engine is told to play. A lone level plays through trN-level. */
-function engineArgs(profile: ProfileRecord, own: GameDataRecord, mod: string, engine: EngineNumber): string[] {
+function engineArgs(profile: ProfileRecord, own: TrxGameData, mod: string, engine: EngineNumber): string[] {
     const args = ['--engine', String(engine)];
     if (mod === profile.mod && own.layout === 'level' && own.startLevel !== undefined) {
         return [...args, '--level', `/${own.startLevel}`];

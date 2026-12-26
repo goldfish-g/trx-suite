@@ -19,9 +19,8 @@ import type { CustomLevelDetails, CustomLevelSummary } from '../../shared/api.ts
 import type { CloudFile, CloudLevelSource, CloudProfileMeta, CloudSaves, PutLevelRequest } from '../../shared/cloud.ts';
 import { refreshAccount, useAccount } from '../account/store';
 import { loadEngineVersions } from '../engine/versions';
-import { getGameData, listGameData, listLevelInfo } from '../gamedata/store';
-import type { GameDataRecord } from '../gamedata/types';
-import type { SupportedGame } from '../games/kinds';
+import { getGameData, listTrxGameData, listLevelInfo } from '../gamedata/store';
+import type { TrxGameData } from '../gamedata/types';
 import { onCloudSyncRequest } from '../lib/changes';
 import { getDb } from '../lib/db';
 import { isGameOpen, onGameClosed } from '../lib/gameOpen';
@@ -44,7 +43,7 @@ import {
 } from './api';
 import { readSaveFiles, sha256Hex, writeSaveFiles, type SaveFileData } from './idbfs';
 import { mergeSaves } from './merge';
-import { supportedOnly, type CloudSavesBase, type SupportedIndex, type SupportedLevel, type SupportedProfile } from './types';
+import { supportedOnly, type CloudSavesBase, type SupportedGame, type SupportedIndex, type SupportedLevel, type SupportedProfile } from './types';
 
 export type CloudStatus = 'off' | 'idle' | 'syncing' | 'synced' | 'offline' | 'error';
 
@@ -227,7 +226,7 @@ async function applyRemovals(index: SupportedIndex, account: string): Promise<vo
 }
 
 /** What the cloud lists for a custom level of the library, or null for official games. */
-function levelOf(record: GameDataRecord, details: CustomLevelDetails | undefined): PutLevelRequest<SupportedGame> | null {
+function levelOf(record: TrxGameData, details: CustomLevelDetails | undefined): PutLevelRequest<SupportedGame> | null {
     if (record.layout === 'game') return null;
     let source: CloudLevelSource;
     switch (record.source.kind) {
@@ -281,7 +280,7 @@ function turnedDown(error: unknown, refusals: CloudError[]): boolean {
 
 /** Sends what the cloud lacks of this device's profiles, and takes newer names from it. */
 async function sendProfiles(index: SupportedIndex, account: string, refusals: CloudError[]): Promise<boolean> {
-    const gamedata = new Map((await listGameData()).map((record) => [record.id, record]));
+    const gamedata = new Map((await listTrxGameData()).map((record) => [record.id, record]));
     const info = new Map((await listLevelInfo()).map((entry) => [entry.gamedataId, entry.details]));
     const remote = new Map(index.profiles.map((profile) => [profile.id, profile]));
     const levels = new Set(index.levels.map((level) => level.mod));
@@ -330,7 +329,7 @@ async function sendLevels(index: SupportedIndex, refusals: CloudError[]): Promis
     const info = new Map((await listLevelInfo()).map((entry) => [entry.gamedataId, entry.details]));
     const there = new Map(index.levels.map((level) => [level.mod, level]));
     let changed = false;
-    for (const record of await listGameData()) {
+    for (const record of await listTrxGameData()) {
         if (record.status !== 'ready') continue;
         const level = levelOf(record, info.get(record.id));
         if (level === null) continue;
@@ -355,7 +354,7 @@ async function sendLevels(index: SupportedIndex, refusals: CloudError[]): Promis
 /** Makes the cloud's profiles on this device, for the games and levels it has. */
 async function bringProfiles(index: SupportedIndex, account: string): Promise<void> {
     const local = new Set((await listProfiles()).map((profile) => profile.id));
-    const ready = (await listGameData()).filter((record) => record.status === 'ready');
+    const ready = (await listTrxGameData()).filter((record) => record.status === 'ready');
     const versions = await loadEngineVersions().catch(() => [] as string[]);
     for (const remote of index.profiles) {
         if (local.has(remote.id)) continue;

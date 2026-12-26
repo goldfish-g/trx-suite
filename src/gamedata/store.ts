@@ -1,32 +1,57 @@
-import { isSupported } from '../games/kinds';
+import { isTrx } from '../games/kinds';
 import { announceLibraryChange } from '../lib/changes';
-import { getDb } from '../lib/db';
-import type { GameDataFile, GameDataRecord, LevelInfoRecord } from './types';
+import { dbOf, getDb, getTenDb } from '../lib/db';
+import { discardPartial } from '../lib/download';
+import type { GameDataFile, GameDataRecord, LevelInfoRecord, TrxGameData } from './types';
 
-/** The games in the library, but for those of a kind this version does not play, which it leaves alone. */
-export async function listGameData(): Promise<GameDataRecord[]> {
+/** What a store of TombEngine's library holds. If that one does not open, TRX's games still list. */
+async function ofTen<T>(read: (db: Awaited<ReturnType<typeof getTenDb>>) => Promise<T[]>): Promise<T[]> {
+    try {
+        return await read(await getTenDb());
+    } catch (error) {
+        console.warn('[library] TombEngine’s games could not be read:', error);
+        return [];
+    }
+}
+
+/** The games TRX plays, but for any record of another kind (games/kinds.ts). */
+export async function listTrxGameData(): Promise<TrxGameData[]> {
     const db = await getDb();
-    const all = (await db.getAll('gamedata')).filter(isSupported);
+    const all = (await db.getAll('gamedata')).filter(isTrx);
     return all.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
 }
 
+/** The games in the library, TombEngine's among them. */
+export async function listGameData(): Promise<GameDataRecord[]> {
+    const [trx, ten] = await Promise.all([listTrxGameData(), ofTen((db) => db.getAll('gamedata'))]);
+    return [...trx, ...ten].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+}
+
+/** Whether a record is of the kind its library is for. */
+function belongs(record: GameDataRecord): boolean {
+    return record.id.startsWith('ten-') === (record.engineKind === 'ten');
+}
+
 export async function getGameData(id: string): Promise<GameDataRecord | undefined> {
-    const db = await getDb();
+    const db = await dbOf(id);
     const record = await db.get('gamedata', id);
-    return record !== undefined && isSupported(record) ? record : undefined;
+    return record !== undefined && belongs(record) ? record : undefined;
 }
 
 export async function putGameData(record: GameDataRecord): Promise<void> {
-    const db = await getDb();
+    const db = await dbOf(record.id);
     await db.put('gamedata', record);
     announceLibraryChange();
 }
 
-export async function updateGameData(id: string, patch: Partial<GameDataRecord>): Promise<void> {
-    const db = await getDb();
+/** What may change in a record, whichever kind it is of. */
+type GameDataPatch = Partial<Omit<TrxGameData, 'id' | 'engineKind' | 'layout'>> & { filesIn?: string };
+
+export async function updateGameData(id: string, patch: GameDataPatch): Promise<void> {
+    const db = await dbOf(id);
     const record = await db.get('gamedata', id);
-    if (record === undefined || !isSupported(record)) return;
-    await db.put('gamedata', { ...record, ...patch });
+    if (record === undefined || !belongs(record)) return;
+    await db.put('gamedata', { ...record, ...patch } as GameDataRecord);
     announceLibraryChange();
 }
 
@@ -39,7 +64,7 @@ export async function updateGameData(id: string, patch: Partial<GameDataRecord>)
  */
 export async function putGameDataFile(file: GameDataFile): Promise<void> {
     const blob = new Blob([await file.blob.arrayBuffer()], { type: file.blob.type });
-    const db = await getDb();
+    const db = await dbOf(file.gamedataId);
     await db.put('files', { ...file, blob });
 }
 
@@ -65,12 +90,12 @@ export async function readGameDataFile(file: GameDataFile): Promise<Uint8Array> 
 }
 
 export async function listGameDataFiles(gamedataId: string): Promise<GameDataFile[]> {
-    const db = await getDb();
+    const db = await dbOf(gamedataId);
     return db.getAllFromIndex('files', 'byGamedata', gamedataId);
 }
 
 export async function deleteGameDataFiles(gamedataId: string): Promise<void> {
-    const db = await getDb();
+    const db = await dbOf(gamedataId);
     const tx = db.transaction('files', 'readwrite');
     for await (const cursor of tx.store.index('byGamedata').iterate(gamedataId)) {
         await cursor.delete();
@@ -78,9 +103,32 @@ export async function deleteGameDataFiles(gamedataId: string): Promise<void> {
     await tx.done;
 }
 
+/** Everything a game's files may be kept under: a TombEngine game has two places by turns. */
+export function filePlaces(id: string): [string, ...string[]] {
+    return id.startsWith('ten-') ? [`${id}/a`, `${id}/b`] : [id];
+}
+
+/**
+ * Frees what is left of TombEngine's games when the page went as one was
+ * converted, or removed: files no game plays from, and parts of downloads
+ * for games no longer there.
+ */
+export async function deleteStrayTenFiles(): Promise<void> {
+    const db = await getTenDb();
+    const places = new Set((await db.getAllKeys('files')).map(([place]) => place));
+    const downloads = new Set((await db.getAllKeys('partialParts')).map(([key]) => key));
+    if (places.size === 0 && downloads.size === 0) return;
+    for (const record of await db.getAll('gamedata')) {
+        if (record.engineKind === 'ten' && record.filesIn !== undefined) places.delete(record.filesIn);
+        downloads.delete(`gamedata:${record.id}`);
+    }
+    for (const place of places) await deleteGameDataFiles(place);
+    for (const key of downloads) await discardPartial(key);
+}
+
 export async function deleteGameData(id: string): Promise<void> {
-    await deleteGameDataFiles(id);
-    const db = await getDb();
+    for (const place of filePlaces(id)) await deleteGameDataFiles(place);
+    const db = await dbOf(id);
     await db.delete('gamedata', id);
     await db.delete('levelinfo', id);
     announceLibraryChange();
@@ -88,24 +136,24 @@ export async function deleteGameData(id: string): Promise<void> {
 
 /** The paths of a set of game data's files, without reading the files. */
 export async function listGameDataPaths(gamedataId: string): Promise<string[]> {
-    const db = await getDb();
+    const db = await dbOf(gamedataId);
     const keys = await db.getAllKeysFromIndex('files', 'byGamedata', gamedataId);
     return keys.map(([, path]) => path);
 }
 
 export async function getGameDataFile(gamedataId: string, path: string): Promise<Blob | undefined> {
-    const db = await getDb();
+    const db = await dbOf(gamedataId);
     return (await db.get('files', [gamedataId, path]))?.blob;
 }
 
 /** What TRCustoms said about each custom level in the library. */
 export async function listLevelInfo(): Promise<LevelInfoRecord[]> {
     const db = await getDb();
-    return db.getAll('levelinfo');
+    return [...(await db.getAll('levelinfo')), ...(await ofTen((ten) => ten.getAll('levelinfo')))];
 }
 
 export async function putLevelInfo(info: LevelInfoRecord): Promise<void> {
-    const db = await getDb();
+    const db = await dbOf(info.gamedataId);
     await db.put('levelinfo', info);
     announceLibraryChange();
 }

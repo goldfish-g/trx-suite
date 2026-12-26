@@ -1,5 +1,6 @@
 import type { CloudFile, CloudIndex, CloudLevel, CloudProfile } from '../../shared/cloud.ts';
-import { isSupported, type SupportedGame } from '../games/kinds';
+import type { EngineKind, TrxGame } from '../../shared/kinds.ts';
+import { isTrx } from '../games/kinds';
 
 /**
  * What a profile's saves for one game were when this device and the cloud
@@ -22,17 +23,21 @@ export interface ProfileCloudLink {
     account: string;
 }
 
+/** The kinds of game this version keeps in the cloud. TombEngine's stay on the device for now. */
+export const CLOUD_KINDS: readonly EngineKind[] = ['trx'];
+export type SupportedGame = TrxGame;
+
 export type SupportedProfile = CloudProfile<SupportedGame>;
 export type SupportedLevel = CloudLevel<SupportedGame>;
 
-/** What the cloud holds of the games this version plays; the menus and the sync know of nothing else. */
+/** What the cloud holds of the games this version keeps there; the menus and the sync know of nothing else. */
 export type SupportedIndex = CloudIndex<SupportedGame>;
 
 /**
- * Leaves out what the cloud holds of games this version does not play. The
+ * Leaves out what the cloud holds of other kinds of game. The
  * server does so too (CLOUD_KINDS_HEADER), but one from before there was a
  * second kind sends all it has, and so may the copy kept for offline.
  */
 export function supportedOnly(index: CloudIndex): SupportedIndex {
-    return { ...index, profiles: index.profiles.filter(isSupported), levels: index.levels.filter(isSupported) };
+    return { ...index, profiles: index.profiles.filter(isTrx), levels: index.levels.filter(isTrx) };
 }

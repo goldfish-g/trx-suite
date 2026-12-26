@@ -6,7 +6,7 @@
 // IndexedDB every few megabytes, so a download that a reload or a crash cut
 // short carries on where it stopped next time.
 
-import { getDb } from './db';
+import { dbOf, getDb } from './db';
 
 const PART_BYTES = 8 * 1024 * 1024;
 const MAX_WAIT_MS = 15_000;
@@ -55,6 +55,12 @@ export interface DownloadOptions {
      * copy.
      */
     httpCache?: boolean;
+    /**
+     * With a resume key, keeps the received bytes only where it stores them,
+     * and gives a Blob made of those stored parts: for a file too large to
+     * have in memory as well. Such a Blob reads only until discardPartial.
+     */
+    onDisk?: boolean;
 }
 
 /** A failure that trying again cannot fix, such as a missing file. */
@@ -97,8 +103,13 @@ function totalFromHeaders(response: Response, offset: number): number | null {
     return Number.isFinite(length) && length > 0 ? offset + length : null;
 }
 
+/** How many bytes a resumable download has kept so far. */
+export async function receivedSoFar(key: string): Promise<number> {
+    return (await (await dbOf(key)).get('partials', key))?.received ?? 0;
+}
+
 async function loadPartial(key: string, url: string): Promise<Blob[] | null> {
-    const db = await getDb();
+    const db = await dbOf(key);
     const partial = await db.get('partials', key);
     if (partial === undefined || partial.url !== url) return null;
     const parts: Blob[] = [];
@@ -112,7 +123,7 @@ async function loadPartial(key: string, url: string): Promise<Blob[] | null> {
 
 /** Forgets what a resumable download kept, once its result is safe. */
 export async function discardPartial(key: string): Promise<void> {
-    const db = await getDb();
+    const db = await dbOf(key);
     const tx = db.transaction(['partials', 'partialParts'], 'readwrite');
     await tx.objectStore('partials').delete(key);
     const parts = tx.objectStore('partialParts');
@@ -124,7 +135,7 @@ export async function discardPartial(key: string): Promise<void> {
 
 /** Downloads url to a Blob, resuming and retrying as the network allows. */
 export async function download(url: string, options: DownloadOptions = {}): Promise<Blob> {
-    const { resumeKey, signal, onProgress, onRetry } = options;
+    const { resumeKey, signal, onProgress, onRetry, onDisk = false } = options;
     let parts: Blob[] = [];
     let received = 0;
     let total = options.expectedSize ?? null;
@@ -138,7 +149,7 @@ export async function download(url: string, options: DownloadOptions = {}): Prom
             // IndexedDB and stored again is, in Safari, the same stored data,
             // which goes when the parts are discarded: the file kept from them
             // would then no longer read ("The object can not be found here").
-            for (const part of kept) parts.push(new Blob([await part.arrayBuffer()]));
+            for (const part of kept) parts.push(onDisk ? part : new Blob([await part.arrayBuffer()]));
             received = parts.reduce((sum, part) => sum + part.size, 0);
         } else {
             await discardPartial(resumeKey);
@@ -151,12 +162,13 @@ export async function download(url: string, options: DownloadOptions = {}): Prom
             pending = [];
             pendingBytes = 0;
             if (resumeKey !== undefined) {
-                const db = await getDb();
+                const db = await dbOf(resumeKey);
+                const index = parts.length - 1;
                 const tx = db.transaction(['partials', 'partialParts'], 'readwrite');
                 await tx.objectStore('partialParts').put({
                     key: resumeKey,
-                    index: parts.length - 1,
-                    blob: parts[parts.length - 1]!,
+                    index,
+                    blob: parts[index]!,
                 });
                 await tx.objectStore('partials').put({
                     key: resumeKey,
@@ -166,6 +178,7 @@ export async function download(url: string, options: DownloadOptions = {}): Prom
                     partCount: parts.length,
                 });
                 await tx.done;
+                if (onDisk) parts[index] = (await db.get('partialParts', [resumeKey, index]))?.blob ?? parts[index]!;
             }
         }
     };

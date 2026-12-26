@@ -11,8 +11,7 @@ import {
     type PutSavesRequest,
     type SavesConflict,
 } from '../../shared/cloud.ts';
-import { SUPPORTED_KINDS, type SupportedGame } from '../games/kinds';
-import { supportedOnly, type SupportedIndex, type SupportedLevel, type SupportedProfile } from './types';
+import { CLOUD_KINDS, supportedOnly, type SupportedGame, type SupportedIndex, type SupportedLevel, type SupportedProfile } from './types';
 
 export class CloudError extends Error {
     readonly status: number;
@@ -37,7 +36,7 @@ export class SavesConflictError extends Error {
 export class CloudUnreachableError extends Error {}
 
 async function call(path: string, init: Omit<RequestInit, 'headers'> & { headers?: Record<string, string> } = {}): Promise<Response> {
-    const headers = { ...init.headers, [CLOUD_KINDS_HEADER]: SUPPORTED_KINDS.join(',') };
+    const headers = { ...init.headers, [CLOUD_KINDS_HEADER]: CLOUD_KINDS.join(',') };
     let response: Response;
     try {
         response = await fetch(path, { ...init, headers, credentials: 'same-origin', cache: 'no-store' });

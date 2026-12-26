@@ -3,7 +3,7 @@
 import { findOfficialGame, type OfficialGame } from '../../shared/games.ts';
 import type { CatalogEntry } from '../../shared/api.ts';
 import type { ImportProgress } from '../gamedata/imports';
-import type { GameDataRecord } from '../gamedata/types';
+import type { GameDataRecord, TrxGameData } from '../gamedata/types';
 import type { ArtifactKind } from './models';
 import type { Look } from './models/game';
 
@@ -40,9 +40,9 @@ export const RING_ITEMS: readonly RingItem[] = [
 
 export type ItemStatus =
     /** The game's files are in the library. */
-    | { kind: 'installed'; record: GameDataRecord }
-    | { kind: 'importing'; record: GameDataRecord; progress: ImportProgress | undefined }
-    | { kind: 'failed'; record: GameDataRecord }
+    | { kind: 'installed'; record: TrxGameData }
+    | { kind: 'importing'; record: TrxGameData; progress: ImportProgress | undefined }
+    | { kind: 'failed'; record: TrxGameData }
     /** The server offers it to this player. */
     | { kind: 'available'; entry: CatalogEntry }
     /** The server has it, but the player has not shown they own it. */
@@ -62,7 +62,7 @@ export function itemStatus(
         return { kind: 'custom', count };
     }
     const mod = item.game.mod;
-    const records = library.filter((record) => record.layout === 'game' && record.mod === mod);
+    const records = library.filter((record): record is TrxGameData => record.layout === 'game' && record.mod === mod);
     const ready = records.find((record) => record.status === 'ready');
     if (ready !== undefined) return { kind: 'installed', record: ready };
     const importing = records.find((record) => record.status === 'importing');

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { EngineNumber } from '../games/catalog';
-import type { GameDataRecord } from '../gamedata/types';
+import type { TrxGameData } from '../gamedata/types';
 import { borrowedFiles, GameFiles, hideOtherGames, type StagedGame, type StagingFs } from './files';
 
 function fakeFs(existing: Record<string, string> = {}) {
@@ -20,8 +20,8 @@ function fakeFs(existing: Record<string, string> = {}) {
     return { fs, files, read };
 }
 
-function game(mod: string, engine: EngineNumber, paths: string[], layout: GameDataRecord['layout'] = 'game'): StagedGame {
-    const record = { id: `id-${mod}`, mod, engine, layout } as GameDataRecord;
+function game(mod: string, engine: EngineNumber, paths: string[], layout: TrxGameData['layout'] = 'game'): StagedGame {
+    const record = { id: `id-${mod}`, mod, engine, layout } as TrxGameData;
     return {
         record,
         files: paths.map((path) => ({ gamedataId: record.id, path, blob: new Blob([`${mod}:${path}`]) })),

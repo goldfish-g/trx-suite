@@ -6,7 +6,7 @@ export interface ProfileRecord {
     name: string;
     gamedataId: string;
     mod: string;
-    /** One of a kind this version does not play never gets here (games/kinds.ts). */
+    /** Only games TRX plays have profiles so far. */
     engineKind?: 'trx';
     engine: EngineNumber;
     /** The engine build the profile plays with, pinned when it was made. */

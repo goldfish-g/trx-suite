@@ -1,5 +1,6 @@
-// A library in memory, for tests: vi.mock('./db', …) hands it out instead of
-// the browser's. It does what the stores ask of the real one, by key.
+// The two libraries in memory, for tests: vi.mock('./db', …) hands them out
+// (fakeDb) instead of the browser's. They do what the app asks of the real
+// ones, by key and by game.
 
 type Kept = Record<string, unknown>;
 
@@ -9,26 +10,63 @@ export interface FakeLibrary {
     db: unknown;
 }
 
-const KEYS: Record<string, string> = { profiles: 'id', gamedata: 'id', levelinfo: 'gamedataId', cloudsaves: 'key' };
+const KEYS: Record<string, string | string[]> = {
+    profiles: 'id',
+    gamedata: 'id',
+    levelinfo: 'gamedataId',
+    cloudsaves: 'key',
+    files: ['gamedataId', 'path'],
+    partials: 'key',
+    partialParts: ['key', 'index'],
+};
+
+/** A key of several parts as one. */
+const joined = (key: unknown) => (Array.isArray(key) ? key.join('|') : (key as string));
 
 export function fakeLibrary(kept: Record<string, Kept[]> = {}): FakeLibrary {
+    const keyOf = (name: string, entry: Kept) => [KEYS[name]!].flat().map((part) => entry[part]).join('|');
     const stores: FakeLibrary['stores'] = {};
-    for (const [name, key] of Object.entries(KEYS)) stores[name] = new Map((kept[name] ?? []).map((entry) => [entry[key] as string, entry]));
-    const store = (name: string) => stores[name]!;
+    for (const name of Object.keys(KEYS)) stores[name] = new Map((kept[name] ?? []).map((entry) => [keyOf(name, entry), entry]));
+    const entries = (name: string) => stores[name]!;
+    const cursors = async function* (name: string, wanted: (entry: Kept) => boolean) {
+        for (const [key, value] of [...entries(name)]) if (wanted(value)) yield { value, delete: async () => void entries(name).delete(key) };
+    };
+    const get = async (name: string, key: unknown) => entries(name).get(joined(key));
+    const put = async (name: string, value: Kept) => void entries(name).set(keyOf(name, value), value);
+    const remove = async (name: string, key: unknown) => void entries(name).delete(joined(key));
+    const objectStore = (name: string) => ({
+        put: (value: Kept) => put(name, value),
+        delete: (key: unknown) => remove(name, key),
+        // Only the parts of one download are ever walked, and only the files of one game.
+        iterate: (range: { lower: [string, number] }) => cursors(name, (entry) => entry.key === range.lower[0]),
+        index: () => ({ iterate: (gamedataId: string) => cursors(name, (entry) => entry.gamedataId === gamedataId) }),
+    });
     const db = {
-        getAll: async (name: string) => [...store(name).values()],
-        get: async (name: string, key: string) => store(name).get(key),
-        put: async (name: string, value: Kept) => void store(name).set(value[KEYS[name]!] as string, value),
-        delete: async (name: string, key: string) => void store(name).delete(key),
-        transaction: () => ({
-            objectStore: (name: string) => ({ delete: async (key: string) => void store(name).delete(key) }),
-            done: Promise.resolve(),
-        }),
+        getAll: async (name: string) => [...entries(name).values()],
+        getAllKeys: async (name: string) => [...entries(name).values()].map((entry) => [KEYS[name]!].flat().map((part) => entry[part])),
+        getAllKeysFromIndex: async (name: string, _index: string, gamedataId: string) =>
+            [...entries(name).values()].filter((entry) => entry.gamedataId === gamedataId).map((entry) => [entry.gamedataId, entry.path]),
+        get,
+        put,
+        delete: remove,
+        transaction: (names: string | string[]) => ({ objectStore, store: objectStore([names].flat()[0]!), done: Promise.resolve() }),
     };
     return { stores, db };
 }
 
-/** What a later version of the app, which plays TombEngine's games too, may have left in the library. */
+/** What stands in for lib/db.ts, over the libraries of the moment. */
+export function fakeDb(library: () => FakeLibrary, ten: () => FakeLibrary = fakeLibrary) {
+    let ids = 0;
+    return {
+        getDb: async () => library().db,
+        getTenDb: async () => ten().db,
+        dbOf: async (key: string) => (/^(gamedata:)?ten-/.test(key) ? ten() : library()).db,
+        newId: () => `new-${++ids}`,
+        newTenId: () => `ten-new-${++ids}`,
+    };
+}
+
+/** What a version of the app that keeps TombEngine's games elsewhere may have left among TRX's. */
 export const TEN_GAME = {
     id: 'ten-game',
     engineKind: 'ten',
