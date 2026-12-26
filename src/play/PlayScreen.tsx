@@ -176,6 +176,8 @@ export function PlayScreen() {
         window.addEventListener('keydown', focus, true);
         window.addEventListener('focus', focus);
         return () => {
+            // The engine keeps the pointer to itself while it runs, which would leave none for the buttons shown after it.
+            document.exitPointerLock?.();
             window.removeEventListener('keydown', focus, true);
             window.removeEventListener('focus', focus);
         };
