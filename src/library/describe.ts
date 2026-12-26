@@ -13,6 +13,9 @@ export function describeProgress(progress: ImportProgress): { fraction: number |
             label: total !== null ? `Downloading ${formatBytes(done)} of ${formatBytes(total)}` : `Downloading ${formatBytes(done)}`,
         };
     }
+    if (phase === 'converting' && progress.ten === true) {
+        return { fraction, label: total === null ? 'Converting…' : `Converting ${formatBytes(done)} of ${formatBytes(total)}` };
+    }
     if (phase === 'converting') return { fraction, label: `Converting for TRX: ${progress.step ?? 'starting'}…` };
     if (total === null) return { fraction: null, label: 'Reading the archive…' };
     return { fraction, label: `Unpacking ${formatBytes(done)} of ${formatBytes(total)}` };

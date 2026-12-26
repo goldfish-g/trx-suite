@@ -9,21 +9,25 @@ import { CONVERTER_VERSION, convertLevel, UnplayableError, type Converted } from
 import type { EngineNumber } from '../games/catalog';
 import { DamagedArchiveError, readArchive, type ArchiveEntry } from '../lib/archive';
 import { requestCloudSync } from '../lib/changes';
-import { newId } from '../lib/db';
-import { discardPartial, download } from '../lib/download';
+import { newId, newTenId } from '../lib/db';
+import { discardPartial, download, receivedSoFar } from '../lib/download';
 import { whenNoGame } from '../lib/gameOpen';
 import { reportInstall } from '../stats/report';
+import { convertTenGame, TEN_CONVERTER_VERSION } from '../ten/convert';
+import { ensureSpace, spaceToInstall } from '../ten/space';
 import { planLayout } from './layout';
 import {
     deleteGameData,
     deleteGameDataFiles,
+    deleteStrayTenFiles,
+    filePlaces,
     getGameData,
     listGameData,
     putGameData,
     putGameDataFile,
     updateGameData,
 } from './store';
-import type { GameDataLayout, GameDataRecord, GameDataSource } from './types';
+import type { GameDataLayout, GameDataRecord, GameDataSource, TenGameData, TrxGameData } from './types';
 
 export type ImportPhase = 'downloading' | 'unpacking' | 'converting';
 
@@ -35,6 +39,8 @@ export interface ImportProgress {
     notice: string | null;
     /** While converting, what the converter is doing. */
     step?: string;
+    /** Whether it is a TombEngine game being converted, whose progress counts bytes. */
+    ten?: boolean;
 }
 
 interface ImportsState {
@@ -66,6 +72,13 @@ export interface NewGameData {
     /** Turn the files into a package of the current TRX first, with the TRX Level Converter. */
     convert?: boolean;
     extendsMod?: string;
+}
+
+export interface NewTenGame {
+    name: string;
+    mod: string;
+    source: GameDataSource;
+    sizeBytes?: number;
 }
 
 /** What to import from: files at hand, or the source's address. */
@@ -121,7 +134,7 @@ async function fetchOriginalFiles(
 
 function describe(error: unknown): string {
     if (error instanceof DOMException && error.name === 'QuotaExceededError') {
-        return 'The browser ran out of storage space for the files.';
+        return 'This browser has no space left for the files.';
     }
     return error instanceof Error ? error.message : String(error);
 }
@@ -134,9 +147,70 @@ async function requestPersistentStorage(): Promise<void> {
     }
 }
 
+/** Downloads a record's archive, from where an earlier try stopped. */
+function fetchArchive({ id, source, sizeBytes }: GameDataRecord, signal: AbortSignal, onDisk = false): Promise<Blob> {
+    if (source.kind === 'upload') throw new Error('The upload was interrupted. Choose the files again.');
+    return download(source.url, {
+        resumeKey: resumeKey(id),
+        expectedSize: sizeBytes || undefined,
+        onDisk,
+        signal,
+        onProgress: ({ received, total }) => report(id, { phase: 'downloading', done: received, total, notice: null }),
+        onRetry: ({ waitMs, reason }) =>
+            report(id, {
+                ...(useImports.getState().progress[id] ?? {
+                    phase: 'downloading',
+                    done: 0,
+                    total: null,
+                }),
+                notice: `Connection lost (${reason}). Trying again in ${Math.ceil(waitMs / 1000)} s…`,
+            }),
+    });
+}
+
+/**
+ * A TombEngine game: its converter stores the files itself, a file at a time,
+ * in the place no version that plays is in. Only once they are all there do
+ * they take that one's place, so stopping or failing leaves it as it was.
+ */
+async function bringInTen(record: TenGameData, input: ImportInput, signal: AbortSignal): Promise<void> {
+    const { id, filesIn } = record;
+    let archive: Blob | ArchiveEntry[];
+    if (input.kind === 'download') {
+        await ensureSpace(spaceToInstall(record.sizeBytes) - (await receivedSoFar(resumeKey(id))));
+        archive = await fetchArchive(record, signal, true);
+    } else {
+        archive = input.kind === 'archive' ? input.blob : input.entries;
+    }
+    await whenNoGame(signal);
+    const converting = (done: number, total: number | null) => report(id, { phase: 'converting', done, total, notice: null, ten: true });
+    converting(0, null);
+    const place = filePlaces(id).find((candidate) => candidate !== filesIn)!;
+    // What a try that was cut short left there.
+    await deleteGameDataFiles(place);
+    const { sizeBytes, fileCount } = await convertTenGame(archive, { place, signal, onProgress: ({ done, total }) => converting(done, total) });
+    await updateGameData(id, {
+        status: 'ready',
+        error: undefined,
+        sizeBytes,
+        fileCount,
+        filesIn: place,
+        convertedWith: TEN_CONVERTER_VERSION ?? undefined,
+        replacing: undefined,
+        reimportError: undefined,
+    });
+    if (filesIn !== undefined) await deleteGameDataFiles(filesIn);
+}
+
+/** Frees what a stopped or failed import stored, but never the files a TombEngine game plays from. */
+async function deleteUnfinished({ id, ...record }: GameDataRecord): Promise<void> {
+    const playing = record.engineKind === 'ten' ? record.filesIn : undefined;
+    for (const place of filePlaces(id)) if (place !== playing) await deleteGameDataFiles(place);
+}
+
 /** Fetches and reads the files, and stores them, which makes the record ready. */
-async function bringIn(record: GameDataRecord, input: ImportInput, signal: AbortSignal): Promise<void> {
-    const { id, source } = record;
+async function bringInTrx(record: TrxGameData, input: ImportInput, signal: AbortSignal): Promise<void> {
+    const { id } = record;
     let entries: ArchiveEntry[];
     if (input.kind === 'files') {
         entries = input.entries;
@@ -145,25 +219,7 @@ async function bringIn(record: GameDataRecord, input: ImportInput, signal: Abort
         if (input.kind === 'archive') {
             blob = input.blob;
         } else {
-            if (source.kind === 'upload') {
-                throw new Error('The upload was interrupted. Choose the files again.');
-            }
-            blob = await download(source.url, {
-                resumeKey: resumeKey(id),
-                expectedSize: record.sizeBytes || undefined,
-                signal,
-                onProgress: ({ received, total }) =>
-                    report(id, { phase: 'downloading', done: received, total, notice: null }),
-                onRetry: ({ waitMs, reason }) =>
-                    report(id, {
-                        ...(useImports.getState().progress[id] ?? {
-                            phase: 'downloading',
-                            done: 0,
-                            total: null,
-                        }),
-                        notice: `Connection lost (${reason}). Trying again in ${Math.ceil(waitMs / 1000)} s…`,
-                    }),
-            });
+            blob = await fetchArchive(record, signal);
         }
         // Unpacking waits while a game plays, so it does not hold up the game.
         await whenNoGame(signal);
@@ -225,16 +281,17 @@ async function bringIn(record: GameDataRecord, input: ImportInput, signal: Abort
 
 async function run(record: GameDataRecord, input: ImportInput, signal: AbortSignal): Promise<void> {
     const { id } = record;
+    const bringIn = () => (record.engineKind === 'ten' ? bringInTen(record, input, signal) : bringInTrx(record, input, signal));
     try {
         try {
-            await bringIn(record, input, signal);
+            await bringIn();
         } catch (error) {
             // A download can arrive damaged, and resuming it again would keep
             // the bad bytes. So it starts over, once.
             if (!(error instanceof DamagedArchiveError) || input.kind !== 'download' || signal.aborted) throw error;
             console.warn(`[imports] ${record.name}: ${error.message} Downloading it again.`);
             await discardPartial(resumeKey(id));
-            await bringIn(record, input, signal);
+            await bringIn();
         }
         await discardPartial(resumeKey(id));
         // Fetching one again is no new install.
@@ -245,14 +302,15 @@ async function run(record: GameDataRecord, input: ImportInput, signal: AbortSign
     } catch (error) {
         if (signal.aborted) return;
         console.error(`[imports] ${record.name}:`, error);
-        // So the lists can tell others before they download it too.
-        if (error instanceof UnplayableError && record.source.kind === 'trcustoms') {
+        // So the lists can tell others before they download it too: the server checks levels for TRX.
+        if (error instanceof UnplayableError && record.engineKind !== 'ten' && record.source.kind === 'trcustoms') {
             void reportUnplayable(record.source.levelId, record.source.fileId).catch(() => {});
         }
         // Fetching a level that played again: it stays as it was while its files do.
         const fresh = await getGameData(id).catch(() => undefined);
         if (fresh?.replacing !== undefined && fresh.replacing.filesGone !== true) {
             await discardPartial(resumeKey(id)).catch(() => {});
+            if (fresh.engineKind === 'ten') await deleteUnfinished(fresh).catch(() => {});
             await updateGameData(id, {
                 status: 'ready',
                 error: undefined,
@@ -263,7 +321,7 @@ async function run(record: GameDataRecord, input: ImportInput, signal: AbortSign
             });
             return;
         }
-        await deleteGameDataFiles(id).catch(() => {});
+        await deleteUnfinished(record).catch(() => {});
         // Damaged bytes are no use to a retry, which then downloads afresh.
         if (error instanceof DamagedArchiveError) await discardPartial(resumeKey(id)).catch(() => {});
         await updateGameData(id, { status: 'failed', error: describe(error) });
@@ -285,9 +343,29 @@ function start(record: GameDataRecord, input: ImportInput): void {
     void run(record, input, controller.signal);
 }
 
+/** Adds a TombEngine game to the library and starts bringing it in, if the browser has the space it takes. */
+export async function importTenGame(meta: NewTenGame, input: ImportInput): Promise<GameDataRecord> {
+    if (input.kind === 'download') await ensureSpace(spaceToInstall(meta.sizeBytes ?? 0));
+    const record: TenGameData = {
+        id: newTenId(),
+        engineKind: 'ten',
+        layout: 'ten',
+        name: meta.name,
+        mod: meta.mod,
+        source: meta.source,
+        status: 'importing',
+        sizeBytes: meta.sizeBytes ?? 0,
+        fileCount: 0,
+        createdAt: new Date().toISOString(),
+    };
+    await putGameData(record);
+    start(record, input);
+    return record;
+}
+
 /** Adds game data to the library and starts bringing in its files. */
-export async function importGameData(meta: NewGameData, input: ImportInput): Promise<GameDataRecord> {
-    const record: GameDataRecord = {
+export async function importGameData(meta: NewGameData, input: ImportInput): Promise<TrxGameData> {
+    const record: TrxGameData = {
         id: newId(),
         name: meta.name,
         mod: meta.mod,
@@ -327,8 +405,8 @@ export async function redownloadGameData(id: string, next?: { source: GameDataSo
     if (running.has(id)) return;
     const record = await getGameData(id);
     if (record === undefined || record.source.kind === 'upload' || record.status === 'importing') return;
-    const patch: Partial<GameDataRecord> = {
-        status: 'importing',
+    const patch = {
+        status: 'importing' as const,
         error: undefined,
         reimportError: undefined,
         source: next?.source ?? record.source,
@@ -354,6 +432,7 @@ export async function cancelRedownload(id: string): Promise<void> {
     await discardPartial(resumeKey(id));
     const record = await getGameData(id);
     if (record?.replacing === undefined) return;
+    if (record.engineKind === 'ten') await deleteUnfinished(record);
     if (record.replacing.filesGone !== true) {
         await updateGameData(id, { status: 'ready', source: record.replacing.source, sizeBytes: record.replacing.sizeBytes, replacing: undefined });
     } else {
@@ -384,6 +463,7 @@ export async function resumeInterruptedImports(): Promise<void> {
     // Once per page: the menu shows again after each game, and imports it started run on.
     if (resumed) return;
     resumed = true;
+    await deleteStrayTenFiles().catch((error: unknown) => console.warn('[imports] TombEngine’s leftovers could not be freed:', error));
     for (const record of await listGameData()) {
         if (record.status !== 'importing' || running.has(record.id)) continue;
         if (record.source.kind === 'upload') {

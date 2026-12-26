@@ -6,6 +6,7 @@ import react from '@vitejs/plugin-react';
 import { converterVersion } from './vite/converter-version';
 import { apiProxy } from './vite/proxy';
 import { serviceWorker, testApp } from './vite/pwa';
+import { tenConverter, tenConverterRoot, tenConverterVersion } from './vite/ten-converter';
 
 // COOP/COEP headers are required for SharedArrayBuffer, which the TRX
 // engine uses for its threads. The API server sends them for what it
@@ -22,6 +23,7 @@ const root = fileURLToPath(new URL('.', import.meta.url));
 const version = (JSON.parse(readFileSync(`${root}package.json`, 'utf8')) as { version: string }).version.replace(/\.0$/, '');
 // A build to try something out says so after it: TEST_BUILD="TEN test 1" shows as 1.2 TEN test 1.
 const testBuild = process.env.TEST_BUILD?.trim() ?? '';
+const tenRoot = tenConverterRoot(root);
 
 // Serving over https (needed on phones: threads want a secure context) when
 // a certificate is given.
@@ -31,7 +33,7 @@ const https =
         : undefined;
 
 export default defineConfig({
-    plugins: [react(), serviceWorker(`${root}vite/sw-template.js`, `${root}public`), ...(testBuild !== '' ? [testApp(testBuild, `${root}public`)] : [])],
+    plugins: [react(), tenConverter(tenRoot), serviceWorker(`${root}vite/sw-template.js`, `${root}public`), ...(testBuild !== '' ? [testApp(testBuild, `${root}public`)] : [])],
     server: {
         headers: crossOriginIsolationHeaders,
         proxy: apiProxy(process.env.TRX_API_URL ?? 'http://localhost:3002'),
@@ -40,11 +42,12 @@ export default defineConfig({
     preview: { headers: crossOriginIsolationHeaders },
     define: {
         __CONVERTER_VERSION__: JSON.stringify(converterVersion(root)),
+        __TEN_CONVERTER_VERSION__: JSON.stringify(tenConverterVersion(tenRoot)),
         __APP_VERSION__: JSON.stringify(`${version} ${testBuild}`.trim()),
         // Tells the pages of one build from those of another (play/pages.ts).
         __BUILD_ID__: JSON.stringify(new Date().toISOString()),
     },
-    worker: { format: 'es' },
+    worker: { format: 'es', plugins: () => [tenConverter(tenRoot)] },
     // The converter's worker uses fflate. Found only once a level is converted,
     // it would make the dev server reload the page mid-import.
     optimizeDeps: { include: ['fflate'] },

@@ -12,7 +12,7 @@ import type { BaseNeed, ConvertFile, ConvertReply, ConvertRequest } from './prot
  */
 export const CONVERTER_VERSION: string = __CONVERTER_VERSION__;
 
-/** The converter's verdict that TRX cannot play the level; the message says why, for the player. */
+/** The converter's verdict that the level cannot play here; the message says why, for the player. */
 export class UnplayableError extends Error {}
 
 export interface Converted {

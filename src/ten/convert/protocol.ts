@@ -1,0 +1,22 @@
+// What the page and the worker that converts TombEngine games tell each other.
+
+export interface TenProgress {
+    done: number;
+    total: number;
+}
+
+export type TenRequest =
+    /** Converts an archive, or files picked one by one, and keeps the game's files under `place`. */
+    | { kind: 'convert'; archive: Blob | { path: string; blob: Blob }[]; place: string }
+    /** Answers `next`. */
+    | { kind: 'go' };
+
+/** Why a conversion failed: the message of `unplayable` and `archive` is for the player, the others' for the console. */
+export type TenFailure = 'unplayable' | 'archive' | 'damaged' | 'space' | 'other';
+
+export type TenReply =
+    | ({ kind: 'progress' } & TenProgress)
+    /** Another file is about to be converted; waits for `go`. */
+    | { kind: 'next' }
+    | { kind: 'done'; sizeBytes: number; fileCount: number; notes: string[] }
+    | { kind: 'failed'; why: TenFailure; message: string };

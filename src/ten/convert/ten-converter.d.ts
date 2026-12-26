@@ -1,0 +1,29 @@
+// What the app uses of TombEngine's converter, ten-convert. The build puts
+// it here (vite/ten-converter.ts), or a stand-in that converts nothing.
+
+declare module 'ten-converter' {
+    /** A file by its path in the archive, read only when asked: games reach two gigabytes. */
+    export interface GameFile {
+        path: string;
+        size: number;
+        read(): Promise<Blob>;
+    }
+
+    export interface ConvertedGame {
+        /** The game's files as its engine wants them. Reading one converts it, which may throw UnplayableGameError. */
+        files: GameFile[];
+        /** What the converter changed, for the console. */
+        notes: string[];
+    }
+
+    export interface ConvertHooks {
+        onStep?(label: string): void;
+        /** How far a video being converted is, 0 to 1, before its file has been read. */
+        onVideoProgress?(path: string, fraction: number): void;
+    }
+
+    export function convertGame(archive: GameFile[], hooks: ConvertHooks): Promise<ConvertedGame>;
+
+    /** The converter's verdict that the game cannot play; the message says why, for the player. */
+    export class UnplayableGameError extends Error {}
+}

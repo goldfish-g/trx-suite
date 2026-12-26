@@ -11,6 +11,8 @@ import type { Plugin } from 'vite';
 const NOT_PRECACHED = /^(engines|flyby|gd|dev)\//;
 /** Font subsets for scripts the app never shows. */
 const SKIPPED_FONTS = /(cyrillic|greek|vietnamese)/;
+/** TombEngine's converter, 9 MB that only a game being downloaded needs, so there is a connection then. */
+const TEN_CONVERTER = /^assets\/(ten-worker|tenshaderc|tenvideo|shader-history)/;
 
 function listFiles(directory: string, root = directory): string[] {
     let out: string[] = [];
@@ -36,7 +38,7 @@ export function serviceWorker(templatePath: string, publicDir: string): Plugin {
         apply: 'build',
         generateBundle(_options, bundle) {
             const built = Object.keys(bundle).filter(
-                (file) => !file.endsWith('.map') && !SKIPPED_FONTS.test(file) && file !== 'sw.js',
+                (file) => !file.endsWith('.map') && !SKIPPED_FONTS.test(file) && !TEN_CONVERTER.test(file) && file !== 'sw.js',
             );
             const urls = [...new Set(['/', '/index.html', ...built.map((file) => `/${file}`), ...listFiles(publicDir).map((file) => `/${file}`)])].sort();
             const hash = createHash('sha256');
