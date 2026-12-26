@@ -240,7 +240,7 @@ describe('the look of the weather', () => {
     it('has flakes of its own where it snows', async () => {
         const game = await convert({ cutscenes: ['cut1.tr2'], says: { 16: { after: [CUTSCENE, 0] } } });
         expect(game.having('injections')).toEqual({ l16: ['original_snow.bin'], l19: ['original_snow.bin'] });
-        expect(game.having('injections', 'cutscenes')).toEqual({ cut1: ['original_snow.bin'] });
+        expect(game.having('injections', 'cutscenes')).toEqual({ cut1: expect.arrayContaining(['original_snow.bin']) });
         expect((await convert({ brings: ['l1.tr2'] })).flake).toBeUndefined();
     });
 
