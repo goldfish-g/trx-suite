@@ -171,6 +171,21 @@ describe('a TR1X game', () => {
         expect(types(gameflow.cutscenes[0])).toEqual(['loop_game']);
     });
 
+    it.each([
+        ['TR1X 4.1.2', { force_game_modes: false, force_save_crystals: true }, { game_modes_policy: 'never', save_crystal_mode: 'save' }],
+        ['T1M 2.16', { force_disable_game_modes: true, force_enable_save_crystals: false }, { game_modes_policy: 'never' }],
+        ['TR1X 4.5', { force_game_modes: null, force_save_crystals: null }, {}],
+        ['TR1X 4.7.1', { force_game_modes: true, force_save_crystals: true }, {}],
+    ])('forces the game modes and save crystals as its engine did (%s, %o)', async (engine, forced, enforced) => {
+        const { gameflow } = await convert([
+            { path: 'TR1X.exe', data: executable(engine) },
+            { path: 'cfg/TR1X_gameflow.json5', data: json({ ...forced, levels: [legacyLevel('data/level1.phd')] }) },
+            { path: 'data/level1.phd', data: TR1_LEVEL },
+        ], 'custom-tr1x-forced');
+        const { demo_delay: _, ...rest } = gameflow.enforced_config ?? {};
+        expect(rest).toEqual(enforced);
+    });
+
     it('starts with the loading screens its game flow turned on', async () => {
         const { gameflow } = await convert([
             { path: 'cfg/TR1X_gameflow.json5', data: json({
