@@ -166,6 +166,10 @@ docker run -p 8080:8080 -v /path/to/data:/data \
   -e STEAM_API_KEY=… trx-suite
 ```
 
+A build to try something out can say so: with
+`--build-arg TEST_BUILD="TEN test 1"`, Settings shows it after the version,
+and the app installs as "TEN test".
+
 ### Previews while developing
 
 - `/dev/flyby.html?level=<url>&seed=1&route=0&t=5` shows a level's flyby,

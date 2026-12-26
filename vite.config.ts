@@ -5,7 +5,7 @@ import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { converterVersion } from './vite/converter-version';
 import { apiProxy } from './vite/proxy';
-import { serviceWorker } from './vite/pwa';
+import { serviceWorker, testApp } from './vite/pwa';
 
 // COOP/COEP headers are required for SharedArrayBuffer, which the TRX
 // engine uses for its threads. The API server sends them for what it
@@ -20,6 +20,8 @@ const root = fileURLToPath(new URL('.', import.meta.url));
 
 // The version players see, from package.json: 1.0.0 shows as 1.0, 1.0.1 as itself.
 const version = (JSON.parse(readFileSync(`${root}package.json`, 'utf8')) as { version: string }).version.replace(/\.0$/, '');
+// A build to try something out says so after it: TEST_BUILD="TEN test 1" shows as 1.2 TEN test 1.
+const testBuild = process.env.TEST_BUILD?.trim() ?? '';
 
 // Serving over https (needed on phones: threads want a secure context) when
 // a certificate is given.
@@ -29,7 +31,7 @@ const https =
         : undefined;
 
 export default defineConfig({
-    plugins: [react(), serviceWorker(`${root}vite/sw-template.js`, `${root}public`)],
+    plugins: [react(), serviceWorker(`${root}vite/sw-template.js`, `${root}public`), ...(testBuild !== '' ? [testApp(testBuild, `${root}public`)] : [])],
     server: {
         headers: crossOriginIsolationHeaders,
         proxy: apiProxy(process.env.TRX_API_URL ?? 'http://localhost:3002'),
@@ -38,7 +40,7 @@ export default defineConfig({
     preview: { headers: crossOriginIsolationHeaders },
     define: {
         __CONVERTER_VERSION__: JSON.stringify(converterVersion(root)),
-        __APP_VERSION__: JSON.stringify(version),
+        __APP_VERSION__: JSON.stringify(`${version} ${testBuild}`.trim()),
         // Tells the pages of one build from those of another (play/pages.ts).
         __BUILD_ID__: JSON.stringify(new Date().toISOString()),
     },

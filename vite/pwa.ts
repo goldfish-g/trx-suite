@@ -53,3 +53,22 @@ export function serviceWorker(templatePath: string, publicDir: string): Plugin {
         },
     };
 }
+
+/**
+ * Names the app a test build installs after it, without its number: "TEN
+ * test". On a home screen it then stands apart from the real one beside it.
+ */
+export function testApp(testBuild: string, publicDir: string): Plugin {
+    const name = testBuild.replace(/\s*\d+$/, '');
+    return {
+        name: 'trx-suite:test-app',
+        apply: 'build',
+        transformIndexHtml: (html) => html.replace(/(name="apple-mobile-web-app-title" content=")[^"]*/, (_match, start: string) => start + name),
+        generateBundle() {
+            const manifest = JSON.parse(readFileSync(join(publicDir, 'manifest.webmanifest'), 'utf8')) as Record<string, unknown>;
+            const source = JSON.stringify({ ...manifest, name: `${String(manifest.name)} ${name}`, short_name: name }, null, 2);
+            // Written over the copy of the public file.
+            this.emitFile({ type: 'asset', fileName: 'manifest.webmanifest', source });
+        },
+    };
+}

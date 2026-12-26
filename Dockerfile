@@ -9,6 +9,8 @@ RUN corepack enable
 COPY package.json pnpm-lock.yaml ./
 RUN pnpm install --frozen-lockfile
 COPY . .
+# For a build to try something out, such as "TEN test 1": Settings shows it after the version.
+ARG TEST_BUILD=
 RUN pnpm build
 
 FROM node:24-bookworm-slim
