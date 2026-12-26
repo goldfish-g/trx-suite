@@ -2,13 +2,16 @@
 // what TRX has to know or takes another way: the order of the levels, which
 // tombati.exe has built in, the frame of an animation that has none, the
 // colours of plain faces, a sound table longer than usual, a sunset the
-// script does not turn on, and the light of objects TRX moves into another room.
+// script does not turn on, the light of objects TRX moves into another room,
+// and cutscenes Lara acts in.
 import { describe, expect, it } from 'vitest';
+import { ORIGINAL_LEVELS } from '../../../converter/client/src/converter/basefiles.generated.ts';
 import { keepPlainColours } from '../../../converter/client/src/converter/colours.ts';
 import { addMissingFrames } from '../../../converter/client/src/converter/frames.ts';
 import { setupCustomGameflow } from '../../../converter/client/src/converter/gameflow.ts';
 import { keepObjectLight } from '../../../converter/client/src/converter/objectlight.ts';
 import { settleSoundTables } from '../../../converter/client/src/converter/soundtable.ts';
+import { blobId } from '../../../converter/client/src/converter/stock.ts';
 import { endSunsets } from '../../../converter/client/src/converter/sunset.ts';
 import type { MappedFile } from '../../../converter/client/src/converter/types.ts';
 
@@ -313,5 +316,78 @@ describe('the light of an animating object', () => {
         const data = level([lit, dark], [[351, 0, UNDER_THE_CEILING]]);
         expect(keep(data, TRX_GAME)).toEqual({ data, notes: [] });
         expect(keep(data, [], 2)).toEqual({ data, notes: [] });
+    });
+});
+
+describe('a cutscene', () => {
+    const LEVELS = ['data\\HOME.TR2', 'data\\ONE.TR2'];
+
+    /** The original program's script with these cutscenes, and nothing to play. */
+    function script(scenes: string[]): Uint8Array {
+        const block = (names: string[]): number[] => {
+            const texts = names.map((name) => [...new TextEncoder().encode(name), 0]);
+            return [...s16(...texts.map((_, i) => texts.slice(0, i).flat().length)), ...s16(texts.flat().length), ...texts.flat()];
+        };
+        return Uint8Array.from([
+            ...s32(3), ...zeros(256), ...s16(124), ...zeros(64), ...s16(LEVELS.length, 0, 0, 0, scenes.length), ...zeros(50), // options
+            ...block(LEVELS), ...block([]), ...block([]), ...block([]), ...block(LEVELS), ...block(scenes),
+            ...zeros((LEVELS.length + 1) * 2), ...s16(2, 9), // where each level's sequence starts, and one that ends at once
+        ]);
+    }
+
+    /** Such a game converted: its game flow, and the scripts it comes with. */
+    async function convert(gameVersion: number, names: string[], data = Uint8Array.of(1, 2, 3)) {
+        const files: MappedFile[] = [
+            { path: `games/${mod}/tombpc.dat`, data: script(names.map((name) => `data\\${name.toUpperCase()}`)) },
+            ...['home.tr2', 'one.tr2', ...names].map((name): MappedFile => ({ path: `games/${mod}/levels/${name}`, data })),
+        ];
+        const out = await setupCustomGameflow(files, mod, gameVersion, false, 'Test');
+        const text = (path: string): string => new TextDecoder().decode(out.find((file) => file.path === `games/${mod}/${path}`)!.data);
+        const scripts = out.map((file) => file.path.split('/scripts/')[1]).filter((name) => name !== undefined);
+        return { flow: JSON.parse(text('gameflow.json5')), scripts, text };
+    }
+
+    /** The same, where every file of the game is this scene of the original one. */
+    async function convertOriginal(gameVersion: number, scene: string, names: string[]) {
+        const data = Uint8Array.of(4, 5, 6);
+        const known = ORIGINAL_LEVELS[gameVersion]!;
+        const before = known[scene]!;
+        known[scene] = await blobId(data);
+        try {
+            return await convert(gameVersion, names, data);
+        } finally {
+            known[scene] = before;
+        }
+    }
+
+    it('keeps the animations Lara acts by, which TRX\'s own would replace (TRCustoms 2745, 3225)', async () => {
+        for (const gameVersion of [2, 3]) {
+            const { flow, scripts } = await convert(gameVersion, ['cut3.tr2', 'cut8.tr2', 'mine.tr2']);
+            expect(flow.injections).toContain('lara_animations.bin');
+            expect(flow.cutscenes.map((scene: { path: string }) => scene.path)).toEqual(['cut3.tr2', 'cut8.tr2', 'mine.tr2']);
+            for (const scene of flow.cutscenes) {
+                expect(scene.inherit_injections).toBe(false);
+                expect(scene.injections).toEqual(expect.arrayContaining(['font.bin', 'lara_outfits.bin', 'misc_sprites.bin']));
+                expect(scene.injections.filter((name: string) => /animations|extra|setup/.test(name))).toEqual([]);
+            }
+            expect(scripts).toEqual([]);
+        }
+    });
+
+    it('of the original game gets what TRX plays its actors by, under any name (TRCustoms 2551, 3535)', async () => {
+        const { flow, scripts } = await convertOriginal(2, 'cut2.tr2', ['cut2.tr2', 'mine.tr2']);
+        expect(flow.cutscenes).toHaveLength(2);
+        for (const scene of flow.cutscenes) expect(scene.injections[0]).toBe('cut2_setup.bin');
+        expect(scripts).toEqual([]);
+    });
+
+    it('that changes Lara\'s clothes, or puts a can into her hand, still does (TRCustoms 2551, 3065)', async () => {
+        const rig = await convertOriginal(2, 'cut3.tr2', ['rig.tr2']);
+        expect(rig.scripts).toEqual(['rig.lua']);
+        expect(rig.text('scripts/rig.lua')).toMatch(/outfit = "tr2_classic"[^]*outfit = "tr2_diving_suit"/);
+
+        const crates = await convertOriginal(3, 'cut8.tr2', ['cut8.tr2']);
+        expect(crates.scripts).toEqual(['cut8.lua']);
+        expect(crates.text('scripts/cut8.lua')).toContain('trx.lara.set_mesh(hand, trx.catalog.objects.lara_pistols, hand)');
     });
 });
