@@ -96,7 +96,7 @@ describe("the cloud's saves of a game", () => {
         const profile = { id: 'p1', saves: there.saves };
         vi.mocked(fetchCloudIndex).mockResolvedValue({ account: { provider: 'steam', id: '1' }, profiles: there.rev === 0 ? [] : [profile], removedProfiles: {} } as never);
         vi.mocked(putCloudProfile).mockResolvedValue(profile as never);
-        await pullSavesForSession('p1', 'tr2');
+        await play();
         expect(writeSaveFiles).not.toHaveBeenCalled();
         expect(putCloudFile).toHaveBeenCalled();
         expect(vi.mocked(putCloudSaves).mock.calls.map(([, , , sent]) => sent)).toEqual([{ baseRev: there.rev, files }]);

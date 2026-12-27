@@ -182,6 +182,71 @@ describe('the cloud sync', () => {
         expect(storages[`/profiles/ten-jade-0001/${JADE}`]).toHaveLength(1);
     });
 
+    it('sends the other saves when one is too large for the cloud', async () => {
+        ten.stores.profiles!.set('ten-jade-0002', jade({ id: 'ten-jade-0002', ...played('ten-jade-0002', JADE, saveFile('second')) }));
+        const cloud = fakeCloud({ fail: (path, method) => (method === 'PUT' && path.includes('/files/') && cloud.requests.filter((request) => request === 'ten PUT files').length === 1 ? [413, 'too_large'] : undefined) });
+        const { syncCloudNow, useCloud } = await device(cloud);
+        await syncCloudNow();
+        const sent = [...cloud.places.ten!.profiles.values()].flatMap(({ saves }) => slots(saves[JADE]));
+        expect(sent).toEqual(['saves/savegame.0']);
+        expect(useCloud.getState()).toMatchObject({ status: 'error', error: 'No such thing here.' });
+    });
+
+    describe('with a save made here and another on another device', () => {
+        const root = `/profiles/ten-jade-0001/${JADE}`;
+        const here = () => storages[root]!.map(({ path }) => path).sort();
+        const there = (cloud: ReturnType<typeof fakeCloud>) => slots(cloud.places.ten!.profiles.get('ten-jade-0001')!.saves[JADE]).sort();
+        const all = [0, 1, 2].map((slot) => `saves/savegame.${slot}`);
+        let full: boolean;
+
+        /** Both know the first save; the cloud has a second, and the device a third. */
+        async function apart() {
+            full = false;
+            const cloud = fakeCloud({ fail: (path, method) => (full && method === 'PUT' && path.includes('/saves/') ? [413, 'cloud_full'] : undefined) });
+            const app = await device(cloud);
+            await app.syncCloudNow();
+            const { profiles, files } = cloud.places.ten!;
+            const { saves } = profiles.get('ten-jade-0001')!;
+            const { rev, files: known } = saves[JADE]!;
+            files.set('theirs', new TextEncoder().encode('theirs'));
+            saves[JADE] = { rev: rev + 1, updatedAt: 'later', files: { ...known, 'saves/savegame.1': { hash: 'theirs', size: 6, mtime: 6 } } };
+            storages[root]!.push(saveFile('mine', 2));
+            cloud.requests.length = 0;
+            return { cloud, ...app };
+        }
+
+        it('brings theirs before a game, and sends its own once the game runs', async () => {
+            const { cloud, pullSavesForSession, pushSavesForSession } = await apart();
+            await pullSavesForSession('ten-jade-0001', JADE);
+            expect(here()).toEqual(all);
+            expect(cloud.requests.filter((request) => request.includes('PUT'))).toEqual([]);
+            expect(await pushSavesForSession('ten-jade-0001', [JADE])).toBe(false);
+            expect(there(cloud)).toEqual(all);
+        });
+
+        it('deletes in the cloud what the player deleted, though the game started in between', async () => {
+            const { cloud, pullSavesForSession, pushSavesForSession } = await apart();
+            storages[root] = storages[root]!.filter(({ path }) => path !== all[0]);
+            await pullSavesForSession('ten-jade-0001', JADE);
+            expect(here()).toEqual(all.slice(1));
+            await pushSavesForSession('ten-jade-0001', [JADE]);
+            expect(there(cloud)).toEqual(all.slice(1));
+        });
+
+        it('brings theirs although the cloud is full, and sends its own once there is room', async () => {
+            const { cloud, syncCloudNow, useCloud } = await apart();
+            full = true;
+            await syncCloudNow();
+            expect(here()).toEqual(all);
+            expect(there(cloud)).toEqual(all.slice(0, 2));
+            expect(useCloud.getState().status).toBe('full');
+            full = false;
+            await syncCloudNow();
+            expect(there(cloud)).toEqual(all);
+            expect(useCloud.getState().status).toBe('synced');
+        });
+    });
+
     it('carries on past an entry the server turns down, and says so at the end', async () => {
         library = fakeLibrary({ gamedata: [game('tr2'), game('tr3')], profiles: [profile('lara-0001', 'tr2'), profile('lara-0002', 'tr3')] });
         const cloud = fakeCloud({ fail: (_path, _method, body) => (body.id === 'lara-0001' ? [400, 'bad_request'] : undefined) });
