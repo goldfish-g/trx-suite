@@ -3,7 +3,7 @@
 // tombati.exe has built in, the frame of an animation that has none, the
 // colours of plain faces, a sound table longer than usual, a sunset the
 // script does not turn on, the light of objects TRX moves into another room,
-// and cutscenes Lara acts in.
+// cutscenes Lara acts in, and films under another ending than the script gives.
 import { describe, expect, it } from 'vitest';
 import { ORIGINAL_LEVELS } from '../../../converter/client/src/converter/basefiles.generated.ts';
 import { keepPlainColours } from '../../../converter/client/src/converter/colours.ts';
@@ -389,5 +389,50 @@ describe('a cutscene', () => {
         const crates = await convertOriginal(3, 'cut8.tr2', ['cut8.tr2']);
         expect(crates.scripts).toEqual(['cut8.lua']);
         expect(crates.text('scripts/cut8.lua')).toContain('trx.lara.set_mesh(hand, trx.catalog.objects.lara_pistols, hand)');
+    });
+});
+
+describe('a film', () => {
+    /** The game flow of a game with two levels, whose script names these films, plays some at the program's start and some before the second level. */
+    async function convert(films: string[], atStart: number[], before: number[], brings: string[], data = Uint8Array.of(1, 2, 3)) {
+        const block = (names: string[]): number[] => {
+            const texts = names.map((name) => [...new TextEncoder().encode(name), 0]);
+            return [...s16(...texts.map((_, i) => texts.slice(0, i).flat().length)), ...s16(texts.flat().length), ...texts.flat()];
+        };
+        const play = (ids: number[]): number[] => ids.flatMap((id) => [3, id]);
+        const [start, home, level] = [s16(...play(atStart), 9), s16(4, 0, 6, 9), s16(...play(before), 4, 1, 6, 9)];
+        const script = Uint8Array.from([
+            ...s32(3), ...zeros(256), ...s16(124), ...zeros(64), ...s16(2, 0, 0, films.length, 0), ...zeros(50), // options
+            ...block(['Home', 'One']), ...block([]), ...block([]), ...block(films), ...block(['data\\HOME.TR2', 'data\\ONE.TR2']), ...block([]),
+            ...s16(0, start.length, start.length + home.length, start.length + home.length + level.length), ...start, ...home, ...level,
+        ]);
+        const out = await setupCustomGameflow([
+            { path: `games/${mod}/tombpc.dat`, data: script },
+            ...['levels/home.tr2', 'levels/one.tr2', ...brings].map((name): MappedFile => ({ path: `games/${mod}/${name}`, data })),
+        ], mod, 2, false, 'Test');
+        const flow = JSON.parse(new TextDecoder().decode(out.find((file) => file.path === `games/${mod}/gameflow.json5`)!.data));
+        const played = (sequence: { type: string; fmv_id: number }[]): string[] => sequence.filter(({ type }) => type === 'play_fmv').map(({ fmv_id }) => flow.fmvs[fmv_id].path);
+        return { files: flow.fmvs.map(({ path }: { path: string }) => path), title: played(flow.title.sequence), level: played(flow.levels[1].sequence), last: flow.title.sequence.at(-1).type };
+    }
+
+    it('plays under the ending its file has (TRCustoms 3768, 3926)', async () => {
+        expect(await convert(['FMV\\LOGO.RPL', 'FMV\\INTRO.RPL', 'FMV\\2.RPL'], [], [1, 2], ['fmv/intro.mp4', 'fmv/2.avi', 'images/logo.png']))
+            .toEqual({ files: ['intro.mp4', '2.avi'], title: [], level: ['intro.mp4', '2.avi'], last: 'exit_to_title' });
+        expect(await convert(['FMV\\INTRO.RPL'], [], [0], ['fmv/intro.rpl', 'fmv/intro.mp4'])).toMatchObject({ files: ['intro.mp4'] });
+        expect(await convert(['FMV\\JEEP.RPL'], [], [0], ['fmv/jeep.rpl'])).toMatchObject({ files: ['jeep.rpl'] });
+    });
+
+    it('plays when the program starts, where the script says so (TRCustoms 3617)', async () => {
+        expect(await convert(['FMV\\LOGO.RPL', 'FMV\\INTRO.RPL'], [0, 1], [0], ['fmv/logo.mp4']))
+            .toEqual({ files: ['logo.mp4'], title: ['logo.mp4'], level: ['logo.mp4'], last: 'exit_to_title' });
+    });
+
+    it('is left out where TRX could only play its sound: in HEVC above Full HD (TRCustoms 3859)', async () => {
+        const track = (format: string, width: number, height: number) =>
+            Uint8Array.from([...zeros(9), ...new TextEncoder().encode(`stsd\0\0\0\0\0\0\0\x01\0\0\0\0${format}`), ...zeros(24), width >> 8, width & 255, height >> 8, height & 255]);
+        const plays = async (data: ReturnType<typeof track>): Promise<string[]> => (await convert(['FMV\\LOGO.RPL'], [0], [], ['fmv/logo.mp4'], data)).title;
+        expect(await plays(track('hvc1', 2534, 1080))).toEqual([]);
+        expect(await plays(track('hvc1', 1920, 1080))).toEqual(['logo.mp4']);
+        expect(await plays(track('avc1', 2534, 1080))).toEqual(['logo.mp4']);
     });
 });
