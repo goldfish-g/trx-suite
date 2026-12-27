@@ -140,6 +140,9 @@ const TRX_STARTS_WITH: Readonly<Record<string, readonly unknown[]>> = {
     water_color: ['#72FFFF', '#80E0FF'],
 };
 
+/** Settings that say one thing together: where one of them is the player's, all of them are. */
+const TOGETHER: readonly (readonly string[])[] = [['fog_start', 'fog_end']];
+
 /** What an earlier conversion had in a setting's place, before the converter knew the level's own program. */
 const STOOD_BEFORE: Readonly<Record<string, unknown>> = { lighting_contrast: 'low' };
 
@@ -196,9 +199,9 @@ export function withStartingSettings(text: string | null, starting: string, lang
     if (taken !== null) {
         before = taken.text !== null && settingsVersion(taken.text) === taken.version ? parseSettings(taken.text) : takenBefore(laid, taken.version);
     }
-    const isPlayers = (key: string, value: unknown): boolean => {
+    const isPlayers = (key: string): boolean => {
         if (!(key in current)) return false;
-        if (before !== null && key in before) return sameSetting(before[key], value) || !sameSetting(before[key], current[key]);
+        if (before !== null && key in before) return !sameSetting(before[key], current[key]);
         const own = TRX_STARTS_WITH[key];
         if (own !== undefined) return !own.some((start) => sameSetting(start, current[key]));
         // What TRX starts with is not known here. The level's first settings
@@ -206,7 +209,9 @@ export function withStartingSettings(text: string | null, starting: string, lang
         // player's.
         return taken !== null && before === null;
     };
-    return JSON.stringify({ ...current, ...Object.fromEntries(Object.entries(laid).filter(([key, value]) => !isPlayers(key, value))) }, null, 2);
+    const kept = new Set(Object.keys(laid).filter(isPlayers));
+    for (const group of TOGETHER) if (group.some((key) => kept.has(key))) for (const key of group) kept.add(key);
+    return JSON.stringify({ ...current, ...Object.fromEntries(Object.entries(laid).filter(([key]) => !kept.has(key))) }, null, 2);
 }
 
 export interface StartSettings {
