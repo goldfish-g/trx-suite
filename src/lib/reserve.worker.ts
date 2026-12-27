@@ -16,6 +16,8 @@ export interface FillerAnswer {
     error?: string;
     /** Whether the device has no room for it. */
     full?: boolean;
+    /** Whether the browser cannot reach the site's files at all. */
+    outOfReach?: boolean;
 }
 
 /** The part used of what the browser gives a worker for a file. */
@@ -67,5 +69,5 @@ async function handle({ file: name, bytes }: FillerRequest): Promise<FillerAnswe
 
 self.onmessage = ({ data }: MessageEvent<FillerRequest>) => {
     const reply = (answer: FillerAnswer) => (self as unknown as Worker).postMessage(answer);
-    handle(data).then(reply, (error: unknown) => reply({ bytes: 0, error: String(error), full: isFull(error) }));
+    handle(data).then(reply, (error: unknown) => reply({ bytes: 0, error: String(error), full: isFull(error), outOfReach: error instanceof DOMException && error.name === 'InvalidStateError' }));
 };

@@ -7,6 +7,8 @@ import type { FillerAnswer, FillerRequest } from './reserve.worker';
 
 const RESERVE_FILE = 'reserve';
 const ROOM_FILE = 'room';
+/** Set while that file is there, as far as the page knows. */
+const ROOM_FILE_KEY = 'trx-suite:room-file';
 
 /** Has a worker write or empty such a file. */
 function ask(request: FillerRequest): Promise<FillerAnswer> {
@@ -35,8 +37,28 @@ function ask(request: FillerRequest): Promise<FillerAnswer> {
 export async function prepareRoomFile(): Promise<void> {
     try {
         await (await navigator.storage.getDirectory()).getFileHandle(ROOM_FILE, { create: true });
+        noteRoomFile(true);
     } catch (error) {
+        noteRoomFile(false);
         console.info('[storage] no file to look for room with:', error);
+    }
+}
+
+/** A worker has no localStorage, and the page may not have any either. */
+function noteRoomFile(there: boolean): void {
+    try {
+        if (there) localStorage.setItem(ROOM_FILE_KEY, '1');
+        else localStorage.removeItem(ROOM_FILE_KEY);
+    } catch {
+        // Then a file out of reach counts as a full device.
+    }
+}
+
+function wasRoomFileThere(): boolean {
+    try {
+        return localStorage.getItem(ROOM_FILE_KEY) !== null;
+    } catch {
+        return false;
     }
 }
 
@@ -47,9 +69,14 @@ export async function giveUpReserve(): Promise<boolean> {
     return bytes > 0;
 }
 
-/** Whether the device has this much room, as far as the browser lets anyone know. */
+/**
+ * Whether the device has this much room, as far as the browser lets anyone
+ * know. Once Chromium has cleared the whole site for want of room, it refuses
+ * the site's files until it is started again. The file was there, so that is
+ * what happened, and nothing is left that a write could harm: go on.
+ */
 export async function isThereRoom(bytes: number): Promise<boolean> {
-    const { full, error } = await ask({ file: ROOM_FILE, bytes });
+    const { full, outOfReach, error } = await ask({ file: ROOM_FILE, bytes });
     if (error !== undefined) console.warn('[storage] looked for room:', error);
-    return full !== true;
+    return full !== true || (outOfReach === true && wasRoomFileThere());
 }

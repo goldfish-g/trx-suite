@@ -44,6 +44,8 @@ beforeEach(async () => {
     Object.assign(device, { free: 0, files: new Map(), refuse: null });
     vi.resetModules();
     vi.stubGlobal('navigator', { storage: { getDirectory } });
+    const kept = new Map<string, string>();
+    vi.stubGlobal('localStorage', { getItem: (key: string) => kept.get(key) ?? null, setItem: (key: string, value: string) => kept.set(key, value), removeItem: (key: string) => kept.delete(key) });
     // The worker's own module, which listens on self and answers through it.
     const inside = { onmessage: (_: unknown) => {}, postMessage: (_: unknown) => {} };
     vi.stubGlobal('self', inside);
@@ -93,6 +95,24 @@ describe('looking for room', () => {
     ])('goes by what the browser says when %s', async (_, refuse, room) => {
         device.refuse = refuse;
         expect(await reserve.isThereRoom(12 * MB)).toBe(room);
+    });
+});
+
+describe('files the browser refuses since it cleared the site', () => {
+    const refuse = () => new DOMException('state cached', 'InvalidStateError');
+
+    it('are no sign of a full device, which would keep the library shut', async () => {
+        device.free = 100 * MB;
+        await reserve.prepareRoomFile();
+        device.refuse = refuse;
+        expect(await reserve.isThereRoom(12 * MB)).toBe(true);
+    });
+
+    it('are one again when there never was a file, or none could be made since', async () => {
+        await reserve.prepareRoomFile();
+        device.refuse = refuse;
+        await reserve.prepareRoomFile();
+        expect(await reserve.isThereRoom(12 * MB)).toBe(false);
     });
 });
 
