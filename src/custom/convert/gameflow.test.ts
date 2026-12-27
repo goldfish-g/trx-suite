@@ -1,0 +1,120 @@
+// The game flow of an old game, data\tombPC.dat: which of several files the
+// original program read, and what it gave Lara beside what the flow says.
+import { describe, expect, it } from 'vitest';
+import { keepAuthorSettings } from '../../../converter/client/src/converter/authorsettings.ts';
+import { processFiles } from '../../../converter/client/src/converter/gamedata.ts';
+import { setupCustomGameflow } from '../../../converter/client/src/converter/gameflow.ts';
+import type { MappedFile } from '../../../converter/client/src/converter/types.ts';
+
+const encoder = new TextEncoder();
+const s16 = (...values: number[]): number[] => values.flatMap((v) => [v & 255, (v >> 8) & 255]);
+const s32 = (...values: number[]): number[] => values.flatMap((v) => [...s16(v & 65535), ...s16(v >>> 16)]);
+const zeros = (n: number): number[] => new Array<number>(n).fill(0);
+
+// The script's opcodes, and the numbers of some items at the start of a level.
+const START = 4, COMPLETE = 6, END = 9, NO_WEAPONS = 14, NO_AMMO = 22, GIVE = 18;
+const [PISTOLS, SHOTGUN, SHELLS, FLARE] = [1000, 1001, 1008, 1014];
+
+/** A script with these levels, their titles, and what each says before it starts. */
+function script(levels: string[], says: Record<number, number[]> = {}, titles = levels): Uint8Array {
+    const block = (names: string[]): number[] => {
+        const texts = names.map((name) => [...encoder.encode(name), 0]);
+        return [...s16(...texts.map((_, i) => texts.slice(0, i).flat().length)), ...s16(texts.flat().length), ...texts.flat()];
+    };
+    // The first sequence is the title's.
+    const sequences = [s16(END), ...levels.map((_, i) => s16(...(says[i] ?? []), START, i, COMPLETE, END))];
+    return Uint8Array.from([
+        ...s32(3), ...zeros(256), ...s16(124), ...zeros(64), ...s16(levels.length), ...zeros(58), // options
+        ...block(titles), ...block([]), ...block([]), ...block([]), ...block(levels.map((name) => `data\\${name.toUpperCase()}`)), ...block([]),
+        ...s16(...sequences.map((_, i) => sequences.slice(0, i).flat().length)), ...s16(sequences.flat().length), ...sequences.flat(),
+    ]);
+}
+
+const level = (game: number): Uint8Array => Uint8Array.from([...s32(game === 2 ? 45 : 0xff180038), ...zeros(1792 + 256)]);
+const mod = 'custom-1';
+
+/** The game flow of a game with these levels, those the archive brings, and what the script says. */
+async function flow(game: number, levels: string[], says: Record<number, number[]> = {}, brings = levels, upload: MappedFile[] = []) {
+    const files = await setupCustomGameflow([
+        { path: `games/${mod}/tombpc.dat`, data: script(levels, says) },
+        ...brings.map((name) => ({ path: `games/${mod}/levels/${name}`, data: level(game) })),
+    ], mod, game, false);
+    keepAuthorSettings(files, mod, game, upload);
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const { levels: out } = JSON.parse(new TextDecoder().decode(files.find((file) => file.path === `games/${mod}/gameflow.json5`)!.data)) as { levels: any[] };
+    /** What a level takes from Lara and gives her, in short. */
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    return out.map(({ sequence }) => sequence.filter((event: any) => /^(give|remove)_/.test(event.type)).map((event: any) => (event.type === 'give_item' ? `${event.quantity ?? 1} ${event.object_id.replace('_item', '')}` : event.type)));
+}
+
+describe('what Lara has at the start', () => {
+    const LEVELS = ['home.tr2', 'one.tr2', 'two.tr2'];
+    const MEDICINE = ['1 small_medipack', '1 large_medipack', '2 flare'];
+
+    it('is what the original program gave her in the first level, and nothing at home or later', async () => {
+        expect(await flow(2, LEVELS)).toEqual([[], ['1 shotgun', ...MEDICINE], []]);
+        expect(await flow(3, LEVELS)).toEqual([[], MEDICINE, []]);
+        expect(await flow(2, LEVELS, {}, ['one.tr2', 'two.tr2'])).toEqual([['1 shotgun', ...MEDICINE], []]);
+    });
+
+    it('comes on top of what the game flow gives her', async () => {
+        expect((await flow(2, LEVELS, { 1: [GIVE, PISTOLS, GIVE, SHELLS, GIVE, FLARE] }))[1])
+            .toEqual(['1 pistols', '1 shotgun_ammo', '1 flare', '1 shotgun', ...MEDICINE]);
+        expect((await flow(3, LEVELS, { 1: [GIVE, 1016] }))[1]).toEqual(['1 flare', ...MEDICINE]);
+    });
+
+    it('is all but the weapons where the game flow takes those: the shells of the shotgun stay', async () => {
+        expect((await flow(2, LEVELS, { 1: [NO_WEAPONS] }))[1]).toEqual(['remove_weapons', '1 shotgun_ammo', ...MEDICINE]);
+        expect((await flow(2, LEVELS, { 1: [NO_WEAPONS, GIVE, SHOTGUN] }))[1]).toEqual(['remove_weapons', '1 shotgun', '1 shotgun_ammo', ...MEDICINE]);
+        expect((await flow(3, LEVELS, { 1: [NO_WEAPONS] }))[1]).toEqual(['remove_weapons', ...MEDICINE]);
+    });
+
+    it('is nothing where it takes the ammunition too, but for a small medipack in Tomb Raider III', async () => {
+        expect((await flow(2, LEVELS, { 1: [NO_WEAPONS, NO_AMMO] }))[1]).toEqual(['remove_weapons', 'remove_ammo']);
+        expect((await flow(3, LEVELS, { 1: [NO_WEAPONS, NO_AMMO] }))[1]).toEqual(['remove_weapons', 'remove_ammo', '1 small_medipack']);
+        expect((await flow(3, LEVELS, { 1: [NO_AMMO] }))[1]).toEqual(['remove_ammo', '1 small_medipack']);
+    });
+
+    it('goes with the ammunition in a later level', async () => {
+        const all = ['remove_weapons', 'remove_ammo', 'remove_flares', 'remove_medipacks'];
+        expect((await flow(2, LEVELS, { 2: [NO_WEAPONS, NO_AMMO, GIVE, PISTOLS] }))[2]).toEqual([...all, '1 pistols']);
+        expect((await flow(3, LEVELS, { 2: [NO_WEAPONS, NO_AMMO] }))[2]).toEqual([...all, '1 small_medipack']);
+    });
+
+    it('is only what the game flow says where the archive starts at a later level', async () => {
+        const levels = ['home.tr2', 'one.tr2', 'two.tr2', 'three.tr2'];
+        expect(await flow(2, levels, { 2: [NO_WEAPONS] }, ['two.tr2'])).toEqual([['remove_weapons']]);
+        expect(await flow(3, levels, { 3: [GIVE, 1018] }, ['three.tr2'])).toEqual([['1 large_medipack']]);
+    });
+
+    it('is what the builder set in TR2Main.json, where the program heeds it', async () => {
+        const program = (...names: string[]): MappedFile => ({ path: 'Game/TR2Main.dll', data: encoder.encode(`MZ\0${[...names, 'tr2main.json', 'BUTTONS.JSON', 'TR2Main.json'].join('\0')}\0`) });
+        const json = { path: 'Game/TR2Main.json', data: encoder.encode('{ "default": { "shotgun_ammo_at_start": 0, "flares_at_start": 24, "smallmedikit_at_start": 3 } }') };
+        const exe = { path: 'Game/Tomb2.exe', data: encoder.encode('MZ') };
+        const start = async (dll: MappedFile) => (await flow(2, LEVELS, { 1: [NO_WEAPONS] }, LEVELS, [exe, dll, json]))[1];
+        expect(await start(program('flares_at_start'))).toEqual(['remove_weapons', '3 small_medipack', '1 large_medipack', '24 flare']);
+        expect(await start(program())).toEqual(['remove_weapons', '1 shotgun_ammo', ...MEDICINE]);
+    });
+});
+
+describe('the game flow of an archive with more than one', () => {
+    const file = (path: string, data: Uint8Array): MappedFile => ({ path, data });
+    const LEVELS = ['home.tr2', 'one.tr2', 'two.tr2'];
+    const brought = LEVELS.map((name) => file(`Game/data/${name}`, level(2)));
+    const titled = (title: string, levels = LEVELS): Uint8Array => script(levels, {}, levels.map(() => title));
+    const taken = (files: MappedFile[]): string => new TextDecoder('latin1').decode(processFiles([file('Game/Tomb2.exe', encoder.encode('MZ')), ...brought, ...files], mod).mapped.find((f) => f.path === `games/${mod}/tombpc.dat`)!.data);
+
+    it('is the one the program reads, in data', () => {
+        for (const files of [[file('Game/tombpc.dat', titled('Venice')), file('Game/data/tombpc.dat', titled('Temple'))], [file('Game/data/tombpc.dat', titled('Temple')), file('Game/tombpc.dat', titled('Venice'))]]) {
+            expect(taken(files)).toContain('Temple');
+        }
+    });
+
+    it('is another where that one names fewer of the levels', () => {
+        expect(taken([file('Game/tombpc.dat', titled('Temple')), file('Game/data/tombpc.dat', titled('Venice', ['wall.tr2', 'boat.tr2']))])).toContain('Temple');
+    });
+
+    it('is another where that one is in letters of its own', () => {
+        expect(taken([file('Game/tombpc.dat', titled('Training')), file('Game/data/tombpc.dat', titled('TPEHNHL'))])).toContain('Training');
+    });
+});
