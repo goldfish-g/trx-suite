@@ -4,11 +4,15 @@
 import { useEffect, useState } from 'react';
 import { useAccount } from '../../account/store';
 import { setEffectsVolume, setMusicVolume, useSoundSettings, VOLUME_LEVELS, type VolumeLevel } from '../../audio/output';
+import { useLibrary } from '../../library/store';
 import { promptInstall, useInstall } from '../../pwa/install';
+import { useTenOffered } from '../../ten/offered';
+import tombEngineLicence from '../../ten/tombengine-licence.txt?raw';
 import { formatBytes } from '../../ui/format';
 import { DownloadIcon } from '../../ui/icons';
 import { GameText } from '../../ui/GameText';
 import { Sheet } from '../../ui/Sheet';
+import { TextSheet } from '../../ui/TextSheet';
 import { setTheme, THEMES, useTheme } from '../../ui/theme';
 import { reducedMotionChoice, setReducedMotionChoice } from '../motion';
 
@@ -24,6 +28,9 @@ export function SettingsSheet({ onClose, onNewFlyby }: { onClose(): void; onNewF
     const [motion, setMotion] = useState(reducedMotionChoice);
     const theme = useTheme((state) => state.theme);
     const sound = useSoundSettings();
+    const [licence, setLicence] = useState(false);
+    const offered = useTenOffered();
+    const ten = useLibrary((state) => state.gamedata.some((record) => record.engineKind === 'ten')) || offered;
     const signedIn = useAccount((state) => state.me?.accounts.some((account) => account.provider === 'steam') ?? false);
 
     useEffect(() => {
@@ -40,6 +47,7 @@ export function SettingsSheet({ onClose, onNewFlyby }: { onClose(): void; onNewF
     };
 
     return (
+        <>
         <Sheet title="Settings" eyebrow="Tombs Nexus" onClose={onClose}>
             {mode !== 'installed' ? (
                 <section className="sheet__section">
@@ -178,8 +186,24 @@ export function SettingsSheet({ onClose, onNewFlyby }: { onClose(): void; onNewF
                     idea from Evgeny Popov’s TRN viewer. Tomb Raider is a trademark of its owners; this app is not affiliated
                     with them. Games other than the free expansions download only for players whose store account owns them.
                 </p>
+                {ten ? (
+                    <>
+                        <p className="sheet__text sheet__text--quiet">TombEngine games play with TombEngine by the Tomb Engine Team, for non-commercial use only.</p>
+                        <div className="sheet__actions">
+                            <button className="button" onClick={() => setLicence(true)}>
+                                <GameText text="TombEngine licence" />
+                            </button>
+                        </div>
+                    </>
+                ) : null}
             </section>
         </Sheet>
+        {licence ? (
+            <TextSheet title="TombEngine" eyebrow="Licence" onClose={() => setLicence(false)}>
+                <div className="readme">{tombEngineLicence}</div>
+            </TextSheet>
+        ) : null}
+        </>
     );
 }
 

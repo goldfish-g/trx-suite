@@ -14,18 +14,20 @@ import { describeProgress, describeSource } from '../library/describe';
 import { useLibrary } from '../library/store';
 import { formatBytes } from '../ui/format';
 import { GameText } from '../ui/GameText';
-import { BackIcon, ChevronLeft, ChevronRight, DownloadIcon, ExternalIcon, PlayIcon, ProfilesIcon, TrashIcon } from '../ui/icons';
+import { BackIcon, ChevronLeft, ChevronRight, DownloadIcon, ExternalIcon, PlayIcon, ProfilesIcon, TextIcon, TrashIcon } from '../ui/icons';
 import { ProgressBar } from '../ui/ProgressBar';
 import { Prompt, PromptBar } from '../ui/Prompt';
 import { useAccount } from '../account/store';
 import { cloudLevelFor, deleteFromCloud, useCloud } from '../cloud/sync';
 import { cloudLevelOf, cloudProfilesOf } from '../cloud/view';
 import { installFromCloud, installFromTrcustoms, playCustomLevel, redownloadCustomLevel, removeCustomLevel } from './actions';
-import { convertedByAnother } from './converted';
+import { gainsFromConverting } from './converted';
 import { fetchLevelDetails } from './api';
+import { heldHere, useIsPhone } from './held';
 import { Description } from './Description';
 import { Shot, useObjectUrl } from './LevelCard';
 import { ProfilesSheet } from './ProfilesSheet';
+import { ReadmeSheet } from './ReadmeSheet';
 import { authorsLine, gameTitle, keepFocus, keepsSaves, lengthLabel, loneLevelNotice, ratingTone, tabOf } from './labels';
 
 interface Props {
@@ -51,6 +53,7 @@ export function LevelDetails({ summary: given, recordId, cloudMod, onClose }: Pr
     const progress = useImports((state) => state.progress);
     const cloudIndex = useCloud((state) => state.index);
     const online = useAccount((state) => state.online);
+    const phone = useIsPhone();
 
     // A level from the cloud shows what the cloud kept of it, until it is downloaded.
     const cloudEntry = cloudMod !== undefined ? cloudIndex?.levels.find((level) => level.mod === cloudMod) : undefined;
@@ -73,6 +76,7 @@ export function LevelDetails({ summary: given, recordId, cloudMod, onClose }: Pr
     const [confirm, setConfirm] = useState(false);
     const [confirmCloud, setConfirmCloud] = useState(false);
     const [showProfiles, setShowProfiles] = useState(false);
+    const [showReadme, setShowReadme] = useState(false);
     const profiles = useLibrary((state) => state.profiles);
     const profileCount = record === undefined ? 0 : profiles.filter((profile) => profile.gamedataId === record.id).length;
     const saves = record !== undefined && keepsSaves(record, profiles);
@@ -162,11 +166,18 @@ export function LevelDetails({ summary: given, recordId, cloudMod, onClose }: Pr
         }
     };
 
-    // TRX cannot play the file TRCustoms offers, as the server's converter found: no download.
-    const unplayable = record === undefined && listed === undefined ? level?.unplayable : undefined;
+    const source = record?.source;
+    const newerFile = source?.kind === 'trcustoms' && level?.file != null && level.file.version > source.version ? level.file : null;
+    const sameFile = source?.kind === 'trcustoms' && level?.file != null && level.file.id === source.fileId ? level.file : undefined;
+
+    // The file a download here would bring, and why there is none: it cannot be had, though what is here still plays.
+    const wanted = newerFile?.id ?? (source?.kind === 'trcustoms' ? source.fileId : listed?.source.kind === 'trcustoms' ? listed.source.fileId : level?.file?.id);
+    const held = levelId === null ? undefined : heldHere(level, phone, wanted);
     let primary = null;
     if (record?.status === 'ready') {
         primary = <Prompt action="confirm" label="Play" variant="primary" global icon={<PlayIcon />} disabled={busy} onPress={() => void run(() => playCustomLevel(record))} />;
+    } else if (held !== undefined && record?.status !== 'importing') {
+        primary = <p className="details__held">{held.page}</p>;
     } else if (record?.status === 'failed' && record.source.kind !== 'upload') {
         primary = <Prompt action="confirm" label="Try again" variant="primary" global disabled={busy} onPress={() => void run(() => retryImport(record.id))} />;
     } else if (record === undefined && listed !== undefined && listed.source.kind !== 'upload') {
@@ -184,7 +195,7 @@ export function LevelDetails({ summary: given, recordId, cloudMod, onClose }: Pr
                 onPress={() => void run(() => installFromCloud(entry))}
             />
         );
-    } else if (unplayable === undefined && record === undefined && level?.file !== null && level?.file !== undefined && level.game !== null) {
+    } else if (record === undefined && level?.file !== null && level?.file !== undefined && level.game !== null) {
         const file = level.file;
         primary = (
             <Prompt
@@ -216,13 +227,10 @@ export function LevelDetails({ summary: given, recordId, cloudMod, onClose }: Pr
     if (record !== undefined && record.status === 'ready') {
         facts.push(['In your library', `${formatBytes(record.sizeBytes)} · ${describeSource(record.source)}`]);
     }
-    const source = record?.source;
-    const newerFile = source?.kind === 'trcustoms' && level?.file != null && level.file.version > source.version ? level.file : null;
-    const sameFile = source?.kind === 'trcustoms' && level?.file != null && level.file.id === source.fileId ? level.file : undefined;
-    // A level converted by another converter than this one may lack its fixes.
-    const stale = record?.status === 'ready' && convertedByAnother(record);
-    const canRedownload = record !== undefined && record.status === 'ready' && record.source.kind !== 'upload';
+    const stale = record?.status === 'ready' && gainsFromConverting(record);
+    const canRedownload = held === undefined && record !== undefined && record.status === 'ready' && record.source.kind !== 'upload';
     const replacing = record?.status === 'importing' && record.replacing !== undefined;
+    const withReadme = record?.engineKind === 'ten' && record.status === 'ready' && record.documents !== undefined && record.documents.length > 0 ? record : undefined;
 
     const name = level?.name ?? record?.name ?? 'Custom level';
     const by = level !== undefined ? authorsLine(level) : null;
@@ -230,7 +238,7 @@ export function LevelDetails({ summary: given, recordId, cloudMod, onClose }: Pr
 
     return (
         <>
-        <div className="details-layer" inert={showProfiles}>
+        <div className="details-layer" inert={showProfiles || showReadme}>
             <div className="details-scrim" onClick={onClose} aria-hidden="true" />
             <div ref={panel} className="details" role="dialog" aria-modal="true" aria-label={name}>
                 <div className="details__main" ref={main}>
@@ -284,14 +292,14 @@ export function LevelDetails({ summary: given, recordId, cloudMod, onClose }: Pr
                             <ProgressBar fraction={described?.fraction ?? null} label={described?.label ?? 'Waiting to continue…'} />
                         </div>
                     ) : null}
-                    {record?.status === 'failed' ? <p className="notice notice--error">{record.error ?? 'Adding it failed.'}</p> : null}
-                    {unplayable !== undefined ? <p className="notice notice--error">{unplayable}</p> : null}
+                    {record?.status === 'failed' && held === undefined ? <p className="notice notice--error">{record.error ?? 'Adding it failed.'}</p> : null}
+                    {held === undefined && level?.note !== undefined ? <p className="notice">{level.note.page}</p> : null}
                     {record?.layout === 'level' && !hasBase ? <p className="notice">{loneLevelNotice(record.engine)}</p> : null}
                     {replacing ? <p className="details__note">Downloading it again. {saves ? 'Your saves stay, and so does the level you had if this fails.' : 'The level you had stays if this fails.'}</p> : null}
                     {record?.reimportError !== undefined ? (
                         <p className="notice notice--error">Downloading it again failed: {record.reimportError} The level you had stays as it was.</p>
                     ) : null}
-                    {newerFile !== null && record?.status === 'ready' && source?.kind === 'trcustoms' ? (
+                    {held !== undefined ? null : newerFile !== null && record?.status === 'ready' && source?.kind === 'trcustoms' ? (
                         <p className="notice">
                             TRCustoms has version {newerFile.version} of it; you have version {source.version}.
                             {saves ? ' Updating keeps your saves, though a save in a level the author has changed since may not load.' : null}
@@ -374,7 +382,7 @@ export function LevelDetails({ summary: given, recordId, cloudMod, onClose }: Pr
                         <>
                             {primary}
                             {details?.pageUrl !== undefined ? (
-                                <Prompt action="alternate" label="TRCustoms page" global iconic icon={<ExternalIcon />} onPress={() => window.open(details.pageUrl, '_blank', 'noopener')} />
+                                <Prompt action="alternate" label="TRCustoms page" global iconic={held === undefined || record?.status === 'ready'} icon={<ExternalIcon />} onPress={() => window.open(details.pageUrl, '_blank', 'noopener')} />
                             ) : null}
                             {canRedownload && record !== undefined ? (
                                 <Prompt
@@ -399,6 +407,9 @@ export function LevelDetails({ summary: given, recordId, cloudMod, onClose }: Pr
                             {record?.status === 'ready' && profileCount > 0 && saves ? (
                                 <Prompt action="view" label={profileCount > 1 ? `Profiles · ${profileCount}` : 'Profiles'} global iconic icon={<ProfilesIcon />} onPress={() => setShowProfiles(true)} />
                             ) : null}
+                            {withReadme !== undefined ? (
+                                <Prompt action="sectionNext" label="Readme" global iconic icon={<TextIcon />} onPress={() => setShowReadme(true)} />
+                            ) : null}
                             <Prompt action="back" label="Back" global icon={<BackIcon />} onPress={onClose} className="prompt-bar__end details__back" />
                         </>
                     )}
@@ -406,6 +417,7 @@ export function LevelDetails({ summary: given, recordId, cloudMod, onClose }: Pr
             </div>
         </div>
         {showProfiles && record !== undefined ? <ProfilesSheet record={record} onClose={() => setShowProfiles(false)} /> : null}
+        {showReadme && withReadme !== undefined ? <ReadmeSheet record={withReadme} onClose={() => setShowReadme(false)} /> : null}
         </>
     );
 }

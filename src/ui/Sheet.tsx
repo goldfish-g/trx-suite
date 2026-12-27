@@ -5,7 +5,7 @@
 // corner, and the bottom row shows only for prompts of the panel's own.
 
 import { useEffect, useId, useRef, type KeyboardEvent, type ReactNode } from 'react';
-import { pushLayer, useInputDevice } from '../input/controller';
+import { pushLayer, useInputDevice, type MenuAction } from '../input/controller';
 import { focusFirst } from '../input/spatial';
 import { GameText } from './GameText';
 import { Prompt, PromptBar } from './Prompt';
@@ -19,13 +19,17 @@ interface Props {
     wide?: boolean;
     /** Prompts of the panel's own, beside Back. */
     prompts?: ReactNode;
+    /** Sees each action first; returns true to keep it. */
+    onAction?(action: MenuAction): boolean;
 }
 
-export function Sheet({ title, eyebrow, onClose, children, wide, prompts }: Props) {
+export function Sheet({ title, eyebrow, onClose, children, wide, prompts, onAction }: Props) {
     const panel = useRef<HTMLDivElement>(null);
     const titleId = useId();
     const closeRef = useRef(onClose);
     closeRef.current = onClose;
+    const actionRef = useRef(onAction);
+    actionRef.current = onAction;
     const pointer = useInputDevice((state) => state.device === 'mouse' || state.device === 'touch');
 
     useEffect(() => {
@@ -33,7 +37,7 @@ export function Sheet({ title, eyebrow, onClose, children, wide, prompts }: Prop
         // Wait a frame so the panel's content has rendered.
         const frame = requestAnimationFrame(() => focusFirst(panel.current));
         // Going from button to button makes the light sound of going from level to level.
-        const pop = pushLayer({ root: () => panel.current, onBack: () => closeRef.current(), moveSound: 'browse' });
+        const pop = pushLayer({ root: () => panel.current, onBack: () => closeRef.current(), onAction: (action) => actionRef.current?.(action) ?? false, moveSound: 'browse' });
         return () => {
             cancelAnimationFrame(frame);
             pop();

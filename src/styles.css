@@ -1100,6 +1100,19 @@ html[data-input='keyboard'] .source__repo:focus {
     font-size: 0.95rem;
 }
 
+/* An author's own text, line by line as they wrote it. */
+.readme {
+    color: var(--ink);
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+    user-select: text;
+}
+
+.readme__names {
+    margin-bottom: 14px;
+}
+
 .sheet__actions {
     display: flex;
     flex-wrap: wrap;
@@ -2637,6 +2650,28 @@ html[data-input='keyboard'] .level-card:focus-within {
     color: var(--ink-dim);
 }
 
+/* Why a level is not offered, or what to know about it: on one line where it fits. */
+.level-card__badge--held {
+    flex-wrap: wrap;
+    column-gap: 7px;
+    row-gap: 0;
+    max-width: calc(100% - 20px);
+}
+
+/* The whole card opens the level; this only says that there is more. */
+.level-card__more {
+    color: var(--ink);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+}
+
+/* On a phone on its side the picture stands beside the title. */
+@media (max-height: 500px) {
+    .level-card__badge--held {
+        max-width: 116px;
+    }
+}
+
 .level-card__badge--cloud .icon {
     color: var(--accent-bright);
 }
@@ -3089,6 +3124,15 @@ html[data-input='keyboard'] .level-card:not(:focus-within) .level-card__prompts 
 .details__ask {
     color: #ffd6cc;
     font-weight: 700;
+}
+
+/* Why there is nothing to download, in the button's place. */
+.details__held {
+    flex: 1 1 320px;
+    margin: 0;
+    color: #ffd6cc;
+    font-size: 0.97rem;
+    line-height: 1.35;
 }
 
 /* Too little room for every name: the lesser actions keep only their icons;

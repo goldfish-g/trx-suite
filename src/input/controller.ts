@@ -53,6 +53,8 @@ export type PadStyle = 'xbox' | 'playstation' | 'nintendo';
 interface InputState {
     device: InputDevice;
     pad: PadStyle;
+    /** Whether an arrow key was pressed since the page opened: a phone with one has a keyboard. */
+    arrowKeys: boolean;
 }
 
 const REMEMBERED = 'trx-suite:input';
@@ -70,9 +72,10 @@ function initialState(): InputState {
         return {
             device: DEVICES.includes(device as InputDevice) ? (device as InputDevice) : pointer,
             pad: PADS.includes(pad as PadStyle) ? (pad as PadStyle) : 'xbox',
+            arrowKeys: false,
         };
     } catch {
-        return { device: pointer, pad: 'xbox' };
+        return { device: pointer, pad: 'xbox', arrowKeys: false };
     }
 }
 
@@ -270,6 +273,7 @@ function onKeyDown(event: KeyboardEvent): void {
     if (isTyping(event.target) && event.key !== 'Escape' && event.key !== 'Enter') return;
     const wasKeyboard = useInputDevice.getState().device === 'keyboard';
     noteDevice('keyboard');
+    if (event.key.startsWith('Arrow') && !useInputDevice.getState().arrowKeys) useInputDevice.setState({ arrowKeys: true });
     if (layers.length === 0) return;
     // The first key only shows where the focus is.
     if (!wasKeyboard && DIRECTIONS.has(action) && needsFocus()) {

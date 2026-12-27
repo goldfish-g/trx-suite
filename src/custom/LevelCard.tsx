@@ -16,7 +16,8 @@ import { CheckIcon, CloudIcon, DownloadIcon, PlayIcon, TrashIcon } from '../ui/i
 import { ProgressBar } from '../ui/ProgressBar';
 import { Prompt } from '../ui/Prompt';
 import { installFromCloud, playCustomLevel, removeCustomLevel } from './actions';
-import { convertedByAnother } from './converted';
+import { gainsFromConverting } from './converted';
+import { heldHere, useIsPhone } from './held';
 import { authorsLine, lengthLabel, ratingTone, tabName, tabOf, type LevelTab } from './labels';
 
 /** An object URL for a stored image, for as long as the card shows it. */
@@ -97,16 +98,22 @@ interface BrowseCardProps {
 }
 
 export function BrowseCard({ level, installed, progress, onOpen }: BrowseCardProps) {
-    // Greyed, but it still opens, to say why.
-    const unplayable = level.unplayable !== undefined;
+    const phone = useIsPhone();
+    // Greyed, but it still opens, to say why. One already here can be played.
+    const held = heldHere(level, phone);
     return (
-        <li className={`level-card ${unplayable ? 'level-card--unplayable' : ''}`}>
-            <button type="button" className="level-card__face" data-level={level.id} title={level.unplayable} onClick={() => onOpen(level)}>
+        <li className={`level-card ${held !== undefined && installed === undefined ? 'level-card--unplayable' : ''}`}>
+            <button type="button" className="level-card__face" data-level={level.id} onClick={() => onOpen(level)}>
                 <Shot src={level.cover} engine={level.game} />
                 {installed !== undefined ? (
                     <InstalledBadge record={installed} progress={progress} />
-                ) : unplayable ? (
-                    <span className="level-card__badge level-card__badge--unplayable">TRX can't play this</span>
+                ) : held !== undefined ? (
+                    <span className="level-card__badge level-card__badge--unplayable level-card__badge--held">
+                        {held.card}
+                        <span className="level-card__more">Read more</span>
+                    </span>
+                ) : level.note !== undefined ? (
+                    <span className="level-card__badge level-card__badge--held">{level.note.card}</span>
                 ) : null}
                 <CardText level={level} />
             </button>
@@ -150,7 +157,7 @@ export function InstalledCard({ record, info, progress, lastPlayed, inCloud = fa
                 {formatBytes(record.sizeBytes)}
                 {lastPlayed !== null ? ` · played ${formatWhen(lastPlayed)}` : ' · not played yet'}
                 {profiles > 1 ? ` · ${profiles} profiles` : ''}
-                {convertedByAnother(record) ? (
+                {gainsFromConverting(record) ? (
                     <span className="level-card__fresh">New conversion available</span>
                 ) : null}
             </span>
