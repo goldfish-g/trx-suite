@@ -249,6 +249,8 @@ describe("Lara's look in a move", () => {
         const { notes, script } = look([20], [{ slot: LOOK_3, corners: 5 }]);
         expect(notes).toEqual(["Lara's look changes in one of her moves in level1.tr2, as the builder made it."]);
         expect(script!.match(/on_flip_effect\(.*/g)).toEqual(['on_flip_effect(20, function(_, item_num) run(20, "mesh_swap_3", item_num) end)']);
+        // The holstered guns go with the thighs, as in the original.
+        expect(script!.match(/holsters_visible = .*/g)).toEqual(['holsters_visible = false', 'holsters_visible = false end']);
         // Beside what the level's script did already.
         const before = { path: `games/${mod}/scripts/level1.lua`, data: new TextEncoder().encode('print("before")\n\n') };
         expect(look([20], [{ slot: LOOK_3, corners: 5 }], { files: [before] }).script).toBe('print("before")\n' + script);
