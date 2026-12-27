@@ -17,7 +17,7 @@ const level = (id: number, files: number[], engine = 6) => ({
     files: files.map((file, index) => ({ id: file, version: index + 1, size: 10 })),
     last_file: { id: files.at(-1), version: files.length, size: 10 },
 });
-const LEVELS = [level(3808, [41, 42]), level(3830, [51]), level(3930, [61]), level(3906, [71]), level(3455, [81]), level(4000, [91], 5)];
+const LEVELS = [level(3808, [41, 42]), level(3830, [51]), level(3930, [61]), level(3906, [71]), level(3455, [81]), level(3457, [31]), level(4000, [91], 5)];
 
 let fixture: Fixture;
 let app: FastifyInstance;
@@ -59,6 +59,7 @@ describe('the levels held back', () => {
     it('follows the list that comes with the server until there is another', async () => {
         const offered = await levels();
         expect(offered.get(3808)).toMatchObject({ held: { card: "Author's rights", on: 'all' }, unplayable: expect.stringContaining('written permission') });
+        expect(offered.get(3457)).toMatchObject({ held: { card: 'Needs its own engine', on: 'all' } });
         expect(offered.get(3930)).toMatchObject({ held: { card: 'Needs a keyboard', on: 'phone' } });
         expect(offered.get(3930)).not.toHaveProperty('unplayable');
         expect(offered.get(3906)).toMatchObject({ held: { on: 'phone' }, note: { card: 'Online play not available' } });
@@ -87,11 +88,12 @@ describe('the levels held back', () => {
             expect(answer.statusCode).toBe(403);
             expect(answer.json()).toMatchObject({ error: 'held_back', message: expect.stringContaining('written permission') });
         }
+        expect((await file(31)).json()).toMatchObject({ error: 'held_back', message: expect.stringContaining('an engine its author changed') });
         // On phones alone: nobody can tell what asks for a file.
         expect((await file(61)).body).toBe('archive 61');
         expect((await file(81)).body).toBe('archive 81');
         // Looked up once.
-        expect(asked).toEqual(['level 3808', 'level 3830']);
+        expect(asked).toEqual(['level 3457', 'level 3808', 'level 3830']);
     });
 
     it('hears of a new version, and goes by the ones it knew when TRCustoms does not answer', async () => {
@@ -120,7 +122,7 @@ describe('the list itself', () => {
 
     it('comes without a mistake', async () => {
         const shipped = await createHeldBack(join(fixture.root, 'none.json'), log)();
-        expect(heldEverywhere(shipped)).toEqual([3808, 3830]);
+        expect(heldEverywhere(shipped)).toEqual([3457, 3808, 3830]);
         for (const id of shipped.games.keys()) expect(heldBack(shipped, id) ?? noteOn(shipped, id)).toBeDefined();
         expect(log.warn).not.toHaveBeenCalled();
     });
@@ -145,6 +147,7 @@ describe('the list itself', () => {
         expect(card('TRX cannot play this level: its files hold no level.')).toBe('No level inside');
         expect(card('TRX cannot play this level yet: a.tr2 uses Tomb Raider III objects it does not support (object slot 12).')).toBe('Not playable yet');
         expect(card('This game has no levels.')).toBe('No level inside');
+        expect(card('This game only runs in an engine its author changed for it.')).toBe('Needs its own engine');
         expect(card("This game was made with an older TombEngine, whose levels can't be played yet: a.ten.")).toBe('Not playable yet');
         expect(heldByVerdict(shipped, 7, 'Something else.')).toEqual({ card: 'Not playable', page: 'Something else.', on: 'all', fileId: 7 });
     });

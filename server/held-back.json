@@ -8,6 +8,10 @@
       "card": "Withdrawn by its author",
       "page": "The author asked Tombs Nexus not to offer this game."
     },
+    "ownEngine": {
+      "card": "Needs its own engine",
+      "page": "This game only runs in an engine its author changed for it. You can get it on TRCustoms and play it on Windows."
+    },
     "keyboard": {
       "card": "Needs a keyboard",
       "page": "This game uses keys that touch controls and gamepads do not have. You can play it on a computer with a keyboard."
@@ -49,6 +53,7 @@
     }
   },
   "games": {
+    "3457": { "why": "ownEngine" },
     "3808": { "why": "rights" },
     "3830": { "why": "rights" },
     "3851": { "why": "keyboardMouse", "on": "phone", "note": "online" },

@@ -43,6 +43,7 @@ export interface HeldBackList {
 const VERDICTS: [RegExp, string][] = [
     [/mod of Tomb Raider I-III Remastered/, 'remastered'],
     [/comes as a Windows program/, 'program'],
+    [/engine its author changed/, 'ownEngine'],
     [/files hold no level|game has no levels|not a TombEngine game/, 'noLevel'],
     [/uses? Tomb Raider III objects/, 'objects'],
     [/older TombEngine|can't be brought to this TombEngine/, 'notYet'],
