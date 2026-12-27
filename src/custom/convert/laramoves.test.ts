@@ -251,6 +251,8 @@ describe("Lara's look in a move", () => {
         expect(script!.match(/on_flip_effect\(.*/g)).toEqual(['on_flip_effect(20, function(_, item_num) run(20, "mesh_swap_3", item_num) end)']);
         // The holstered guns go with the thighs, as in the original.
         expect(script!.match(/holsters_visible = .*/g)).toEqual(['holsters_visible = false', 'holsters_visible = false end']);
+        // The fighting face stays only while she shoots, as in the original.
+        expect(script).toContain('not shooting then put_on(lara.Mesh.HEAD)');
         // Beside what the level's script did already.
         const before = { path: `games/${mod}/scripts/level1.lua`, data: new TextEncoder().encode('print("before")\n\n') };
         expect(look([20], [{ slot: LOOK_3, corners: 5 }], { files: [before] }).script).toBe('print("before")\n' + script);
