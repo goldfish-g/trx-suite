@@ -7,7 +7,7 @@
 // short carries on where it stopped next time.
 
 import { getDb } from './db';
-import { isNoRoom } from './noRoom';
+import { didNotFit } from './noRoom';
 
 const PART_BYTES = 8 * 1024 * 1024;
 const MAX_WAIT_MS = 15_000;
@@ -263,7 +263,7 @@ export async function download(url: string, options: DownloadOptions = {}): Prom
             break;
         } catch (error) {
             signal?.throwIfAborted();
-            if (error instanceof FatalDownloadError || (options.needsRoom === true && isNoRoom(error))) throw error;
+            if (error instanceof FatalDownloadError || (options.needsRoom === true && didNotFit(error))) throw error;
             if (total !== null && received > total) await startOver();
             failures = received > before ? 1 : failures + 1;
             if (failures > MAX_FAILURES) {
