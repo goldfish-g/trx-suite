@@ -7,7 +7,7 @@ players rely on.
 
 ## Next
 
-- 55 old Tomb Raider II levels show as far as their builders saw them: the
+- 65 old Tomb Raider II levels show as far as their builders saw them: the
   castle across the lake in Tomb Raider II Silver, the snowy hills at the end
   of The Lost Stone, the mountains behind the wall in Sabatu's Tomb Raider 2.
   They came with a version of the original game that shows 100 blocks and more,
