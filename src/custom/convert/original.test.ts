@@ -10,6 +10,7 @@ import { ORIGINAL_LEVELS } from '../../../converter/client/src/converter/basefil
 import { keepPlainColours } from '../../../converter/client/src/converter/colours.ts';
 import { addMissingFrames } from '../../../converter/client/src/converter/frames.ts';
 import { setupCustomGameflow } from '../../../converter/client/src/converter/gameflow.ts';
+import { showLara } from '../../../converter/client/src/converter/larashown.ts';
 import { keepObjectLight } from '../../../converter/client/src/converter/objectlight.ts';
 import { namePlainObjects } from '../../../converter/client/src/converter/plainobjects.ts';
 import { checkPlayable, UnplayableLevelError } from '../../../converter/client/src/converter/references.ts';
@@ -489,5 +490,33 @@ describe('objects the original Tomb Raider III only draws', () => {
         const { refused } = convert(level(0, 43, 376));
         expect(refused).toBeInstanceOf(UnplayableLevelError);
         expect(String(refused)).toContain('376');
+    });
+});
+
+describe('a Lara marked as invisible', () => {
+    const OLD_GAME: MappedFile[] = [{ path: 'data/a.tr2', data: Uint8Array.of() }];
+
+    /** A Tomb Raider III level with these objects, each with its flags. */
+    const level = (...items: [slot: number, flags: number][]): Uint8Array => Uint8Array.from([
+        ...s32(0xff180038), ...zeros(1792), ...s32(0, 0), ...s16(0), ...zeros(19 * 4),
+        ...s32(items.length), ...items.flatMap(([slot, flags]) => [...s16(slot), ...zeros(20), ...s16(flags)]),
+        ...zeros(8192), ...s16(0, 0), ...zeros(370 * 2), ...s32(0, 0),
+    ]);
+    function show(data: Uint8Array, upload = OLD_GAME) {
+        const files: MappedFile[] = [{ path: `games/${mod}/levels/a.tr2`, data }];
+        const notes = showLara(files, mod, 3, upload);
+        return { notes, data: files[0]!.data };
+    }
+
+    it('is seen all the same, as in the original (TRCustoms 2084, 2085, 2098 to 2102)', () => {
+        const { notes, data } = show(level([0, 0x8100], [49, 0x0100]));
+        expect(data).toEqual(level([0, 0x8000], [49, 0x0100]));
+        expect(notes).toEqual(['Shows Lara in a.tr2, which marks her as invisible; the original program shows her all the same.']);
+    });
+
+    it('stays as she is where she is not the one who is played, or in a game made with TRX', () => {
+        for (const [data, upload] of [[level([0, 0x8100], [0, 0]), OLD_GAME], [level([0, 0]), OLD_GAME], [level([0, 0x8100]), TRX_GAME]] as const) {
+            expect(show(data, upload)).toEqual({ notes: [], data });
+        }
     });
 });
