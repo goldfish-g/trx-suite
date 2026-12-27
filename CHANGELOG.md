@@ -20,6 +20,8 @@ players rely on.
   show all their films.
 - Nine old Tomb Raider II games show the level names and play the music their
   builder gave them, such as Lara's Final Adventure.
+- In old games Lara starts with the shells, medipacks and flares she had in the
+  original.
 - Lara wears the clothes and makes the moves the builder gave her, and no longer
   vanishes in some levels.
 - Levels start with the settings their builder sent along. What you have set stays.
