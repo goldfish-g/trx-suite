@@ -3,13 +3,17 @@
 // tombati.exe has built in, the frame of an animation that has none, the
 // colours of plain faces, a sound table longer than usual, a sunset the
 // script does not turn on, the light of objects TRX moves into another room,
-// and cutscenes Lara acts in.
+// cutscenes Lara acts in, films under another ending than the script gives, and
+// objects the original only draws.
 import { describe, expect, it } from 'vitest';
 import { ORIGINAL_LEVELS } from '../../../converter/client/src/converter/basefiles.generated.ts';
 import { keepPlainColours } from '../../../converter/client/src/converter/colours.ts';
 import { addMissingFrames } from '../../../converter/client/src/converter/frames.ts';
 import { setupCustomGameflow } from '../../../converter/client/src/converter/gameflow.ts';
+import { showLara } from '../../../converter/client/src/converter/larashown.ts';
 import { keepObjectLight } from '../../../converter/client/src/converter/objectlight.ts';
+import { namePlainObjects } from '../../../converter/client/src/converter/plainobjects.ts';
+import { checkPlayable, UnplayableLevelError } from '../../../converter/client/src/converter/references.ts';
 import { settleSoundTables } from '../../../converter/client/src/converter/soundtable.ts';
 import { blobId } from '../../../converter/client/src/converter/stock.ts';
 import { endSunsets } from '../../../converter/client/src/converter/sunset.ts';
@@ -389,5 +393,130 @@ describe('a cutscene', () => {
         const crates = await convertOriginal(3, 'cut8.tr2', ['cut8.tr2']);
         expect(crates.scripts).toEqual(['cut8.lua']);
         expect(crates.text('scripts/cut8.lua')).toContain('trx.lara.set_mesh(hand, trx.catalog.objects.lara_pistols, hand)');
+    });
+});
+
+describe('a film', () => {
+    /** The game flow of a game with two levels, whose script names these films, plays some at the program's start and some before the second level. */
+    async function convert(films: string[], atStart: number[], before: number[], brings: string[], data = Uint8Array.of(1, 2, 3)) {
+        const block = (names: string[]): number[] => {
+            const texts = names.map((name) => [...new TextEncoder().encode(name), 0]);
+            return [...s16(...texts.map((_, i) => texts.slice(0, i).flat().length)), ...s16(texts.flat().length), ...texts.flat()];
+        };
+        const play = (ids: number[]): number[] => ids.flatMap((id) => [3, id]);
+        const [start, home, level] = [s16(...play(atStart), 9), s16(4, 0, 6, 9), s16(...play(before), 4, 1, 6, 9)];
+        const script = Uint8Array.from([
+            ...s32(3), ...zeros(256), ...s16(124), ...zeros(64), ...s16(2, 0, 0, films.length, 0), ...zeros(50), // options
+            ...block(['Home', 'One']), ...block([]), ...block([]), ...block(films), ...block(['data\\HOME.TR2', 'data\\ONE.TR2']), ...block([]),
+            ...s16(0, start.length, start.length + home.length, start.length + home.length + level.length), ...start, ...home, ...level,
+        ]);
+        const out = await setupCustomGameflow([
+            { path: `games/${mod}/tombpc.dat`, data: script },
+            ...['levels/home.tr2', 'levels/one.tr2', ...brings].map((name): MappedFile => ({ path: `games/${mod}/${name}`, data })),
+        ], mod, 2, false, 'Test');
+        const flow = JSON.parse(new TextDecoder().decode(out.find((file) => file.path === `games/${mod}/gameflow.json5`)!.data));
+        const played = (sequence: { type: string; fmv_id: number }[]): string[] => sequence.filter(({ type }) => type === 'play_fmv').map(({ fmv_id }) => flow.fmvs[fmv_id].path);
+        return { files: flow.fmvs.map(({ path }: { path: string }) => path), title: played(flow.title.sequence), level: played(flow.levels[1].sequence), last: flow.title.sequence.at(-1).type };
+    }
+
+    it('plays under the ending its file has (TRCustoms 3768, 3926)', async () => {
+        expect(await convert(['FMV\\LOGO.RPL', 'FMV\\INTRO.RPL', 'FMV\\2.RPL'], [], [1, 2], ['fmv/intro.mp4', 'fmv/2.avi', 'images/logo.png']))
+            .toEqual({ files: ['intro.mp4', '2.avi'], title: [], level: ['intro.mp4', '2.avi'], last: 'exit_to_title' });
+        expect(await convert(['FMV\\INTRO.RPL'], [], [0], ['fmv/intro.rpl', 'fmv/intro.mp4'])).toMatchObject({ files: ['intro.mp4'] });
+        expect(await convert(['FMV\\JEEP.RPL'], [], [0], ['fmv/jeep.rpl'])).toMatchObject({ files: ['jeep.rpl'] });
+    });
+
+    it('plays when the program starts, where the script says so (TRCustoms 3617)', async () => {
+        expect(await convert(['FMV\\LOGO.RPL', 'FMV\\INTRO.RPL'], [0, 1], [0], ['fmv/logo.mp4']))
+            .toEqual({ files: ['logo.mp4'], title: ['logo.mp4'], level: ['logo.mp4'], last: 'exit_to_title' });
+    });
+
+    it('is left out where TRX could only play its sound: in HEVC above Full HD (TRCustoms 3859)', async () => {
+        const track = (format: string, width: number, height: number) =>
+            Uint8Array.from([...zeros(9), ...new TextEncoder().encode(`stsd\0\0\0\0\0\0\0\x01\0\0\0\0${format}`), ...zeros(24), width >> 8, width & 255, height >> 8, height & 255]);
+        const plays = async (data: ReturnType<typeof track>): Promise<string[]> => (await convert(['FMV\\LOGO.RPL'], [0], [], ['fmv/logo.mp4'], data)).title;
+        expect(await plays(track('hvc1', 2534, 1080))).toEqual([]);
+        expect(await plays(track('hvc1', 1920, 1080))).toEqual(['logo.mp4']);
+        expect(await plays(track('avc1', 2534, 1080))).toEqual(['logo.mp4']);
+    });
+});
+
+describe('objects the original Tomb Raider III only draws', () => {
+    const OLD_GAME: MappedFile[] = [{ path: 'data/a.tr2', data: Uint8Array.of() }];
+
+    /** A Tomb Raider III level with nothing but these objects standing in it. */
+    const level = (...objects: number[]): Uint8Array => Uint8Array.from([
+        ...s32(0xff180038), ...zeros(1792), ...s32(0, 0), ...s16(0), // palettes, pages, rooms
+        ...zeros(19 * 4), // floor data to object textures
+        ...s32(objects.length), ...objects.flatMap((slot) => [...s16(slot), ...zeros(22)]),
+        ...zeros(8192), ...s16(0, 0), ...zeros(370 * 2), ...s32(0, 0), // light map, cinematic frames, demo data, sounds
+    ]);
+
+    /** The game's own table of objects, if it gets one, and whether TRX plays the game with it. */
+    function convert(data: Uint8Array, upload = OLD_GAME) {
+        const flow = new TextEncoder().encode('{"levels": [{"path": "a.tr2"}]}');
+        const files: MappedFile[] = [{ path: `games/${mod}/levels/a.tr2`, data }, { path: `games/${mod}/gameflow.json5`, data: flow }];
+        const notes = namePlainObjects(files, mod, 3, upload);
+        const table = files.find((file) => file.path === `games/${mod}/catalog_objects.csv`);
+        let refused: unknown;
+        try {
+            checkPlayable(files, mod, 3, upload);
+        } catch (error) {
+            refused = error;
+        }
+        return { notes, table: table && new TextDecoder().decode(table.data), refused };
+    }
+
+    it('are named beside all TRX knows, so that it draws them too (TRCustoms 2109, 2447, 2516, 2764, 3584)', () => {
+        const { notes, table, refused } = convert(level(0, 267, 109, 43, 43));
+        expect(table).toMatch(/^0, +lara$/m);
+        expect(table).toMatch(/^49, +willard$/m); // the one Lara fights
+        expect(table).toMatch(/\n43, original:43\n109, original:109\n267, original:267\n$/);
+        expect(notes).toEqual(['Named 3 objects the original only draws, which TRX\'s own table leaves out.']);
+        expect(refused).toBeUndefined();
+    });
+
+    it('get no table where a level has none of them', () => {
+        expect(convert(level(0, 49))).toEqual({ notes: [], table: undefined, refused: undefined });
+    });
+
+    it('are left as they are in a game made for TRX, which refuses them', () => {
+        const { table, refused } = convert(level(0, 43), TRX_GAME);
+        expect(table).toBeUndefined();
+        expect(refused).toBeInstanceOf(UnplayableLevelError);
+    });
+
+    it('do not make a game playable whose program has objects of its own (TRCustoms 3722)', () => {
+        const { refused } = convert(level(0, 43, 376));
+        expect(refused).toBeInstanceOf(UnplayableLevelError);
+        expect(String(refused)).toContain('376');
+    });
+});
+
+describe('a Lara marked as invisible', () => {
+    const OLD_GAME: MappedFile[] = [{ path: 'data/a.tr2', data: Uint8Array.of() }];
+
+    /** A Tomb Raider III level with these objects, each with its flags. */
+    const level = (...items: [slot: number, flags: number][]): Uint8Array => Uint8Array.from([
+        ...s32(0xff180038), ...zeros(1792), ...s32(0, 0), ...s16(0), ...zeros(19 * 4),
+        ...s32(items.length), ...items.flatMap(([slot, flags]) => [...s16(slot), ...zeros(20), ...s16(flags)]),
+        ...zeros(8192), ...s16(0, 0), ...zeros(370 * 2), ...s32(0, 0),
+    ]);
+    function show(data: Uint8Array, upload = OLD_GAME) {
+        const files: MappedFile[] = [{ path: `games/${mod}/levels/a.tr2`, data }];
+        const notes = showLara(files, mod, 3, upload);
+        return { notes, data: files[0]!.data };
+    }
+
+    it('is seen all the same, as in the original (TRCustoms 2084, 2085, 2098 to 2102)', () => {
+        const { notes, data } = show(level([0, 0x8100], [49, 0x0100]));
+        expect(data).toEqual(level([0, 0x8000], [49, 0x0100]));
+        expect(notes).toEqual(['Shows Lara in a.tr2, which marks her as invisible; the original program shows her all the same.']);
+    });
+
+    it('stays as she is where she is not the one who is played, or in a game made with TRX', () => {
+        for (const [data, upload] of [[level([0, 0x8100], [0, 0]), OLD_GAME], [level([0, 0]), OLD_GAME], [level([0, 0x8100]), TRX_GAME]] as const) {
+            expect(show(data, upload)).toEqual({ notes: [], data });
+        }
     });
 });

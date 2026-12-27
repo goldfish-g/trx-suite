@@ -7,6 +7,13 @@ let library: FakeLibrary;
 let stores: FakeLibrary['stores'];
 vi.mock('../lib/db', () => fakeDb(() => library));
 vi.mock('../stats/report', () => ({ reportInstall: () => {} }));
+/** What the converter asks for of the original game. */
+let needs: { kind: string; name: string; to: string }[];
+vi.mock('../custom/convert', () => ({
+    CONVERTER_VERSION: 'this one',
+    UnplayableError: class extends Error {},
+    convertLevel: async () => ({ entries: [{ path: 'games/custom-a-level-1/gameflow.json5', size: 2, read: async () => new Blob(['{}']) }], notes: [], engine: 2, extendsMod: 'tr2', needs }),
+}));
 
 beforeEach(() => {
     vi.resetModules();
@@ -20,10 +27,10 @@ afterEach(() => {
     vi.restoreAllMocks();
 });
 
-const install = async () => {
+const install = async (convert = false) => {
     const { importGameData } = await import('./imports');
     const source = { kind: 'trcustoms' as const, levelId: 1, fileId: 2, version: 1, url: '/api/trcustoms/files/2' };
-    return importGameData({ name: 'A level', mod: 'custom-a-level-1', engine: 1, layout: 'level', source, startLevel: 'a.phd' }, { kind: 'download' });
+    return importGameData({ name: 'A level', mod: 'custom-a-level-1', engine: 1, layout: convert ? 'custom' : 'level', source, startLevel: convert ? undefined : 'a.phd', convert }, { kind: 'download' });
 };
 const settled = async () => {
     const { useImports } = await import('./imports');
@@ -74,4 +81,21 @@ it('downloads what was no archive afresh when it is tried again', async () => {
     await settled();
     expect(stores.gamedata!.get(id)).toMatchObject({ status: 'ready', fileCount: 1 });
     expect(answers).toEqual([]);
+});
+
+it('does without a film the server lacks, but not without a level', async () => {
+    const lacks = (names: string[]) => async (url: string) =>
+        !url.startsWith('/api/original/') ? new Response(tar('a.tr2', 'a level')) : names.some((name) => url.endsWith(name)) ? new Response('', { status: 404 }) : new Response('the file');
+    needs = ['logo.rpl', 'end.rpl'].map((name) => ({ kind: 'fmv', name, to: `fmv/${name}` }));
+    vi.stubGlobal('fetch', lacks(['logo.rpl']));
+    const { id } = await install(true);
+    await settled();
+    expect(stores.gamedata!.get(id)).toMatchObject({ status: 'ready' });
+    expect([...stores.files!.values()].map((file) => file.path)).toEqual(['games/custom-a-level-1/gameflow.json5', 'games/custom-a-level-1/fmv/end.rpl']);
+
+    needs = [{ kind: 'level', name: 'boat.tr2', to: 'levels/boat.tr2' }];
+    vi.stubGlobal('fetch', lacks(['boat.tr2']));
+    const lacking = await install(true);
+    await settled();
+    expect(stores.gamedata!.get(lacking.id)).toMatchObject({ status: 'failed' });
 });

@@ -253,6 +253,8 @@ export class LevelPackages {
                 const game = answer.extendsMod !== null && /^tr[123]$/.test(answer.extendsMod) ? answer.extendsMod : `tr${answer.engine}`;
                 for (const need of answer.needs) {
                     const file = await this.options.original(game, need.kind, need.name);
+                    // A game plays without a film the server does not have.
+                    if (file === null && need.kind === 'fmv') continue;
                     if (file === null) throw new Error(`the server lacks a file of the original game it uses (${need.name})`);
                     const to = need.kind === 'music' ? need.to + file.name.replace(/^[^.]*/, '') : need.to;
                     await zip.add(`games/${job.mod}/${to}`, await file.read());

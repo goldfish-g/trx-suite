@@ -133,6 +133,29 @@ describe('the outfits a game is laid out by', () => {
         expect(notes.join('\n')).toContain('outfit objects of its own');
     });
 
+    it("stay the game's own where its levels bring them, whatever a level it does not have gets", async () => {
+        // Winston in Trouble AGAIN: TRX's stock game flow with lara_outfits.bin
+        // taken out, except in the training house, which the game does not bring.
+        const own = { ...OWN_OUTFITS, extra_meshes: { EXTRA_MESH_OAR: 36, EXTRA_MESH_GLASSES: 39 } };
+        const { read, notes } = await convert(wholeTRX([{ path: 'CAC/cfg/outfits.json5', data: json(own) }], {
+            injections: ['font.bin'],
+            levels: [
+                { path: 'house.tr2', type: 'gym', lara_outfit: 'tr3_gym', injections: ['lara_outfits.bin'], sequence: [{ type: 'loop_game' }] },
+                { path: 'antarc.tr2', lara_outfit: 'tr3_antarctica_beta', sequence: [{ type: 'loop_game' }] },
+            ],
+        }), 'custom-ownlevels');
+        const outfits = JSON.parse(read('outfits.json5')!);
+        expect(outfits.outfits.tr3_antarctica_beta.mesh_object).toBe('lara_skin_swap_21');
+        // TRX 1.4 told two kinds of sunglasses apart, and starts no game that says otherwise.
+        expect(outfits.extra_meshes).toEqual({ oar: 36, glasses_opaque: 39, glasses_transparent: 39 });
+        expect(notes.join('\n')).toContain('its levels carry their own outfits');
+    });
+
+    it("give way to TRX's where a level the game brings gets TRX's objects", async () => {
+        const { read } = await convert(wholeTRX([{ path: 'CAC/cfg/outfits.json5', data: json(OWN_OUTFITS) }]), 'custom-trxobjects');
+        expect(read('outfits.json5')).toBeUndefined();
+    });
+
     it("know TRX's own files from the development builds builders play too", () => {
         // lara_outfits.bin and outfits.json5 as TRX 1.10.2-304-g1f5f941 had them,
         // which no release did.

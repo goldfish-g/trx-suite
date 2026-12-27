@@ -7,12 +7,14 @@ import type { TrxGameData } from '../gamedata/types';
 import { GAMES, type EngineNumber } from '../games/catalog';
 import { useInputDevice } from '../input/controller';
 import type { RetryNotice } from '../lib/download';
+import { askToKeepStorageAgain, makeRoom } from '../lib/room';
 import { markProfilePlayed, noteStorageMod, profileStoragePath, settleProfileEngine } from '../profiles/store';
 import type { TrxProfile } from '../profiles/types';
 import { createLaraTracker } from '../stats/lara';
 import { playedLabel, report, startPlayClock } from '../stats/report';
 import { createAdapters } from './adapters';
 import { baseModOf, borrowedFiles, GameFiles, hideOtherGames, type StagedGame } from './files';
+import type { SaveNews } from './keeping';
 import { loadEngine } from './load';
 import { prepareStartSettings } from './settings';
 import { EngineStoppedError } from './stopped';
@@ -40,6 +42,8 @@ export interface SessionOptions {
     signal: AbortSignal;
     onStage(stage: SessionStage): void;
     onRetry(notice: RetryNotice): void;
+    /** A save the player made is not on the device, or is after all. */
+    onSaveNews(news: SaveNews): void;
     /**
      * The player picked another game in the engine. The page starts a new
      * session for it, which reads that game's files in afresh; the engine's
@@ -117,7 +121,7 @@ function engineArgs(profile: TrxProfile, own: TrxGameData, mod: string, engine: 
 
 /** Plays a profile, and resolves with the engine's exit code once it exits. */
 export async function runSession(options: SessionOptions): Promise<number> {
-    const { profile, canvas, signal, onStage, onRetry, onSwitchMod } = options;
+    const { profile, canvas, signal, onStage, onRetry, onSaveNews, onSwitchMod } = options;
     const games = await gameDataFor(profile);
     const own = games[0]!.record;
     // A custom level has nothing to switch to.
@@ -140,7 +144,8 @@ export async function runSession(options: SessionOptions): Promise<number> {
     };
 
     onStage({ kind: 'engine', received: 0, total: null });
-    const loaded = await loadEngine(await settleProfileEngine(profile), {
+    const engineVersion = await settleProfileEngine(profile);
+    const loaded = await loadEngine(engineVersion, {
         signal,
         onRetry,
         onProgress: ({ received, total }) => onStage({ kind: 'engine', received, total }),
@@ -173,6 +178,7 @@ export async function runSession(options: SessionOptions): Promise<number> {
                     onStage({ kind: 'running' });
                     stopClock ??= startPlayClock(label);
                     pass();
+                    void askToKeepStorageAgain();
                     // Past the saves from the cloud, which it would slow down on a slow connection.
                     loaded.cacheForNextStart();
                 },
@@ -215,6 +221,8 @@ export async function runSession(options: SessionOptions): Promise<number> {
             if (pushTimer !== null) clearTimeout(pushTimer);
             pushTimer = setTimeout(() => void push(), PUSH_DELAY_MS);
         },
+        makeRoom: () => makeRoom(engineVersion),
+        onSaveNews,
     });
     engine = await loaded.createTRX({
         canvas,
@@ -233,10 +241,15 @@ export async function runSession(options: SessionOptions): Promise<number> {
     });
     loaded.releaseStartupFiles();
 
+    // Only once the saves are on the device: what the cloud gets is read back from there.
+    const saveAndPush = async () => {
+        if (await flushNow()) await push();
+    };
+
     const started = engine;
     const onResize = () => started.syncViewport();
     const onHide = () => {
-        if (document.visibilityState === 'hidden') void flushNow().then(push);
+        if (document.visibilityState === 'hidden') void saveAndPush();
     };
     window.addEventListener('resize', onResize);
     window.visualViewport?.addEventListener('resize', onResize);
@@ -262,8 +275,8 @@ export async function runSession(options: SessionOptions): Promise<number> {
         window.visualViewport?.removeEventListener('resize', onResize);
         document.removeEventListener('visibilitychange', onHide);
         stopClock?.();
-        await flushNow();
+        const kept = await flushNow();
         // The menus sync whatever does not make it in time; the stats get the last of Lara.
-        await Promise.race([Promise.all([push(), lara.check()]), new Promise((resolve) => setTimeout(resolve, 5000))]);
+        await Promise.race([Promise.all([kept ? push() : null, lara.check()]), new Promise((resolve) => setTimeout(resolve, 5000))]);
     }
 }

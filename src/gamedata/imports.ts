@@ -10,8 +10,9 @@ import type { EngineNumber } from '../games/catalog';
 import { ArchiveError, DamagedArchiveError, readArchive, type ArchiveEntry } from '../lib/archive';
 import { requestCloudSync } from '../lib/changes';
 import { newId, newTenId } from '../lib/db';
-import { discardPartial, download, receivedSoFar } from '../lib/download';
+import { discardPartial, download, receivedSoFar, usingParts } from '../lib/download';
 import { whenNoGame } from '../lib/gameOpen';
+import { askToKeepStorage } from '../lib/room';
 import { reportInstall } from '../stats/report';
 import { convertTenGame, TEN_CONVERTER_VERSION } from '../ten/convert';
 import { ensureSpace, spaceToInstall } from '../ten/space';
@@ -110,6 +111,7 @@ async function fetchOriginalFiles(
     if (needs.length === 0) return [];
     const game = converted.extendsMod !== null && /^tr[123]$/.test(converted.extendsMod) ? converted.extendsMod : `tr${converted.engine}`;
     const out: ArchiveEntry[] = [];
+    let done = 0;
     onProgress(0, needs.length);
     for (const need of needs) {
         signal.throwIfAborted();
@@ -120,6 +122,11 @@ async function fetchOriginalFiles(
             if (signal.aborted) throw error;
             throw new Error(`The files of the original game this level uses could not be fetched (${need.name}). Try again when you are online.`);
         }
+        // A game plays without a film the server does not have.
+        if (response.status === 404 && need.kind === 'fmv') {
+            onProgress(++done, needs.length);
+            continue;
+        }
         if (!response.ok) {
             throw new Error(`The server could not give a file of the original game this level uses (${need.name}, ${response.status}). Try again later.`);
         }
@@ -127,7 +134,7 @@ async function fetchOriginalFiles(
         const served = response.headers.get('x-file-name') ?? '';
         const to = need.kind === 'music' ? need.to + served.replace(/^[^.]*/, '') : need.to;
         out.push({ path: `games/${mod}/${to}`, size: blob.size, read: async () => blob });
-        onProgress(out.length, needs.length);
+        onProgress(++done, needs.length);
     }
     return out;
 }
@@ -137,14 +144,6 @@ function describe(error: unknown): string {
         return 'This browser has no space left for the files.';
     }
     return error instanceof Error ? error.message : String(error);
-}
-
-async function requestPersistentStorage(): Promise<void> {
-    try {
-        await navigator.storage?.persist?.();
-    } catch {
-        // The browser keeps the files anyway; it only may clear them under pressure.
-    }
 }
 
 /** Downloads a record's archive, from where an earlier try stopped. */
@@ -298,7 +297,7 @@ async function run(record: GameDataRecord, input: ImportInput, signal: AbortSign
         await discardPartial(resumeKey(id));
         // Fetching one again is no new install.
         if (record.replacing === undefined) reportInstall(record);
-        await requestPersistentStorage();
+        await askToKeepStorage();
         // A custom level for the cloud to list, or a game whose profiles the cloud keeps.
         requestCloudSync();
     } catch (error) {
@@ -342,7 +341,7 @@ function start(record: GameDataRecord, input: ImportInput): void {
         total: input.kind === 'download' ? record.sizeBytes || null : null,
         notice: null,
     });
-    void run(record, input, controller.signal);
+    void usingParts(resumeKey(record.id), () => run(record, input, controller.signal));
 }
 
 /** Adds a TombEngine game to the library and starts bringing it in, if the browser has the space it takes. */

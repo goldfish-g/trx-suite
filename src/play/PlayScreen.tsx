@@ -1,18 +1,22 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import { useParams, useSearchParams } from 'react-router-dom';
 import { checkBrowserSupport, runSession, type SessionStage } from '../engine/session';
+import type { SaveNews } from '../engine/keeping';
 import { EngineStoppedError } from '../engine/stopped';
 import { redownloadGameData } from '../gamedata/imports';
 import { DamagedGameDataError, getGameData } from '../gamedata/store';
 import { KEYS, pushLayer } from '../input/controller';
 import type { RetryNotice } from '../lib/download';
+import { useStorageFull } from '../lib/mend';
 import { getProfile } from '../profiles/store';
 import { runTenSession, TenGameStoppedError } from '../ten/session';
 import { formatBytes } from '../ui/format';
 import { GameText } from '../ui/GameText';
 import { ProgressBar } from '../ui/ProgressBar';
 import { Prompt, PromptBar } from '../ui/Prompt';
+import { STORAGE_FULL } from '../ui/StorageFull';
 import { gameHost, leaveGame, reloadOutdatedHost } from './pages';
+import { SAVE_NOTE_MS, SaveNote } from './SaveNote';
 
 /** A way out of an error, beside trying again. */
 interface Repair {
@@ -92,11 +96,18 @@ export function PlayScreen() {
     const canvasRef = useRef<HTMLCanvasElement>(null);
     const [state, setState] = useState<ScreenState>({ kind: 'loading' });
     const [notice, setNotice] = useState<string | null>(null);
+    const [saveNews, setSaveNews] = useState<{ kind: SaveNews } | null>(null);
 
     useEffect(() => {
         const controller = new AbortController();
         // The step the game was at, for an error to say where it happened.
         let step: SessionStage | { kind: 'loading' } = { kind: 'loading' };
+        // Until when the player has to read that a save is not kept.
+        let readUntil = 0;
+        const leaveOnceRead = async () => {
+            await new Promise((resolve) => setTimeout(resolve, readUntil - Date.now()));
+            leave();
+        };
         const fail = (message: string) => {
             if (!controller.signal.aborted) setState({ kind: 'error', message });
         };
@@ -119,10 +130,15 @@ export function PlayScreen() {
                 },
                 onRetry: ({ waitMs, reason }: RetryNotice) =>
                     setNotice(`Connection lost (${reason}). Trying again in ${Math.ceil(waitMs / 1000)} s…`),
+                onSaveNews: (kind: SaveNews) => {
+                    if (controller.signal.aborted) return;
+                    readUntil = kind === 'kept' ? 0 : Date.now() + SAVE_NOTE_MS;
+                    setSaveNews({ kind });
+                },
             };
             if (profile.engineKind === 'ten') {
                 await runTenSession({ ...common, profile, resume });
-                leave();
+                await leaveOnceRead();
                 return;
             }
             await runSession({
@@ -137,7 +153,7 @@ export function PlayScreen() {
                     else location.replace(url);
                 },
             });
-            leave();
+            await leaveOnceRead();
         })().catch(async (error: unknown) => {
             if (controller.signal.aborted) return;
             if (error instanceof DamagedGameDataError) {
@@ -228,11 +244,13 @@ export function PlayScreen() {
                 onContextMenu={(event) => event.preventDefault()}
             />
             <Overlay state={state} notice={notice} rootRef={overlayRef} />
+            <SaveNote news={saveNews} />
         </div>
     );
 }
 
 function Overlay({ state, notice, rootRef }: { state: ScreenState; notice: string | null; rootRef: RefObject<HTMLDivElement | null> }) {
+    const full = useStorageFull((storage) => storage.full);
     switch (state.kind) {
         case 'running':
             return null;
@@ -275,7 +293,7 @@ function Overlay({ state, notice, rootRef }: { state: ScreenState; notice: strin
                         <h1 className="play__heading">
                             <GameText text={heading} />
                         </h1>
-                        <ProgressBar fraction={fraction} label={notice ?? detail} />
+                        <ProgressBar fraction={fraction} label={full ? STORAGE_FULL : (notice ?? detail)} />
                         <PromptBar className="play__prompts">
                             <Prompt action="back" label="Back to the menu" global onPress={leave} />
                         </PromptBar>

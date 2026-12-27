@@ -3,6 +3,8 @@ import type { CloudSavesBase } from '../cloud/types';
 import type { GameDataFile, GameDataRecord, LevelInfoRecord } from '../gamedata/types';
 import type { ProfileRecord } from '../profiles/types';
 import type { PartialDownload, PartialDownloadPart, StoredFile } from './download';
+import { isChromium, noteStorageHurt, storageMendedAtLast } from './mend';
+import { prepareRoomFile } from './reserve';
 import { isTenKey, TEN_ID } from './tenKeys';
 
 interface ShellDb extends DBSchema {
@@ -76,7 +78,30 @@ export function dbOf(key: string): Library {
 function open(name: string, version: number): Library {
     const existing = opened.get(name);
     if (existing !== undefined) return existing;
-    const library = openDB<ShellDb>(name, version, {
+    const library = openLibrary(name, version).catch((error: unknown) => {
+        // The next use tries again.
+        opened.delete(name);
+        throw error;
+    });
+    opened.set(name, library);
+    return library;
+}
+
+async function openLibrary(name: string, version: number): Library {
+    await storageMendedAtLast();
+    try {
+        return await openStores(name, version);
+    } catch (error) {
+        // How Chromium puts it when the files behind a database are out of reach, or there is no room to open them.
+        if (!(error instanceof DOMException && (error.name === 'UnknownError' || error.name === 'QuotaExceededError'))) throw error;
+        noteStorageHurt();
+        await storageMendedAtLast();
+        return openStores(name, version);
+    }
+}
+
+async function openStores(name: string, version: number): Library {
+    const db = await openDB<ShellDb>(name, version, {
         upgrade(db, oldVersion) {
             if (oldVersion < 1) {
                 db.createObjectStore('profiles', { keyPath: 'id' });
@@ -100,12 +125,29 @@ function open(name: string, version: number): Library {
         },
         // A page still on the old version would block the upgrade in another.
         blocking() {
+            const library = opened.get(name);
             opened.delete(name);
-            void library.then((db) => db.close());
+            void library?.then((db) => db.close());
+        },
+        // Safari drops the connection while the app is in the background,
+        // Chromium when the device is full. The next use opens a new one.
+        terminated() {
+            opened.delete(name);
+            noteStorageHurt();
         },
     });
-    opened.set(name, library);
-    return library;
+    // After a change refused for want of room, Firefox lets the next one only
+    // delete, and throws at anything else. An empty one takes its place,
+    // before whoever waits for the refused one goes on.
+    db.addEventListener(
+        'abort',
+        (event) => {
+            if ((event.target as IDBTransaction).error?.name === 'QuotaExceededError') db.transaction('stored', 'readwrite');
+        },
+        { capture: true },
+    );
+    if (isChromium()) void prepareRoomFile();
+    return db;
 }
 
 export function newId(): string {
