@@ -1,6 +1,6 @@
 // The shell's answers to what the engine asks of the page.
 
-import type { Idbfs, Mount } from '../cloud/idbfs';
+import { readStorage, type Idbfs, type Mount } from '../cloud/idbfs';
 import { getProfile, profileStoragePath } from '../profiles/store';
 import { createKeeping, type SaveNews } from './keeping';
 import type { TrxAdapters, TrxEngine } from './types';
@@ -41,15 +41,6 @@ interface Storage {
     mount: Mount;
     /** Whether the database's files have been read in yet. */
     loaded: boolean;
-}
-
-/**
- * Brings a storage's files into the engine. Each is brought in on its own, and
- * before it is ever written out, which makes the database match the directory:
- * FS.syncfs, which does every mount at once, would wipe one mounted but not read.
- */
-function readStorage(idbfs: Idbfs, mount: Mount): Promise<void> {
-    return new Promise((resolve, reject) => idbfs.syncfs(mount, true, (error) => (error ? reject(error) : resolve())));
 }
 
 function parentOf(path: string): string {

@@ -2,7 +2,7 @@
 // save, out of what the app can download again. The games stay: the player put
 // them there.
 
-import { getDb } from './db';
+import { dbOf, getDb, getTenDb } from './db';
 import { discardPartial, partsInUse } from './download';
 import { isChromium, isStorageHurt } from './mend';
 import { giveUpReserve } from './reserve';
@@ -27,20 +27,21 @@ export async function askToKeepStorageAgain(): Promise<void> {
 
 /**
  * Drops something nobody is using that can be downloaded again: engine builds
- * other than the one playing, then downloads that stopped halfway, which then
+ * other than the one playing, which is the one at this address, then downloads that stopped halfway, which then
  * start over, then the reserve. The build playing stays, whole or in the parts
  * it came in: the browser frees a file only once nothing holds it, so dropping
  * it would help no save before the game ends. False once nothing is left.
  */
-export async function makeRoom(engineVersion: string): Promise<boolean> {
+export async function makeRoom(engine: string): Promise<boolean> {
     // No database opens before there is room, not even to delete from.
     if (isStorageHurt()) return giveUpReserve();
-    const db = await getDb();
-    const playing = new URL(`/engines/${engineVersion}/`, location.href).href;
-    const builds = (await db.getAllKeys('stored')).filter((key) => !key.startsWith(playing));
+    const libraries = await Promise.all([getDb(), getTenDb()]);
+    const playing = new URL(engine, location.href).href;
+    const builds = (await Promise.all(libraries.map((library) => library.getAllKeys('stored')))).flat().filter((key) => !key.startsWith(playing));
     const inUse = await partsInUse();
-    const halves = builds.length > 0 ? [] : (await db.getAll('partials')).filter(({ key, url }) => !url.startsWith(playing) && !inUse.has(key)).map(({ key }) => key);
-    for (const key of builds) await db.delete('stored', key);
+    const partials = builds.length > 0 ? [] : (await Promise.all(libraries.map((library) => library.getAll('partials')))).flat();
+    const halves = partials.filter(({ key, url }) => !url.startsWith(playing) && !inUse.has(key)).map(({ key }) => key);
+    for (const key of builds) await (await dbOf(key)).delete('stored', key);
     for (const key of halves) await discardPartial(key);
     const dropped = [...builds, ...halves];
     if (dropped.length > 0) console.info('[storage] making room for a save, dropped:', dropped.join(', '));

@@ -2,6 +2,9 @@
 // of their own under saves/ and cfg/, as a TRX game's do, and the folders the
 // engine uses lead there.
 
+import { readStorage } from '../cloud/idbfs';
+import { createKeeping, type SaveNews } from '../engine/keeping';
+import { getProfile } from '../profiles/store';
 import type { EngineFs, TombEngineModule } from './types';
 
 /** How long after a write what was written is kept; a save writes several files. */
@@ -11,27 +14,30 @@ const ACCESS_MODE = 0o3;
 const SAVE = /^savegame\.(\d+)$/i;
 
 export interface TenStorage {
-    /** Keeps now what is not kept yet. */
-    keepNow(): Promise<void>;
+    /** Keeps now what is not kept yet. Resolves with whether it is on the device. */
+    keepNow(): Promise<boolean>;
     /** The slot saved last, or null without a save. */
     newestSave(): string | null;
 }
 
 export interface TenStorageOptions {
+    profileId: string;
     /** The database, a profile's place for the game (profiles/store.ts). */
     path: string;
     /** The game's folder, whose Save folder the engine saves into. */
     gameRoot: string;
     /** Called as the first save is there, now or later. */
     onSaved(): void;
+    /** Drops something the app can download again, for a save there is no room for. False once nothing is left. */
+    makeRoom(): Promise<boolean>;
+    /** A save the player made is not on the device, or is after all. */
+    onSaveNews(news: SaveNews): void;
 }
 
-export async function openTenStorage({ FS, IDBFS }: TombEngineModule, { path, gameRoot, onSaved }: TenStorageOptions): Promise<TenStorage> {
-    const sync = (fromStorage: boolean) =>
-        new Promise<void>((resolve, reject) => FS.syncfs(fromStorage, (error) => (error ? reject(error instanceof Error ? error : new Error(String(error))) : resolve())));
+export async function openTenStorage({ FS, IDBFS }: TombEngineModule, { profileId, path, gameRoot, onSaved, makeRoom, onSaveNews }: TenStorageOptions): Promise<TenStorage> {
     FS.mkdirTree(path);
-    FS.mount(IDBFS, {}, path);
-    await sync(true);
+    const { mount } = FS.mount(IDBFS, {}, path);
+    await readStorage(IDBFS, mount);
     const saves = `${path}/saves`;
     FS.mkdirTree(saves);
     FS.mkdirTree(`${path}/cfg`);
@@ -55,30 +61,37 @@ export async function openTenStorage({ FS, IDBFS }: TombEngineModule, { path, ga
     };
     tellSaved();
 
+    const keeping = createKeeping({
+        idbfs: () => IDBFS,
+        mounts: () => [mount],
+        profileThere: async () => (await getProfile(profileId)) !== undefined,
+        makeRoom,
+        onWritten: tellSaved,
+        onSaveNews,
+    });
+    keeping.noteRead(mount);
+
     let timer: ReturnType<typeof setTimeout> | null = null;
-    let keeping: Promise<void> = Promise.resolve();
     const keepNow = () => {
         if (timer !== null) clearTimeout(timer);
         timer = null;
-        keeping = keeping
-            .then(() => sync(false))
-            .then(tellSaved)
-            .catch((error: unknown) => console.error('[storage] saving failed:', error));
-        return keeping;
+        return keeping.flush();
     };
-    onWritten(FS, path, () => {
+    onWritten(FS, path, (file) => {
+        // The engine writes others by itself, beside the saves the player makes.
+        if (file !== undefined && SAVE.test(file.slice(file.lastIndexOf('/') + 1))) keeping.noteWritten();
         timer ??= setTimeout(() => void keepNow(), KEEP_DELAY_MS);
     });
     return { keepNow, newestSave };
 }
 
-/** Calls written after a file under path was written, removed or renamed. */
-function onWritten(FS: EngineFs, path: string, written: () => void): void {
+/** Calls written after a file under path was written, with where it is, or after one was removed. */
+function onWritten(FS: EngineFs, path: string, written: (file?: string) => void): void {
     const { close, unlink, rename } = FS;
     FS.close = (stream) => {
-        const theirs = (stream.flags & ACCESS_MODE) !== 0 && FS.getPath(stream.node).startsWith(`${path}/`);
+        const file = (stream.flags & ACCESS_MODE) !== 0 ? FS.getPath(stream.node) : '';
         close.call(FS, stream);
-        if (theirs) written();
+        if (file.startsWith(`${path}/`)) written(file);
     };
     FS.unlink = (file) => {
         unlink.call(FS, file);
@@ -86,6 +99,6 @@ function onWritten(FS: EngineFs, path: string, written: () => void): void {
     };
     FS.rename = (from, to) => {
         rename.call(FS, from, to);
-        written();
+        written(to);
     };
 }

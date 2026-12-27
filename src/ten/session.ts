@@ -2,9 +2,11 @@
 // the game's files, and plays until the player leaves. The counterpart of
 // engine/session.ts, with the same stages, so both kinds start alike.
 
+import type { SaveNews } from '../engine/keeping';
 import type { SessionStage } from '../engine/session';
 import { getGameData, listGameDataFiles } from '../gamedata/store';
 import type { RetryNotice } from '../lib/download';
+import { askToKeepStorageAgain, makeRoom } from '../lib/room';
 import { markProfilePlayed, noteStorageMod, profileStoragePath, updateProfile } from '../profiles/store';
 import type { TenProfile } from '../profiles/types';
 import { playedLabel, startPlayClock } from '../stats/report';
@@ -35,6 +37,8 @@ export interface TenSessionOptions {
     signal: AbortSignal;
     onStage(stage: SessionStage): void;
     onRetry(notice: RetryNotice): void;
+    /** A save the player made is not on the device, or is after all. */
+    onSaveNews(news: SaveNews): void;
 }
 
 /** How large each game's 3D scene was drawn last, in percent, to begin with next time. */
@@ -61,7 +65,7 @@ function rememberScale(mod: string, percent: number): void {
 }
 
 /** Plays a profile, and resolves once the player has left the game. */
-export async function runTenSession({ profile, resume, canvas, signal, onStage, onRetry }: TenSessionOptions): Promise<void> {
+export async function runTenSession({ profile, resume, canvas, signal, onStage, onRetry, onSaveNews }: TenSessionOptions): Promise<void> {
     const own = await getGameData(profile.gamedataId);
     const stored = own?.engineKind === 'ten' && own.status === 'ready' && own.filesIn !== undefined ? await listGameDataFiles(own.filesIn) : [];
     const kept = stored.filter((file) => !isDocument(file.path));
@@ -135,11 +139,14 @@ export async function runTenSession({ profile, resume, canvas, signal, onStage, 
         const mod = profile.mod;
         await noteStorageMod(profile.id, mod);
         storage = await openTenStorage(started, {
+            profileId: profile.id,
             path: profileStoragePath(profile.id, mod),
             gameRoot,
             onSaved: () => {
                 if (profile.saved !== true) void updateProfile(profile.id, { saved: true });
             },
+            makeRoom: () => makeRoom(`/ten-engines/${loaded.version}/`),
+            onSaveNews,
         });
         await files.placeStart(signal, (done, total) => onStage({ kind: 'files', done, total }));
         await updateProfile(profile.id, { engineVersion: loaded.version });
@@ -155,6 +162,7 @@ export async function runTenSession({ profile, resume, canvas, signal, onStage, 
         onStage({ kind: 'running' });
         stopClock = startPlayClock(playedLabel(own, mod));
         stopEscape = passEscapeOn();
+        void askToKeepStorageAgain();
         loaded.cacheForNextStart();
         scaleTimer = setInterval(() => rememberScale(own.mod, Math.round(started._TENWebGetFrameStat(SCALE_STAT) * 100)), SCALE_EVERY_MS);
         await ended;

@@ -221,7 +221,7 @@ export async function runSession(options: SessionOptions): Promise<number> {
             if (pushTimer !== null) clearTimeout(pushTimer);
             pushTimer = setTimeout(() => void push(), PUSH_DELAY_MS);
         },
-        makeRoom: () => makeRoom(engineVersion),
+        makeRoom: () => makeRoom(`/engines/${engineVersion}/`),
         onSaveNews,
     });
     engine = await loaded.createTRX({

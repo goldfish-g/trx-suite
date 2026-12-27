@@ -1,15 +1,16 @@
 // What the app uses of TombEngine in the browser: an Emscripten module (see
 // TombEngine/Tools/WebGL/pre.js and Specific/Platform/Web in its source).
 
+import type { Idbfs, Mount } from '../cloud/idbfs';
+
 /** The part of Emscripten's file system the app uses. */
 export interface EngineFs {
     mkdirTree(path: string): void;
-    mount(type: unknown, options: object, path: string): unknown;
+    mount(type: unknown, options: object, path: string): { mount: Mount };
     symlink(target: string, path: string): void;
     writeFile(path: string, data: Uint8Array, options?: { canOwn?: boolean }): void;
     readdir(path: string): string[];
     stat(path: string): { mtime: Date };
-    syncfs(fromStorage: boolean, done: (error: unknown) => void): void;
     getPath(node: unknown): string;
     close(stream: { node: unknown; flags: number }): void;
     unlink(path: string): void;
@@ -18,7 +19,7 @@ export interface EngineFs {
 
 export interface TombEngineModule {
     FS: EngineFs;
-    IDBFS: unknown;
+    IDBFS: Idbfs;
     SDL3?: { audioContext?: AudioContext };
     callMain(args: string[]): void;
     /** Frames drawn since it started. */

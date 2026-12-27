@@ -134,6 +134,15 @@ export function storageTimes(idbfs: Idbfs, mount: Mount): Map<string, number> {
 }
 
 /**
+ * Brings a storage's files into the engine. Each is brought in on its own, and
+ * before it is ever written out, which makes the database match the directory:
+ * FS.syncfs, which does every mount at once, would wipe one mounted but not read.
+ */
+export function readStorage(idbfs: Idbfs, mount: Mount): Promise<void> {
+    return new Promise((resolve, reject) => idbfs.syncfs(mount, true, (error) => (error ? reject(error) : resolve())));
+}
+
+/**
  * Makes a storage's database match its directory, all of it or nothing, as
  * IDBFS.syncfs does. IDBFS itself goes on with the connection it opened first
  * after the browser dropped it, so that no later save is kept, and never
