@@ -175,11 +175,25 @@ describe('a level for the original program', () => {
         expect(notes).toHaveLength(2);
         // The builds before know the names as well, but start as near as the original (3338).
         expect((await start([...game(TR2_LEVEL), library('DrawDistance FogBegin FogEnd')], 2)).settings).toEqual({ lighting_contrast: 'low' });
-        // What the game came with, or a file for the registry nobody has opened.
+        // What the game came with goes first.
         const named = await start([...game(TR2_LEVEL), newer, { path: 'Game/cfg/TR2X.json5', data: json({ fog_start: 10, fog_end: 40 }) }], 2);
         expect(named.settings).toEqual({ fog_start: 10, fog_end: 40, lighting_contrast: 'medium' });
-        const registry = { path: 'Game/SETTINGS.reg', data: encoder.encode('"FogEnd"=dword:00000002') };
-        expect((await start([...game(TR2_LEVEL), newer, registry], 2)).settings).toEqual({ lighting_contrast: 'medium', fog_start: 20, fog_end: 100 });
+    });
+
+    it('keeps its own view distance where the builder asks players for less than TR2Main shows (TRCustoms 3443, 3500)', async () => {
+        const library = { path: 'Game/TR2Main.dll', data: encoder.encode('MZ..LightingMode..') };
+        const registry = (path: string, end: string, wide = false): MappedFile => {
+            const text = `Windows Registry Editor Version 5.00\r\n\r\n[HKEY_CURRENT_USER\\Software\\Core Design\\Tomb Raider II\\Visual]\r\n"FogBegin"     = "0.60000"\r\n"FogEnd"       = "${end}" ; until where\r\n"UwFogEnd" = "9.0"\r\n`;
+            return { path, data: wide ? new Uint8Array(Uint16Array.from([0xfeff, ...[...text].map((c) => c.charCodeAt(0))]).buffer) : encoder.encode(text) };
+        };
+        const far = { lighting_contrast: 'medium', fog_start: 20, fog_end: 100 };
+        const settings = async (...files: MappedFile[]) => (await start([...game(TR2_LEVEL), library, ...files], 2)).settings;
+        for (const wide of [false, true]) {
+            expect(await settings(registry('Game/apply for optimal experience.reg', '1.61803', wide))).toEqual({ lighting_contrast: 'medium' });
+            expect(await settings(registry('APPLY FIRST.reg', '6.00000', wide))).toEqual(far);
+        }
+        // More than TR2Main starts with is no reason to stay near, and what comes with TR2Main says nothing about the builder.
+        expect(await settings(registry('Game/IMPORTANT RUN ME.reg', '8.0'), registry('Game/ExtraOptions/View/ViewFogClassic.reg', '1.0'))).toEqual(far);
     });
 
     it('starts as TRX does in Tomb Raider I, and in a Tomb Raider II game made with TRX', async () => {
