@@ -221,6 +221,8 @@ export interface TrcustomsRoutes {
     describe(id: number): Promise<CustomLevelDetails>;
     /** The same, with whether it is offered. */
     offer(id: number): Promise<CustomLevelDetails>;
+    /** Adds to what was said about a level before whether it is offered now. */
+    mark(level: CustomLevelSummary): Promise<CustomLevelSummary>;
     /** Downloads a file of a level to a path, failing past maxBytes. */
     download(fileId: number, to: string, maxBytes: number, signal?: AbortSignal): Promise<void>;
 }
@@ -453,5 +455,5 @@ export function registerTrcustomsRoutes(
         await pipeline(Readable.fromWeb(file.body as unknown as WebReadableStream<Uint8Array>), limit, createWriteStream(to));
     };
 
-    return { describe, offer, download };
+    return { describe, offer, mark: async (level) => marked(level, await loadHeldBack()), download };
 }

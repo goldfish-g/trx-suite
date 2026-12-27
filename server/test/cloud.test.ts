@@ -1,7 +1,8 @@
 // @vitest-environment node
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { gunzipSync, gzipSync } from 'node:zlib';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import type { ApiError } from '../../shared/api.ts';
@@ -184,6 +185,28 @@ describe('the cloud', () => {
         expect(more.json<ApiError>().error).toBe('cloud_full');
     });
 
+    it('counts what the saves take up, not what they replaced, so a full cloud still takes a new version of a save', async () => {
+        const pierre = sessionCookies([account('steam', [], { id: '76561198000000004', name: 'Pierre' })]);
+        const id = '88888888-8888-4888-8888-888888888888';
+        await app.inject({ method: 'PUT', url: `/api/cloud/profiles/${id}`, payload: profile(id), cookies: pierre });
+        const list = async (baseRev: number, files: Record<string, Buffer>) => {
+            for (const bytes of Object.values(files)) expect((await putFile(pierre, bytes)).statusCode).toBe(204);
+            const named = Object.fromEntries(Object.entries(files).map(([path, bytes]) => [path, { hash: hashOf(bytes), size: bytes.length, mtime: 5 }]));
+            return app.inject({ method: 'PUT', url: `/api/cloud/saves/${id}/tr1`, payload: { baseRev, files: named }, cookies: pierre });
+        };
+        const first = Buffer.alloc(500 * 1024, 1);
+        const second = Buffer.alloc(500 * 1024, 2);
+        expect((await list(0, { 'saves/a': first, 'saves/b': second })).statusCode).toBe(200);
+        expect((await index(pierre)).usage.bytes).toBe(1000 * 1024);
+        const over = await list(1, { 'saves/a': first, 'saves/b': second, 'saves/c': Buffer.alloc(100 * 1024, 3) });
+        expect(over.statusCode).toBe(413);
+        expect(over.json<ApiError>().error).toBe('cloud_full');
+        // Nothing of the refused list was kept.
+        expect((await index(pierre)).profiles[0]!.saves.tr1).toMatchObject({ rev: 1 });
+        expect((await list(1, { 'saves/a': first, 'saves/b': Buffer.alloc(100 * 1024, 4) })).statusCode).toBe(200);
+        expect((await index(pierre)).usage.bytes).toBe(600 * 1024);
+    });
+
     it('lists custom levels and takes one out with its profiles', async () => {
         const level: PutLevelRequest = {
             mod: 'custom-the-cave-1234',
@@ -263,65 +286,101 @@ describe('the cloud', () => {
         expect((await index(winston)).settings).toEqual({});
     });
 
-    describe('and games of a second kind', () => {
+    describe("and TombEngine's games", () => {
         const natla = sessionCookies([account('steam', [], { id: '76561198000000003', name: 'Natla' })]);
-        const id = '66666666-6666-4666-8666-666666666666';
-        const title = 'ten-the-jade-coin-3939';
+        const dir = () => join(fixture.root, 'cloud', 'steam', '76561198000000003');
+        const id = 'ten-66666666-6666-4666-8666-666666666666';
+        const laraId = '77777777-7777-4777-8777-777777777777';
+        const title = 'custom-the-jade-coin-3939';
         const ten = { ...profile(id, { name: 'The Jade Coin', title, mod: title, engineVersion: '2.0.2-5' }), engineKind: 'ten', engine: undefined };
-        const tenLevel = { mod: title, engineKind: 'ten', name: 'The Jade Coin', layout: 'custom', source: { kind: 'trcustoms', levelId: 3939, fileId: 9000, version: 1 } };
-        const put = (url: string, payload: object) => app.inject({ method: 'PUT', url, payload, cookies: natla });
-        /** What a device playing these kinds hears; one from before there were two names none. */
-        const seen = async (kinds?: string) => {
-            const response = await app.inject({ url: '/api/cloud', cookies: natla, headers: kinds === undefined ? {} : { 'x-engine-kinds': kinds } });
-            const { profiles, levels } = response.json<CloudIndex>();
-            return [...profiles, ...levels].map((entry) => entry.name).sort();
-        };
+        const tenLevel = { mod: title, engineKind: 'ten', name: 'The Jade Coin', layout: 'custom', source: { kind: 'trcustoms', levelId: 3939, fileId: 9000, version: 1 }, summary: { id: 3939, name: 'The Jade Coin', game: 'ten' } };
+        const send = (method: 'PUT' | 'DELETE' | 'GET', url: string, payload?: object) => app.inject({ method, url, payload, cookies: natla });
+        const sendFile = (hash: string, payload: Buffer, headers: Record<string, string> = {}) =>
+            app.inject({ method: 'PUT', url: `/api/cloud/ten/files/${hash}`, headers: { 'content-type': 'application/octet-stream', ...headers }, payload, cookies: natla });
+        const cloud = async (url: string) => (await send('GET', url)).json<CloudIndex>();
+        const save = Buffer.alloc(300 * 1024, 'a savegame of TombEngine');
 
         beforeAll(async () => {
-            await put('/api/cloud/profiles/77777777-7777-4777-8777-777777777777', profile('77777777-7777-4777-8777-777777777777', { name: 'Lara' }));
-            expect((await put(`/api/cloud/profiles/${id}`, ten)).statusCode).toBe(200);
-            expect((await put(`/api/cloud/levels/${title}`, tenLevel)).statusCode).toBe(200);
+            expect((await send('PUT', `/api/cloud/profiles/${laraId}`, profile(laraId, { name: 'Lara' }))).statusCode).toBe(200);
         });
 
-        it('keeps them, and tells only devices that play them', async () => {
-            expect(await seen()).toEqual(['Lara']);
-            expect(await seen('trx')).toEqual(['Lara']);
-            expect(await seen('trx,ten')).toEqual(['Lara', 'The Jade Coin', 'The Jade Coin']);
-            expect(await seen('trx, ten')).toEqual(['Lara', 'The Jade Coin', 'The Jade Coin']);
+        it('keeps them in a place of their own, which nothing else hears of', async () => {
+            const before = await readFile(join(dir(), 'index.json'), 'utf8');
+            expect((await send('PUT', `/api/cloud/ten/profiles/${id}`, ten)).statusCode).toBe(200);
+            expect((await send('PUT', `/api/cloud/ten/levels/${title}`, tenLevel)).statusCode).toBe(200);
+            const theirs = await cloud('/api/cloud/ten');
+            expect(theirs.profiles).toMatchObject([{ id, engineKind: 'ten', name: 'The Jade Coin' }]);
+            expect(theirs.levels).toMatchObject([{ mod: title, engineKind: 'ten', summary: { game: 'ten' } }]);
+            const trx = await cloud('/api/cloud');
+            expect(trx.profiles.map((entry) => entry.name)).toEqual(['Lara']);
+            expect(trx.levels).toEqual([]);
+            // What a server from before them reads is as it was, to the letter.
+            expect(await readFile(join(dir(), 'index.json'), 'utf8')).toBe(before);
         });
 
-        it('stores the kind of theirs alone, so an earlier server reads the rest as ever', async () => {
-            const stored = JSON.parse(await readFile(join(fixture.root, 'cloud', 'steam', '76561198000000003', 'index.json'), 'utf8')) as { profiles: Record<string, object>; levels: Record<string, object> };
-            expect(stored.profiles[id]).toMatchObject({ engineKind: 'ten' });
-            expect(stored.profiles[id]).not.toHaveProperty('engine');
-            expect(stored.levels[title]).toMatchObject({ engineKind: 'ten' });
-            expect(stored.profiles['77777777-7777-4777-8777-777777777777']).toMatchObject({ engine: 1 });
-            expect(stored.profiles['77777777-7777-4777-8777-777777777777']).not.toHaveProperty('engineKind');
+        it('takes no entry in the wrong place', async () => {
+            expect((await send('PUT', `/api/cloud/profiles/${id}`, ten)).statusCode).toBe(400);
+            expect((await send('PUT', `/api/cloud/ten/profiles/${laraId}`, profile(laraId))).statusCode).toBe(400);
+            expect((await send('PUT', `/api/cloud/ten/profiles/${id}`, { ...ten, engineKind: 'tr7' })).statusCode).toBe(400);
         });
 
-        it('keeps their saves, and their kind through every change', async () => {
-            const bytes = Buffer.from('a savegame of TombEngine');
-            await putFile(natla, bytes);
-            const saves = await put(`/api/cloud/saves/${id}/${title}`, { baseRev: 0, files: { 'saves/savegame.0': { hash: hashOf(bytes), size: bytes.length, mtime: 5 } } });
-            expect(saves.statusCode).toBe(200);
-            const renamed = await put(`/api/cloud/profiles/${id}`, { ...ten, name: 'Jade', updatedAt: '2027-02-01T00:00:00.000Z' });
-            expect(renamed.json()).toMatchObject({ name: 'Jade', engineKind: 'ten', saves: { [title]: { rev: 1 } } });
+        it('keeps a save gzipped, sent so or not, and gives it back as it was', async () => {
+            const hash = hashOf(save);
+            expect((await sendFile(hash, gzipSync(save), { 'content-encoding': 'gzip' })).statusCode).toBe(204);
+            const other = Buffer.alloc(300 * 1024, 'another one');
+            expect((await sendFile(hashOf(other), other)).statusCode).toBe(204);
+            for (const [name, bytes] of [[hash, save], [hashOf(other), other]] as const) {
+                const stored = await readFile(join(dir(), 'ten', 'files', name));
+                expect(stored.length).toBeLessThan(5000);
+                const got = await app.inject({ url: `/api/cloud/ten/files/${name}`, cookies: natla });
+                expect(got.headers).toMatchObject({ 'content-encoding': 'gzip', 'content-length': String(stored.length) });
+                expect(gunzipSync(got.rawPayload).equals(bytes)).toBe(true);
+            }
+            const put = await send('PUT', `/api/cloud/ten/saves/${id}/${title}`, { baseRev: 0, files: { 'saves/savegame.0': { hash, size: save.length, mtime: 5 } } });
+            const size = (await readFile(join(dir(), 'ten', 'files', hash))).length;
+            expect(put.json<CloudSaves>()).toMatchObject({ rev: 1, files: { 'saves/savegame.0': { size } } });
+            expect((await cloud('/api/cloud/ten')).usage.bytes).toBe(size);
+            expect((await cloud('/api/cloud')).usage.bytes).toBe(0);
         });
 
-        it('takes no kind it does not know, nor one entry for two', async () => {
-            expect((await put(`/api/cloud/profiles/${id}`, { ...ten, engineKind: 'tr7' })).statusCode).toBe(400);
-            // What a server from before there were two kinds answers to any of theirs, as they give no engine.
-            expect((await put(`/api/cloud/profiles/${id}`, { ...ten, engineKind: undefined })).statusCode).toBe(400);
-            expect((await put(`/api/cloud/levels/${title}`, { ...tenLevel, engineKind: 'trx', engine: 2 })).statusCode).toBe(409);
+        it('refuses a file that is not what it says, or unpacks to more than the cloud takes', async () => {
+            const hash = hashOf(Buffer.from('x'));
+            expect((await sendFile(hash, Buffer.from('not gzipped'), { 'content-encoding': 'gzip' })).statusCode).toBe(400);
+            expect((await sendFile(hash, gzipSync(save), { 'content-encoding': 'gzip' })).statusCode).toBe(400);
+            const huge = Buffer.alloc(17 * 1024 * 1024);
+            expect((await sendFile(hashOf(huge), gzipSync(huge), { 'content-encoding': 'gzip' })).statusCode).toBe(413);
         });
 
-        it('deletes them only for a device that plays them', async () => {
-            const remove = (headers: Record<string, string>) => app.inject({ method: 'DELETE', url: `/api/cloud/titles/${title}`, cookies: natla, headers });
-            expect((await remove({})).json<CloudIndex>().profiles.map((entry) => entry.name)).toEqual(['Lara']);
-            expect(await seen('trx,ten')).toEqual(['Jade', 'Lara', 'The Jade Coin']);
-            const gone = (await remove({ 'x-engine-kinds': 'trx,ten' })).json<CloudIndex>();
+        it('shares the quota, and leaves some of it to the other games', async () => {
+            const list = async (path: string, rev: number, names: Record<string, Buffer>) => {
+                const files = Object.fromEntries(Object.entries(names).map(([name, bytes]) => [name, { hash: hashOf(bytes), size: 1, mtime: 5 }]));
+                return send('PUT', path, { baseRev: rev, files });
+            };
+            const large = randomBytes(800 * 1024);
+            const more = randomBytes(150 * 1024);
+            for (const bytes of [large, more]) expect((await sendFile(hashOf(bytes), bytes)).statusCode).toBe(204);
+            const tenSaves = `/api/cloud/ten/saves/${id}/${title}`;
+            expect((await list(tenSaves, 1, { 'saves/savegame.0': large })).statusCode).toBe(200);
+            const full = await list(tenSaves, 2, { 'saves/savegame.0': large, 'saves/savegame.1': more });
+            expect(full.statusCode).toBe(413);
+            expect(full.json<ApiError>().error).toBe('cloud_full');
+            // Lara's saves still have their part, but not more than is left of the whole.
+            const small = Buffer.alloc(100 * 1024, 1);
+            const wide = Buffer.alloc(200 * 1024, 2);
+            for (const bytes of [small, wide]) expect((await putFile(natla, bytes)).statusCode).toBe(204);
+            expect((await list(`/api/cloud/saves/${laraId}/tr1`, 0, { 'saves/a': small })).statusCode).toBe(200);
+            expect((await list(`/api/cloud/saves/${laraId}/tr1`, 1, { 'saves/a': small, 'saves/b': wide })).statusCode).toBe(413);
+        });
+
+        it('deletes a title in its own place alone', async () => {
+            const same = { ...tenLevel, engineKind: undefined, engine: 2, summary: undefined };
+            expect((await send('PUT', `/api/cloud/levels/${title}`, same)).statusCode).toBe(200);
+            expect((await send('DELETE', `/api/cloud/titles/${title}`)).json<CloudIndex>().levels).toEqual([]);
+            expect((await cloud('/api/cloud/ten')).levels).toHaveLength(1);
+            const gone = (await send('DELETE', `/api/cloud/ten/titles/${title}`)).json<CloudIndex>();
+            expect(gone).toMatchObject({ profiles: [], levels: [] });
             expect(gone.removedProfiles[id]).toBeDefined();
-            expect(await seen('trx,ten')).toEqual(['Lara']);
+            expect((await cloud('/api/cloud')).profiles.map((entry) => entry.name)).toEqual(['Lara']);
         });
     });
 

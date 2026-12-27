@@ -233,7 +233,7 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
         return { name, authors, game: game === 'ten' ? null : game, cover };
     };
     if (stats !== null) registerStatsRoutes(app, context, stats);
-    registerCloudRoutes(app, context, new CloudStore(config.cloudDir, { quotaBytes: config.cloudQuotaBytes }, context.now));
+    registerCloudRoutes(app, context, new CloudStore(config.cloudDir, { quotaBytes: config.cloudQuotaBytes }, context.now), trcustoms.mark);
     registerPageRoutes(app, config);
     return app;
 }

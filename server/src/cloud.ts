@@ -2,15 +2,23 @@
 // index (profiles, their saves' file lists, custom levels) and the save
 // files themselves, named by their SHA-256. Changes to an account go one at
 // a time, and the index is replaced whole, so a crash never leaves half of it.
+//
+// TombEngine's games have an index and files of their own, in ten/ within the
+// account's directory. A server from before them never looks there, so it
+// serves the rest of the account as ever and leaves theirs alone. Their saves
+// are large and mostly empty, and kept gzipped, at a tenth of the size.
 
 import { createHash, randomBytes } from 'node:crypto';
-import { mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, readdir, rename, rm, stat, utimes, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { promisify } from 'node:util';
+import { gunzip, gzip } from 'node:zlib';
 import type { CloudIndex, CloudLevel, CloudProfile, CloudSettings } from '../../shared/cloud.ts';
+import type { EngineKind } from '../../shared/kinds.ts';
 import { HttpError, badRequest } from './errors.ts';
 
 export interface CloudLimits {
-    /** What one account may keep, in bytes. */
+    /** What the saves of one account may take up, in bytes, those of every kind of game together. */
     quotaBytes: number;
     fileBytes: number;
     profiles: number;
@@ -36,6 +44,11 @@ export const DEFAULT_CLOUD_LIMITS: CloudLimits = {
 /** Files no save points to are kept this long, for a device between sending a file and the list that names it. */
 const UNUSED_FILE_GRACE_MS = 15 * 60 * 1000;
 
+/** The part of the quota that TombEngine's large saves leave to TRX's small ones. */
+const KEPT_FOR_TRX = 1 / 8;
+/** How far files no save points to, replaced or on their way, may go beyond the quota. */
+const UNUSED_ALLOWANCE = 1 / 4;
+
 /** The index as stored. */
 export interface StoredIndex {
     version: 1;
@@ -46,9 +59,11 @@ export interface StoredIndex {
     removedLevels: Record<string, string>;
 }
 
+/** An account, and the kind of games it is about. */
 export interface CloudAccount {
     provider: 'steam';
     id: string;
+    kind: EngineKind;
 }
 
 const ACCOUNT_ID = /^[A-Za-z0-9_-]{1,64}$/;
@@ -69,16 +84,34 @@ function pruneRemovals(removals: Record<string, string>, limit: number): Record<
     return Object.fromEntries(entries.slice(0, limit));
 }
 
-/** The hashes the saves of every profile point to. */
-function usedHashes(index: StoredIndex): Set<string> {
-    const used = new Set<string>();
+/** The files the saves of every profile point to, by hash, with their stored sizes. */
+function usedFiles(index: StoredIndex): Map<string, number> {
+    const used = new Map<string, number>();
     for (const profile of Object.values(index.profiles)) {
         for (const saves of Object.values(profile.saves)) {
-            for (const file of Object.values(saves.files)) used.add(file.hash);
+            for (const file of Object.values(saves.files)) used.set(file.hash, file.size);
         }
     }
     return used;
 }
+
+/** What the saves of every profile take up. */
+export function usedBytes(index: StoredIndex): number {
+    let total = 0;
+    for (const size of usedFiles(index).values()) total += size;
+    return total;
+}
+
+function cloudFull(): HttpError {
+    return new HttpError(413, 'cloud_full', 'Your cloud is full. Delete the saves of a game or level you no longer play to make room.');
+}
+
+function tooLarge(): HttpError {
+    return new HttpError(413, 'too_large', 'This save file is larger than the cloud takes.');
+}
+
+const pack = promisify(gzip);
+const unpack = promisify(gunzip);
 
 export class CloudStore {
     readonly limits: CloudLimits;
@@ -86,8 +119,8 @@ export class CloudStore {
     private readonly now: () => number;
     /** The last change queued for each account; the next waits for it. */
     private readonly queues = new Map<string, Promise<unknown>>();
-    /** Bytes of save files on disk, by account, once counted. */
-    private readonly usage = new Map<string, number>();
+    /** Bytes of save files on disk, by account and kind of game, once counted. */
+    private readonly onDisk = new Map<string, number>();
 
     constructor(root: string, limits: Partial<CloudLimits> = {}, now: () => number = Date.now) {
         this.root = root;
@@ -97,16 +130,17 @@ export class CloudStore {
 
     private dir(account: CloudAccount): string {
         if (!ACCOUNT_ID.test(account.id)) throw badRequest('This account id cannot hold cloud saves.');
-        return join(this.root, account.provider, account.id);
+        const own = join(this.root, account.provider, account.id);
+        return account.kind === 'ten' ? join(own, 'ten') : own;
     }
 
     private key(account: CloudAccount): string {
-        return `${account.provider}:${account.id}`;
+        return `${account.provider}:${account.id}:${account.kind}`;
     }
 
-    /** Runs a task for an account once the ones before it are done. */
+    /** Runs a task for an account once the ones before it are done, of either kind of game, as they share the quota. */
     private serial<T>(account: CloudAccount, task: () => Promise<T>): Promise<T> {
-        const key = this.key(account);
+        const key = `${account.provider}:${account.id}`;
         const previous = this.queues.get(key) ?? Promise.resolve();
         const run = previous.then(task, task);
         const settled = run.catch(() => {});
@@ -137,9 +171,9 @@ export class CloudStore {
         await rename(temp, join(dir, 'index.json'));
     }
 
-    private async countUsage(account: CloudAccount): Promise<number> {
+    private async countOnDisk(account: CloudAccount): Promise<number> {
         const key = this.key(account);
-        const known = this.usage.get(key);
+        const known = this.onDisk.get(key);
         if (known !== undefined) return known;
         const filesDir = join(this.dir(account), 'files');
         let total = 0;
@@ -147,14 +181,32 @@ export class CloudStore {
             const stats = await stat(join(filesDir, name)).catch(() => null);
             if (stats?.isFile()) total += stats.size;
         }
-        this.usage.set(key, total);
+        this.onDisk.set(key, total);
         return total;
+    }
+
+    /** The same account's other kind of games. */
+    private other(account: CloudAccount): CloudAccount {
+        return { ...account, kind: account.kind === 'ten' ? 'trx' : 'ten' };
+    }
+
+    /**
+     * Refuses a change that takes an account over its quota. One that takes
+     * up no more than before always goes through. For update(), within which
+     * the index is as the change left it.
+     */
+    async checkRoom(account: CloudAccount, index: StoredIndex, before: number): Promise<void> {
+        const after = usedBytes(index);
+        if (after <= before) return;
+        const others = usedBytes(await this.load(this.other(account)));
+        const { quotaBytes } = this.limits;
+        if (after + Math.max(others, account.kind === 'ten' ? quotaBytes * KEPT_FOR_TRX : 0) > quotaBytes) throw cloudFull();
     }
 
     /** Deletes the files no save points to any more, once they are old enough not to be on their way into a list. */
     private async collect(account: CloudAccount, index: StoredIndex): Promise<void> {
         const filesDir = join(this.dir(account), 'files');
-        const used = usedHashes(index);
+        const used = usedFiles(index);
         let total = 0;
         for (const name of await readdir(filesDir).catch(() => [] as string[])) {
             const path = join(filesDir, name);
@@ -167,15 +219,15 @@ export class CloudStore {
             }
             total += stats.size;
         }
-        this.usage.set(this.key(account), total);
+        this.onDisk.set(this.key(account), total);
     }
 
-    /** Everything the cloud holds for an account, without the files' contents. */
+    /** Everything the cloud holds for an account of a kind of game, without the files' contents. */
     read(account: CloudAccount): Promise<CloudIndex> {
         return this.serial(account, async () => this.present(account, await this.load(account)));
     }
 
-    async present(account: CloudAccount, index: StoredIndex): Promise<CloudIndex> {
+    present(account: CloudAccount, index: StoredIndex): CloudIndex {
         return {
             account: { provider: account.provider, id: account.id },
             settings: index.settings,
@@ -183,7 +235,7 @@ export class CloudStore {
             levels: Object.values(index.levels),
             removedProfiles: index.removedProfiles,
             removedLevels: index.removedLevels,
-            usage: { bytes: await this.countUsage(account), limitBytes: this.limits.quotaBytes },
+            usage: { bytes: usedBytes(index), limitBytes: this.limits.quotaBytes },
         };
     }
 
@@ -204,7 +256,7 @@ export class CloudStore {
         });
     }
 
-    /** The size of a stored save file, or null when the account has none by that hash. */
+    /** The size of a save file as stored, or null when the account has none by that hash. */
     async fileSize(account: CloudAccount, hash: string): Promise<number | null> {
         const stats = await stat(this.filePath(account, hash)).catch(() => null);
         return stats?.isFile() ? stats.size : null;
@@ -214,27 +266,43 @@ export class CloudStore {
         return join(this.dir(account), 'files', hash);
     }
 
-    /** Keeps a save file, after checking it is what its hash says. */
-    putFile(account: CloudAccount, hash: string, bytes: Uint8Array): Promise<void> {
-        if (bytes.byteLength > this.limits.fileBytes) {
-            return Promise.reject(new HttpError(413, 'too_large', 'This save file is larger than the cloud takes.'));
+    /** Unpacks a file sent gzipped, no further than the cloud takes. */
+    private async unpacked(sent: Uint8Array): Promise<Uint8Array> {
+        try {
+            return await unpack(sent, { maxOutputLength: this.limits.fileBytes });
+        } catch (error) {
+            if ((error as NodeJS.ErrnoException).code === 'ERR_BUFFER_TOO_LARGE') throw tooLarge();
+            throw badRequest('The file could not be unpacked; it may have been cut short on the way.', 'hash_mismatch');
         }
-        if (sha256(bytes) !== hash) {
-            return Promise.reject(badRequest('The file does not match its hash; it may have been cut short on the way.', 'hash_mismatch'));
-        }
+    }
+
+    /**
+     * Keeps a save file, after checking it is what its hash says, which is
+     * the hash of its contents however they were sent. Whether the account
+     * has room for it shows when a save list names it (checkRoom).
+     */
+    async putFile(account: CloudAccount, hash: string, sent: Uint8Array, gzipped = false): Promise<void> {
+        const contents = gzipped ? await this.unpacked(sent) : sent;
+        if (contents.byteLength > this.limits.fileBytes) throw tooLarge();
+        if (sha256(contents) !== hash) throw badRequest('The file does not match its hash; it may have been cut short on the way.', 'hash_mismatch');
+        const bytes = account.kind !== 'ten' ? contents : gzipped ? sent : await pack(contents);
         return this.serial(account, async () => {
             const path = this.filePath(account, hash);
-            if ((await this.fileSize(account, hash)) !== null) return;
-            const used = await this.countUsage(account);
-            if (used + bytes.byteLength > this.limits.quotaBytes) {
-                throw new HttpError(413, 'cloud_full', 'Your cloud is full. Delete the saves of a game or level you no longer play to make room.');
+            if ((await this.fileSize(account, hash)) !== null) {
+                // Sent again, so on its way into a list again.
+                const now = new Date(this.now());
+                await utimes(path, now, now);
+                return;
             }
+            const used = await this.countOnDisk(account);
+            const all = used + (await this.countOnDisk(this.other(account)));
+            if (all + bytes.byteLength > this.limits.quotaBytes * (1 + UNUSED_ALLOWANCE)) throw cloudFull();
             const filesDir = join(this.dir(account), 'files');
             await mkdir(filesDir, { recursive: true });
             const temp = `${path}.${randomBytes(6).toString('hex')}.tmp`;
             await writeFile(temp, bytes);
             await rename(temp, path);
-            this.usage.set(this.key(account), used + bytes.byteLength);
+            this.onDisk.set(this.key(account), used + bytes.byteLength);
         });
     }
 

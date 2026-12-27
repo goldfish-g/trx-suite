@@ -171,16 +171,21 @@ export function createStats(options: StatsOptions) {
         const steam = join(options.cloudDir, 'steam');
         const accounts = await readdir(steam).catch(() => [] as string[]);
         for (const account of accounts) {
-            const files = await readdir(join(steam, account, 'files')).catch(() => null);
-            if (files === null) continue;
-            result.accounts++;
-            for (const file of files) {
-                const info = await stat(join(steam, account, 'files', file)).catch(() => null);
-                if (info?.isFile()) {
-                    result.files++;
-                    result.bytes += info.size;
+            let found = false;
+            // TombEngine's saves lie in a place of their own (cloud.ts).
+            for (const dir of [join(steam, account, 'files'), join(steam, account, 'ten', 'files')]) {
+                const files = await readdir(dir).catch(() => null);
+                if (files === null) continue;
+                found = true;
+                for (const file of files) {
+                    const info = await stat(join(dir, file)).catch(() => null);
+                    if (info?.isFile()) {
+                        result.files++;
+                        result.bytes += info.size;
+                    }
                 }
             }
+            if (found) result.accounts++;
         }
         return result;
     }

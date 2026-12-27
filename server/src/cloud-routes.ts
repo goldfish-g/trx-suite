@@ -2,14 +2,16 @@
 // files, and the custom levels they added, so another device can list them
 // and download them again. The page does the syncing; these routes keep
 // what it sends, and refuse changes built on saves that changed since.
+// TombEngine's games have the same routes under a path of their own
+// (CLOUD_PATHS), and share nothing with TRX's but the account's quota.
 
 import { createReadStream } from 'node:fs';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { CustomLevelSummary } from '../../shared/api.ts';
 import {
     CLOUD_HASH,
-    CLOUD_KINDS_HEADER,
     CLOUD_MOD,
+    CLOUD_PATHS,
     CLOUD_PROFILE_ID,
     CLOUD_SAVE_PATH,
     CLOUD_THEMES,
@@ -25,9 +27,9 @@ import {
     type CloudTheme,
     type SavesConflict,
 } from '../../shared/cloud.ts';
-import { ENGINE_KINDS, engineKindOf, type AnyGame } from '../../shared/kinds.ts';
+import { ENGINE_KINDS, type AnyGame, type EngineKind } from '../../shared/kinds.ts';
 import type { Context } from './app.ts';
-import { CloudStore, type CloudAccount, type StoredIndex } from './cloud.ts';
+import { usedBytes, type CloudAccount, type CloudStore, type StoredIndex } from './cloud.ts';
 import { HttpError, badRequest, notFound } from './errors.ts';
 import { readAccounts } from './session.ts';
 
@@ -39,10 +41,10 @@ function signedOut(): HttpError {
 }
 
 /** The Steam account the cloud belongs to; signed-out players have none. */
-function cloudAccount(request: FastifyRequest, context: Context): CloudAccount {
+function cloudAccount(request: FastifyRequest, context: Context, kind: EngineKind): CloudAccount {
     const steam = readAccounts(request, context.config).find((account) => account.provider === 'steam');
     if (steam === undefined) throw signedOut();
-    return { provider: 'steam', id: steam.id };
+    return { provider: 'steam', id: steam.id, kind };
 }
 
 // --------------------------------------------------------------- checking
@@ -69,11 +71,10 @@ function date(value: unknown, what: string): string {
     return new Date(given).toISOString();
 }
 
-/** The game an entry is for. One for TRX is stored without its kind, as it always was. */
-function game(body: Fields): AnyGame {
-    const kind = body.engineKind ?? 'trx';
+/** The game an entry is for, of the kind the path keeps. One for TRX is stored without its kind, as it always was. */
+function game(body: Fields, kind: EngineKind): AnyGame {
+    if ((body.engineKind ?? 'trx') !== kind) throw badRequest(`engineKind must be ${kind} here.`);
     if (kind === 'ten') return { engineKind: 'ten' };
-    if (kind !== 'trx') throw badRequest(`engineKind must be ${ENGINE_KINDS.join(' or ')}.`);
     const { engine } = body;
     if (engine === 1 || engine === 2 || engine === 3 || engine === 4) return { engine };
     throw badRequest('engine must be 1, 2, 3 or 4.');
@@ -89,14 +90,14 @@ function matching(value: unknown, pattern: RegExp, what: string): string {
     return value;
 }
 
-function profileMeta(body: Fields, id: string): CloudProfileMeta {
+function profileMeta(body: Fields, id: string, kind: EngineKind): CloudProfileMeta {
     if (body.id !== undefined && body.id !== id) throw badRequest('The profile id in the body differs from the address.');
     return {
         id,
         name: text(body.name, 'name', 120),
         title: matching(body.title, CLOUD_MOD, 'title'),
         mod: matching(body.mod, CLOUD_MOD, 'mod'),
-        ...game(body),
+        ...game(body, kind),
         engineVersion: text(body.engineVersion, 'engineVersion', 40),
         createdAt: date(body.createdAt, 'createdAt'),
         lastPlayedAt: body.lastPlayedAt === null || body.lastPlayedAt === undefined ? null : date(body.lastPlayedAt, 'lastPlayedAt'),
@@ -146,7 +147,7 @@ function nullableText(value: unknown, max = 200): string | null {
 function levelSummary(value: unknown): CustomLevelSummary | undefined {
     if (value === undefined) return undefined;
     const raw = object(value, 'summary');
-    const game = raw.game === 1 || raw.game === 2 || raw.game === 3 ? raw.game : null;
+    const game = raw.game === 1 || raw.game === 2 || raw.game === 3 || raw.game === 'ten' ? raw.game : null;
     const rating = typeof raw.rating === 'object' && raw.rating !== null ? (raw.rating as Fields) : null;
     const file = typeof raw.file === 'object' && raw.file !== null ? (raw.file as Fields) : null;
     const fileId = file === null ? null : count(file.id, 'summary.file.id');
@@ -196,13 +197,6 @@ function mergeProfile(existing: CloudProfile, given: CloudProfileMeta): CloudPro
     };
 }
 
-/** Tells whether the device asking plays the kind of game an entry is for (CLOUD_KINDS_HEADER). */
-function playsOn(request: FastifyRequest): (entry: { engineKind?: string }) => boolean {
-    const named = request.headers[CLOUD_KINDS_HEADER];
-    const kinds = new Set(['trx', ...(typeof named === 'string' ? named.split(',').map((kind) => kind.trim()) : [])]);
-    return (entry) => kinds.has(engineKindOf(entry));
-}
-
 function removeProfile(index: StoredIndex, id: string, at: string): void {
     delete index.profiles[id];
     index.removedProfiles[id] = at;
@@ -210,20 +204,30 @@ function removeProfile(index: StoredIndex, id: string, at: string): void {
 
 // ----------------------------------------------------------------- routes
 
-export function registerCloudRoutes(app: FastifyInstance, context: Context, store: CloudStore): void {
-    const account = (request: FastifyRequest) => cloudAccount(request, context);
-    /** What the device asking hears of: its account's cloud, but for the games it does not play. */
-    const present = (request: FastifyRequest, index: CloudIndex): CloudIndex => {
-        const plays = playsOn(request);
-        return { ...index, profiles: index.profiles.filter(plays), levels: index.levels.filter(plays) };
+/** Adds to what TRCustoms said about a level whether it is offered now (trcustoms.ts). */
+export type MarkLevel = (level: CustomLevelSummary) => Promise<CustomLevelSummary>;
+
+export function registerCloudRoutes(app: FastifyInstance, context: Context, store: CloudStore, mark: MarkLevel): void {
+    for (const kind of ENGINE_KINDS) registerKind(app, context, store, mark, kind);
+}
+
+/** The routes for the games of one kind. */
+function registerKind(app: FastifyInstance, context: Context, store: CloudStore, mark: MarkLevel, kind: EngineKind): void {
+    const path = CLOUD_PATHS[kind];
+    const account = (request: FastifyRequest) => cloudAccount(request, context, kind);
+    /** Some of TombEngine's games are held back, which the lists of what the cloud holds say too. */
+    const marked = async (index: CloudIndex): Promise<CloudIndex> => {
+        if (kind !== 'ten') return index;
+        const levels = index.levels.map(async (level) => (level.summary === undefined ? level : { ...level, summary: await mark(level.summary) }));
+        return { ...index, levels: await Promise.all(levels) };
     };
 
-    app.get('/api/cloud', async (request): Promise<CloudIndex> => present(request, await store.read(account(request))));
+    app.get(path, async (request): Promise<CloudIndex> => marked(await store.read(account(request))));
 
     // --- settings ---------------------------------------------------------
 
     /** Takes the settings a device changed; each keeps the latest change of it. */
-    app.put('/api/cloud/settings', async (request): Promise<CloudSettings> => {
+    app.put(`${path}/settings`, async (request): Promise<CloudSettings> => {
         const who = account(request);
         const body = object(request.body, 'The settings');
         let theme: CloudSetting<CloudTheme> | undefined;
@@ -243,11 +247,11 @@ export function registerCloudRoutes(app: FastifyInstance, context: Context, stor
 
     // --- profiles ---------------------------------------------------------
 
-    app.put<{ Params: { id: string } }>('/api/cloud/profiles/:id', { bodyLimit: JSON_LIMIT }, async (request): Promise<CloudProfile> => {
+    app.put<{ Params: { id: string } }>(`${path}/profiles/:id`, { bodyLimit: JSON_LIMIT }, async (request): Promise<CloudProfile> => {
         const who = account(request);
         const id = matching(request.params.id, CLOUD_PROFILE_ID, 'The profile id');
         const body = object(request.body, 'The profile');
-        const meta = profileMeta(body, id);
+        const meta = profileMeta(body, id, kind);
         const restore = body.restore === true;
         return store.update(who, (index) => {
             const existing = index.profiles[id];
@@ -269,19 +273,20 @@ export function registerCloudRoutes(app: FastifyInstance, context: Context, stor
         });
     });
 
-    app.delete<{ Params: { id: string } }>('/api/cloud/profiles/:id', async (request): Promise<CloudIndex> => {
+    app.delete<{ Params: { id: string } }>(`${path}/profiles/:id`, async (request): Promise<CloudIndex> => {
         const who = account(request);
         const id = matching(request.params.id, CLOUD_PROFILE_ID, 'The profile id');
-        return store.update(who, (index) => {
+        const left = await store.update(who, (index) => {
             if (index.profiles[id] !== undefined || index.removedProfiles[id] === undefined) removeProfile(index, id, store.stamp());
-            return store.present(who, index).then((left) => present(request, left));
+            return store.present(who, index);
         });
+        return marked(left);
     });
 
     // --- saves ------------------------------------------------------------
 
     app.put<{ Params: { id: string; mod: string } }>(
-        '/api/cloud/saves/:id/:mod',
+        `${path}/saves/:id/:mod`,
         { bodyLimit: JSON_LIMIT },
         async (request, reply): Promise<CloudSaves | SavesConflict> => {
             const who = account(request);
@@ -303,7 +308,7 @@ export function registerCloudRoutes(app: FastifyInstance, context: Context, stor
                 files[path] = { hash, size, mtime: count(file.mtime, `The time of ${path}`) };
             }
 
-            return store.update(who, (index) => {
+            return store.update(who, async (index) => {
                 const profile = index.profiles[id];
                 if (profile === undefined) {
                     if (index.removedProfiles[id] !== undefined) throw new HttpError(410, 'removed', 'This profile was deleted from the cloud.');
@@ -317,8 +322,10 @@ export function registerCloudRoutes(app: FastifyInstance, context: Context, stor
                 if (profile.saves[mod] === undefined && Object.keys(profile.saves).length >= store.limits.savesPerProfile) {
                     throw badRequest('This profile keeps saves for as many games as it can.');
                 }
+                const before = usedBytes(index);
                 const next: CloudSaves = { rev: current.rev + 1, updatedAt: store.stamp(), files };
                 profile.saves[mod] = next;
+                await store.checkRoom(who, index, before);
                 return next;
             });
         },
@@ -331,20 +338,22 @@ export function registerCloudRoutes(app: FastifyInstance, context: Context, stor
             done(null, body),
         );
 
-        scope.put<{ Params: { hash: string } }>('/api/cloud/files/:hash', { bodyLimit: store.limits.fileBytes }, async (request, reply) => {
+        scope.put<{ Params: { hash: string } }>(`${path}/files/:hash`, { bodyLimit: store.limits.fileBytes }, async (request, reply) => {
             const who = account(request);
             const hash = matching(request.params.hash, CLOUD_HASH, 'The hash');
             if (!Buffer.isBuffer(request.body)) throw new HttpError(415, 'unsupported_media_type', 'Send the file as application/octet-stream.');
-            await store.putFile(who, hash, request.body);
+            await store.putFile(who, hash, request.body, request.headers['content-encoding'] === 'gzip');
             return reply.code(204).send();
         });
     });
 
-    app.get<{ Params: { hash: string } }>('/api/cloud/files/:hash', async (request, reply) => {
+    app.get<{ Params: { hash: string } }>(`${path}/files/:hash`, async (request, reply) => {
         const who = account(request);
         const hash = matching(request.params.hash, CLOUD_HASH, 'The hash');
         const size = await store.fileSize(who, hash);
         if (size === null) throw notFound('The cloud has no such file.');
+        // TombEngine's lie there gzipped (cloud.ts); the browser unpacks them.
+        if (kind === 'ten') void reply.header('content-encoding', 'gzip');
         return reply
             .type('application/octet-stream')
             .header('content-length', size)
@@ -355,7 +364,7 @@ export function registerCloudRoutes(app: FastifyInstance, context: Context, stor
 
     // --- custom levels ----------------------------------------------------
 
-    app.put<{ Params: { mod: string } }>('/api/cloud/levels/:mod', { bodyLimit: JSON_LIMIT }, async (request): Promise<CloudLevel> => {
+    app.put<{ Params: { mod: string } }>(`${path}/levels/:mod`, { bodyLimit: JSON_LIMIT }, async (request): Promise<CloudLevel> => {
         const who = account(request);
         const mod = matching(request.params.mod, CLOUD_MOD, 'The level');
         const body = object(request.body, 'The level');
@@ -364,7 +373,7 @@ export function registerCloudRoutes(app: FastifyInstance, context: Context, stor
         const given = {
             mod,
             name: text(body.name, 'name', 200),
-            ...game(body),
+            ...game(body, kind),
             layout: body.layout as CloudLevel['layout'],
             source: levelSource(body.source),
             startLevel: optionalText(body.startLevel, 'startLevel', 300),
@@ -373,9 +382,6 @@ export function registerCloudRoutes(app: FastifyInstance, context: Context, stor
         const restore = body.restore === true;
         return store.update(who, (index) => {
             const existing = index.levels[mod];
-            if (existing !== undefined && engineKindOf(existing) !== engineKindOf(given)) {
-                throw new HttpError(409, 'other_kind', 'The cloud lists a level for another engine by that name.');
-            }
             if (existing === undefined) {
                 if (index.removedLevels[mod] !== undefined && !restore) {
                     throw new HttpError(410, 'removed', 'This level was taken out of the cloud.');
@@ -398,24 +404,22 @@ export function registerCloudRoutes(app: FastifyInstance, context: Context, stor
 
     /**
      * Takes a game or custom level out of the cloud: every profile that plays
-     * it, with their saves, and, for a custom level, the level itself. What
-     * the device asking does not play, it did not mean.
+     * it, with their saves, and, for a custom level, the level itself.
      */
-    app.delete<{ Params: { title: string } }>('/api/cloud/titles/:title', async (request): Promise<CloudIndex> => {
+    app.delete<{ Params: { title: string } }>(`${path}/titles/:title`, async (request): Promise<CloudIndex> => {
         const who = account(request);
         const title = matching(request.params.title, CLOUD_MOD, 'The game');
-        const plays = playsOn(request);
-        return store.update(who, (index) => {
+        const left = await store.update(who, (index) => {
             const stamp = store.stamp();
             for (const profile of Object.values(index.profiles)) {
-                if (profile.title === title && plays(profile)) removeProfile(index, profile.id, stamp);
+                if (profile.title === title) removeProfile(index, profile.id, stamp);
             }
-            const level = index.levels[title];
-            if (level !== undefined && plays(level)) {
+            if (index.levels[title] !== undefined) {
                 delete index.levels[title];
                 index.removedLevels[title] = stamp;
             }
-            return store.present(who, index).then((left) => present(request, left));
+            return store.present(who, index);
         });
+        return marked(left);
     });
 }

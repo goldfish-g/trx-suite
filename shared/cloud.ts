@@ -3,12 +3,22 @@
 // levels it added (where to get them again, never the levels themselves).
 
 import type { CustomLevelSummary } from './api.ts';
-import type { AnyGame } from './kinds.ts';
+import type { AnyGame, EngineKind } from './kinds.ts';
+
+/**
+ * Where the cloud keeps the games of each kind, with the same routes beneath.
+ * TombEngine's have a place of their own, so whatever knows only TRX's, as
+ * the versions of the app up to 1.2 and the launcher for handhelds do,
+ * neither shows, counts nor deletes anything of theirs. A server from before
+ * them has no such place, and answers 404.
+ */
+export const CLOUD_PATHS: Readonly<Record<EngineKind, string>> = { trx: '/api/cloud', ten: '/api/cloud/ten' };
 
 /** A save file, by its contents. The contents are fetched by hash. */
 export interface CloudFile {
     /** SHA-256 of the contents, in hex. */
     hash: string;
+    /** What it takes up, where whoever gives this keeps it: the server keeps TombEngine's gzipped. */
     size: number;
     /** When the game last wrote it, in ms since 1970: the newer copy wins when two devices changed it. */
     mtime: number;
@@ -44,11 +54,7 @@ interface ProfileFields {
     updatedAt: string;
 }
 
-/**
- * What a device says about a profile, with the game it is for. One for
- * TombEngine gives no engine number, so a server from before there was a
- * second kind of game refuses it, rather than keep it as a profile for TRX.
- */
+/** What a device says about a profile, with the game it is for. */
 export type CloudProfileMeta<Game extends AnyGame = AnyGame> = ProfileFields & Game;
 
 export type CloudProfile<Game extends AnyGame = AnyGame> = CloudProfileMeta<Game> & {
@@ -97,15 +103,7 @@ export interface CloudSettings {
     theme?: CloudSetting<CloudTheme>;
 }
 
-/**
- * The kinds of game a device plays, as every request to the cloud names them:
- * "trx", or "trx,ten". The cloud tells it of no others, as it could only get
- * those wrong. A device that names none is from before there was a second
- * kind, and hears of TRX's games alone.
- */
-export const CLOUD_KINDS_HEADER = 'x-engine-kinds';
-
-/** GET /api/cloud: everything the cloud holds for the account that the device plays, without the files' contents. */
+/** GET /api/cloud: everything the cloud holds for the account of one kind of game, without the files' contents. */
 export interface CloudIndex<Game extends AnyGame = AnyGame> {
     account: { provider: 'steam'; id: string };
     settings: CloudSettings;
@@ -121,6 +119,7 @@ export interface CloudIndex<Game extends AnyGame = AnyGame> {
      * hold one keep it, but no longer put it back.
      */
     removedLevels: Record<string, string>;
+    /** What the saves listed take up; the limit is on those of every kind of game together. */
     usage: { bytes: number; limitBytes: number };
 }
 
