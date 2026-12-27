@@ -136,6 +136,8 @@ menu, store sign-in and offline support.
   it had. Chromium can lose everything on a device that is completely full,
   so the page then opens nothing until there is room (`lib/mend.ts`), and
   keeps a file in reserve that it can give up for it (`lib/reserve.ts`).
+  What Chromium clears by itself on a full device, a large library first,
+  no page can keep unless the browser granted it lasting storage.
   For the official games, the
   engine's game switcher offers every installed game; picking one starts the
   play page afresh for it, so only one game's files take up memory. The
