@@ -276,7 +276,7 @@ export function prepareStartSettings(fs: EngineFs, options: StartSettings): void
         if (taken !== version) {
             // A profile that kept only the version may still have the level it is of.
             const kept = taken === settingsVersion(brought) ? brought : read(takenPath);
-            const laid = withStartingSettings(text, starting, language, taken === null ? null : { version: taken, text: kept, screen: read(options.deviceSettingsPath) });
+            const laid = withStartingSettings(text, starting, language, taken === null ? null : { version: taken, text: kept, screen: read(options.deviceSettingsPath) ?? brought });
             if (laid !== null) {
                 text = laid;
                 mark = version;

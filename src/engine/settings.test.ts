@@ -207,7 +207,7 @@ describe('the settings a game came with', () => {
                 prepare(fs);
                 return fs;
             };
-            const levels = { 'the level as it was': { [GAME]: text(FIXED) }, 'a new conversion': { [GAME]: text(LOOK), [screen]: text({ aspect_mode: '16:9', enable_vsync: false }) } };
+            const levels = { 'the level as it was': { [GAME]: text(FIXED) }, 'a conversion in between': { [GAME]: text({ ...FIXED, master_volume: 0.8 }) }, 'a new conversion': { [GAME]: text(LOOK), [screen]: text({ aspect_mode: '16:9', enable_vsync: false }) } };
 
             for (const [name, level] of Object.entries(levels)) {
                 it(`and take it back from a player who has it: ${name}, ${withText ? 'text kept' : 'only the version kept'}`, () => {
