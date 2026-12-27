@@ -11,8 +11,9 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { mkdir, readFile, readdir, rename, rm, stat, utimes, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { Readable } from 'node:stream';
 import { promisify } from 'node:util';
-import { gunzip, gzip } from 'node:zlib';
+import { createGunzip, gzip } from 'node:zlib';
 import type { CloudIndex, CloudLevel, CloudProfile, CloudSettings } from '../../shared/cloud.ts';
 import type { EngineKind } from '../../shared/kinds.ts';
 import { HttpError, badRequest } from './errors.ts';
@@ -115,7 +116,6 @@ function tooLarge(): HttpError {
 }
 
 const pack = promisify(gzip);
-const unpack = promisify(gunzip);
 
 export class CloudStore {
     readonly limits: CloudLimits;
@@ -270,14 +270,25 @@ export class CloudStore {
         return join(this.dir(account), 'files', hash);
     }
 
-    /** Unpacks a file sent gzipped, no further than the cloud takes. */
-    private async unpacked(sent: Uint8Array): Promise<Uint8Array> {
+    /**
+     * The hash of what a file sent gzipped holds, unpacked no further than the
+     * cloud takes, and never as a whole: a few kilobytes can hold megabytes,
+     * and many may come at once.
+     */
+    private async hashUnpacked(sent: Uint8Array): Promise<string> {
+        const hash = createHash('sha256');
+        let size = 0;
         try {
-            return await unpack(sent, { maxOutputLength: this.limits.tenFileBytes });
-        } catch (error) {
-            if ((error as NodeJS.ErrnoException).code === 'ERR_BUFFER_TOO_LARGE') throw tooLarge();
+            for await (const piece of Readable.from([sent]).pipe(createGunzip()) as AsyncIterable<Uint8Array>) {
+                size += piece.byteLength;
+                if (size > this.limits.tenFileBytes) break;
+                hash.update(piece);
+            }
+        } catch {
             throw badRequest('The file could not be unpacked; it may have been cut short on the way.', 'hash_mismatch');
         }
+        if (size > this.limits.tenFileBytes) throw tooLarge();
+        return hash.digest('hex');
     }
 
     /**
@@ -286,9 +297,8 @@ export class CloudStore {
      * has room for it shows when a save list names it (checkRoom).
      */
     async putFile(account: CloudAccount, hash: string, sent: Uint8Array, gzipped = false): Promise<void> {
-        const contents = gzipped ? await this.unpacked(sent) : sent;
-        if (sha256(contents) !== hash) throw badRequest('The file does not match its hash; it may have been cut short on the way.', 'hash_mismatch');
-        const bytes = account.kind !== 'ten' ? contents : gzipped ? sent : await pack(contents);
+        if ((gzipped ? await this.hashUnpacked(sent) : sha256(sent)) !== hash) throw badRequest('The file does not match its hash; it may have been cut short on the way.', 'hash_mismatch');
+        const bytes = account.kind !== 'ten' || gzipped ? sent : await pack(sent);
         if (bytes.byteLength > this.limits.fileBytes) throw tooLarge();
         return this.serial(account, async () => {
             const path = this.filePath(account, hash);

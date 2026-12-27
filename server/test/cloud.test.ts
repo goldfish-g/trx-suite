@@ -396,6 +396,19 @@ describe('the cloud', () => {
             expect((await sendFile(hashOf(noise), gzipSync(noise), { 'content-encoding': 'gzip' }, larson)).statusCode).toBe(413);
         });
 
+        it('never holds what a file unpacks to, however many come at once', async () => {
+            const packed = Array.from({ length: 8 }, (_, i) => Buffer.alloc(40 * 1024 * 1024, i)).map((bytes) => ({ hash: hashOf(bytes), body: gzipSync(bytes) }));
+            const player = sessionCookies([account('steam', [], { id: '76561198000000007' })]);
+            const held = () => process.memoryUsage().arrayBuffers;
+            const before = held();
+            let most = 0;
+            const watch = setInterval(() => (most = Math.max(most, held() - before)), 2);
+            const answers = await Promise.all(packed.map(({ hash, body }) => sendFile(hash, body, { 'content-encoding': 'gzip' }, player)));
+            clearInterval(watch);
+            expect(answers.map((answer) => answer.statusCode)).toEqual(packed.map(() => 204));
+            expect(most).toBeLessThan(100 * 1024 * 1024);
+        });
+
         it('shares the quota, and leaves some of it to the other games', async () => {
             const list = async (path: string, rev: number, names: Record<string, Buffer>) => {
                 const files = Object.fromEntries(Object.entries(names).map(([name, bytes]) => [name, { hash: hashOf(bytes), size: 1, mtime: 5 }]));
