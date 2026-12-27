@@ -140,6 +140,14 @@ const TRX_STARTS_WITH: Readonly<Record<string, readonly unknown[]>> = {
     water_color: ['#72FFFF', '#80E0FF'],
 };
 
+/**
+ * Settings that have to fit the player's screen. Conversions before 1.2 handed
+ * on the builder's, which fixed the picture at 16:9 on a phone, say (TRCustoms
+ * 3987). A level still installed from one of them does not pass them on any
+ * more, and who has them from it loses them again, unless they changed them.
+ */
+const OF_THE_SCREEN: readonly string[] = ['aspect_mode', 'enable_vsync'];
+
 /** What an earlier conversion had in a setting's place, before the converter knew the level's own program. */
 const STOOD_BEFORE: Readonly<Record<string, unknown>> = { lighting_contrast: 'low' };
 
@@ -180,6 +188,15 @@ function takenBefore(starting: Settings, version: string): Settings | null {
 export interface TakenSettings {
     version: string;
     text: string | null;
+    /** What the builder had set for their own screen, as the level tells it, for where the text was not kept. */
+    screen?: string | null;
+}
+
+/** The starting settings without those for the builder's screen. */
+function forAnyScreen(starting: string): string {
+    const settings = parseSettings(starting);
+    if (settings === null || !OF_THE_SCREEN.some((key) => key in settings)) return starting;
+    return JSON.stringify(Object.fromEntries(Object.entries(settings).filter(([key]) => !OF_THE_SCREEN.includes(key))), null, 2);
 }
 
 /**
@@ -195,6 +212,11 @@ export function withStartingSettings(text: string | null, starting: string, lang
     let before: Settings | null = null;
     if (taken !== null) {
         before = taken.text !== null && settingsVersion(taken.text) === taken.version ? parseSettings(taken.text) : takenBefore(laid, taken.version);
+    }
+    // What the player has from the builder's screen makes way for TRX's own.
+    const builders = before ?? (taken?.screen ? parseSettings(taken.screen) : null) ?? {};
+    for (const key of OF_THE_SCREEN) {
+        if (!(key in laid) && key in builders && key in current && sameSetting(builders[key], current[key])) delete current[key];
     }
     const isPlayers = (key: string, value: unknown): boolean => {
         if (!(key in current)) return false;
@@ -218,6 +240,8 @@ export interface StartSettings {
     stringsDirs: readonly string[];
     /** Where the game keeps the settings it came with, if it has any. */
     startingSettingsPath?: string;
+    /** Where it keeps what its builder had set for their own screen, if that is not what TRX starts with. */
+    deviceSettingsPath?: string;
     device: InputDevice;
     /** The player's languages, most wanted first, as the browser lists them. */
     languages: readonly string[];
@@ -242,16 +266,17 @@ export function prepareStartSettings(fs: EngineFs, options: StartSettings): void
     const markPath = `${options.storagePath}/cfg/starting_settings.version`;
     const takenPath = `${options.storagePath}/cfg/starting_settings.taken.json5`;
     let mark: string | null = null;
-    const starting = options.startingSettingsPath !== undefined && fs.analyzePath(options.startingSettingsPath).exists
-        ? decoder.decode(fs.readFile(options.startingSettingsPath))
-        : null;
+    const read = (file: string | undefined) => (file !== undefined && fs.analyzePath(file).exists ? decoder.decode(fs.readFile(file)) : null);
+    const brought = read(options.startingSettingsPath);
+    const starting = brought === null ? null : forAnyScreen(brought);
     let changed = false;
-    if (starting !== null) {
+    if (brought !== null && starting !== null) {
         const version = settingsVersion(starting);
-        const read = (file: string) => (fs.analyzePath(file).exists ? decoder.decode(fs.readFile(file)) : null);
         const taken = read(markPath)?.trim() ?? null;
         if (taken !== version) {
-            const laid = withStartingSettings(text, starting, language, taken === null ? null : { version: taken, text: read(takenPath) });
+            // A profile that kept only the version may still have the level it is of.
+            const kept = taken === settingsVersion(brought) ? brought : read(takenPath);
+            const laid = withStartingSettings(text, starting, language, taken === null ? null : { version: taken, text: kept, screen: read(options.deviceSettingsPath) });
             if (laid !== null) {
                 text = laid;
                 mark = version;

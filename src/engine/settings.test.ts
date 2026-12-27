@@ -85,7 +85,7 @@ describe('the settings a game came with', () => {
         };
     }
     const prepare = (fs: EngineFs, device: 'gamepad' | 'keyboard' = 'gamepad') =>
-        prepareStartSettings(fs, { storagePath: STORAGE, engine: 3, stringsDirs: ['/games/custom-3952'], startingSettingsPath: GAME, device, languages: ['de-DE'] });
+        prepareStartSettings(fs, { storagePath: STORAGE, engine: 3, stringsDirs: ['/games/custom-3952'], startingSettingsPath: GAME, deviceSettingsPath: GAME.replace('starting_settings', 'device_settings'), device, languages: ['de-DE'] });
 
     it('start a new profile, in the language the game would pick and with the starting device', () => {
         const fs = memoryFs({ [GAME]: STARTING, '/games/custom-3952/strings-de.json5': '{}' });
@@ -181,6 +181,54 @@ describe('the settings a game came with', () => {
         }
         // Low from a player who had it from no conversion is theirs.
         expect(start({ water_color: '#4DFFFF' }, 'low', false)).toBe('low');
+    });
+
+    describe("no longer bring what fits the builder's screen alone (TRCustoms 3987)", () => {
+        const mark = `${STORAGE}/cfg/starting_settings.version`;
+        const kept = `${STORAGE}/cfg/starting_settings.taken.json5`;
+        const screen = GAME.replace('starting_settings', 'device_settings');
+        const text = (settings: object) => JSON.stringify(settings, null, 2);
+        const LOOK = { fps: 30, gamma: 1.5, text_scale: 1.4 };
+        const FIXED = { fps: 30, enable_vsync: false, aspect_mode: '16:9', gamma: 1.5, text_scale: 1.4 };
+
+        it('to a new player, from an old conversion or a new one', () => {
+            for (const game of [FIXED, LOOK]) {
+                const fs = memoryFs({ [GAME]: text(game) });
+                prepare(fs);
+                expect(played(fs)).toMatchObject(LOOK);
+                for (const key of ['aspect_mode', 'enable_vsync']) expect(played(fs)).not.toHaveProperty(key);
+            }
+        });
+
+        // Whether the profile kept the text of what it took, or only its version as before 1.2.
+        for (const withText of [true, false]) {
+            const start = (level: Record<string, string>, cfg: Record<string, unknown>) => {
+                const fs = memoryFs({ ...level, [mark]: settingsVersion(text(FIXED)), ...(withText ? { [kept]: text(FIXED) } : {}), [CFG]: text({ ...FIXED, text_scale: 1, ...cfg }) });
+                prepare(fs);
+                return fs;
+            };
+            const levels = { 'the level as it was': { [GAME]: text(FIXED) }, 'a new conversion': { [GAME]: text(LOOK), [screen]: text({ aspect_mode: '16:9', enable_vsync: false }) } };
+
+            for (const [name, level] of Object.entries(levels)) {
+                it(`and take it back from a player who has it: ${name}, ${withText ? 'text kept' : 'only the version kept'}`, () => {
+                    const fs = start(level, {});
+                    for (const key of ['aspect_mode', 'enable_vsync']) expect(played(fs)).not.toHaveProperty(key);
+                    // The rest is the builder's, and the size of the text the player's.
+                    expect(played(fs)).toMatchObject({ fps: 30, gamma: 1.5, text_scale: 1 });
+
+                    // Who picks the shape themselves afterwards keeps it.
+                    change(fs, CFG, { aspect_mode: '16:9' });
+                    prepare(fs);
+                    change(fs, GAME, { gamma: 2 });
+                    prepare(fs);
+                    expect(played(fs)).toMatchObject({ aspect_mode: '16:9', text_scale: 1 });
+                });
+
+                it(`but not what the player changed: ${name}, ${withText ? 'text kept' : 'only the version kept'}`, () => {
+                    expect(played(start(level, { aspect_mode: '4:3', enable_vsync: true }))).toMatchObject({ aspect_mode: '4:3', enable_vsync: true, text_scale: 1 });
+                });
+            }
+        }
     });
 
     it('leave a game without them, and a settings file that does not parse, as they were', () => {
