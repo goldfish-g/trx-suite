@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { firstRunLanguage, languagesIn, prepareStartSettings, startInputFor, withStartInput, withStartingSettings } from './settings';
+import { firstRunLanguage, languagesIn, prepareStartSettings, settingsVersion, startInputFor, withStartInput, withStartingSettings } from './settings';
 import type { EngineFs } from './types';
 
 // A settings file as TRX writes it: two spaces in, keys in its own order.
@@ -108,13 +108,54 @@ describe('the settings a game came with', () => {
         expect(JSON.parse(fs.files.get(CFG)!).texture_filter).toBe('bilinear');
     });
 
-    it('go over them again when the level brings other ones', () => {
+    const change = (fs: ReturnType<typeof memoryFs>, path: string, values: Record<string, unknown>) =>
+        fs.files.set(path, JSON.stringify({ ...JSON.parse(fs.files.get(path) ?? '{}'), ...values }, null, 2));
+    const played = (fs: ReturnType<typeof memoryFs>) => JSON.parse(fs.files.get(CFG)!) as Record<string, unknown>;
+
+    it('take the place of the earlier ones when the level brings others, but not of what the player chose', () => {
         const fs = memoryFs({ [GAME]: STARTING });
         prepare(fs);
-        fs.files.set(CFG, fs.files.get(CFG)!.replace('"point"', '"bilinear"'));
-        fs.files.set(GAME, STARTING.replace('0.3', '0.5'));
+        // The game writes its numbers its own way.
+        change(fs, CFG, { texture_filter: 'bilinear', music_volume: 0.30000001 });
+        change(fs, GAME, { texture_filter: 'anisotropic', music_volume: 0.5, vertex_snap_mode: '320x240' });
         prepare(fs);
-        expect(JSON.parse(fs.files.get(CFG)!)).toMatchObject({ texture_filter: 'point', music_volume: 0.5 });
+        expect(played(fs)).toMatchObject({ texture_filter: 'bilinear', music_volume: 0.5, vertex_snap_mode: '320x240' });
+        // And what stayed the same in the next ones is no news.
+        change(fs, CFG, { vertex_snap_mode: 'off' });
+        change(fs, GAME, { music_volume: 0.7 });
+        prepare(fs);
+        expect(played(fs)).toMatchObject({ texture_filter: 'bilinear', music_volume: 0.7, vertex_snap_mode: 'off' });
+    });
+
+    it('reach a level already played where they are new, unless the player set them', () => {
+        const TRX_WRITES = { gamma: 2.5, water_color: '#80e0ff', fog_start: 22, fog_end: 30, loading_screens: 'disabled', lighting_curve: 'saturate' };
+        const AUTHORS = { gamma: 5, water_color: '#4DFFFF', loading_screens: 'always' };
+        const untouched = memoryFs({ [GAME]: JSON.stringify(AUTHORS, null, 2), [CFG]: JSON.stringify(TRX_WRITES, null, 2) });
+        prepare(untouched);
+        expect(played(untouched)).toMatchObject({ ...TRX_WRITES, ...AUTHORS });
+
+        const chosen = memoryFs({ [GAME]: JSON.stringify(AUTHORS, null, 2), [CFG]: JSON.stringify({ ...TRX_WRITES, gamma: 3.5 }, null, 2) });
+        prepare(chosen);
+        expect(played(chosen)).toMatchObject({ ...AUTHORS, gamma: 3.5 });
+    });
+
+    it('come one by one to a profile that kept only the version of the earlier ones', () => {
+        const EARLIER = { lighting_curve: 'flat', enable_rain_splashes: false };
+        const mark = `${STORAGE}/cfg/starting_settings.version`;
+        const start = (cfg: Record<string, unknown>, now: Record<string, unknown>) => {
+            const fs = memoryFs({
+                [GAME]: JSON.stringify(now, null, 2),
+                [mark]: settingsVersion(JSON.stringify(EARLIER, null, 2)),
+                [CFG]: JSON.stringify(cfg, null, 2),
+            });
+            prepare(fs);
+            return played(fs);
+        };
+        // The player went back to the usual light, and that is theirs.
+        const cfg = { lighting_curve: 'saturate', enable_rain_splashes: false, gamma: 2.5, music_volume: 7 };
+        expect(start(cfg, { ...EARLIER, gamma: 5 })).toMatchObject({ lighting_curve: 'saturate', enable_rain_splashes: false, gamma: 5, music_volume: 7 });
+        // Nobody knows which these were: what may be the player's stays.
+        expect(start(cfg, { music_volume: 3, gamma: 5, texture_filter: 'point' })).toMatchObject({ music_volume: 7, gamma: 5, texture_filter: 'point' });
     });
 
     it('leave a game without them, and a settings file that does not parse, as they were', () => {
