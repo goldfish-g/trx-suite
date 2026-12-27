@@ -17,6 +17,7 @@ import { pushLayer } from '../input/controller';
 import { refreshLibrary, useLibrary } from '../library/store';
 import { applyUpdate, useInstall } from '../pwa/install';
 import { cameFromGame } from '../play/pages';
+import { reuniteProfiles } from '../profiles/reunite';
 import { settleProfileEngines } from '../profiles/store';
 import { Stage } from '../stage/Stage';
 import { ChevronLeft, ChevronRight, GearIcon, LockIcon, UpdateIcon, UserIcon } from '../ui/icons';
@@ -99,6 +100,8 @@ export function HomeScreen() {
         void findDamagedGameData();
         // Profiles on an engine build the server still offers.
         void settleProfileEngines().catch((error: unknown) => console.warn('[profiles] moving to an offered engine failed:', error));
+        // Profiles an earlier version left without their game, which was removed and is here again.
+        void reuniteProfiles().catch((error: unknown) => console.warn('[profiles] finding their games failed:', error));
         // Saves and custom levels in step with the cloud, now and as they change.
         startCloudSync();
         document.title = SITE_TITLE;

@@ -13,6 +13,7 @@ import { newId } from '../lib/db';
 import { discardPartial, download } from '../lib/download';
 import { whenNoGame } from '../lib/gameOpen';
 import { reportInstall } from '../stats/report';
+import { reuniteProfiles } from '../profiles/reunite';
 import { planLayout } from './layout';
 import {
     deleteGameData,
@@ -236,6 +237,7 @@ async function run(record: GameDataRecord, input: ImportInput, signal: AbortSign
             await discardPartial(resumeKey(id));
             await bringIn(record, input, signal);
         }
+        await reuniteProfiles().catch((error: unknown) => console.warn('[profiles] finding their game failed:', error));
         await discardPartial(resumeKey(id));
         // Fetching one again is no new install.
         if (record.replacing === undefined) reportInstall(record);

@@ -445,6 +445,19 @@ export async function deleteProfileEverywhere(profile: ProfileRecord): Promise<v
     writeJson(DELETIONS_KEY, [...pendingDeletions(), { account, profileId: profile.id }]);
 }
 
+/** Whether the cloud has every save a profile keeps on this device, by what the two last agreed on. */
+export async function areSavesInCloud(profile: ProfileRecord): Promise<boolean> {
+    const account = profile.cloud?.account;
+    if (account === undefined) return false;
+    for (const mod of profile.storageMods) {
+        const base = await getBase(profile.id, mod);
+        for (const { path, bytes } of await readSaveFiles(profileStoragePath(profile.id, mod))) {
+            if (base?.account !== account || base.files[path]?.hash !== (await sha256Hex(bytes))) return false;
+        }
+    }
+    return true;
+}
+
 /**
  * Takes a game or custom level out of the cloud: deletes the profiles that
  * play it, with their saves, there and on every device that syncs them, and
