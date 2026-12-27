@@ -174,7 +174,7 @@ export function InstalledCard({ record, info, progress, lastPlayed, inCloud = fa
                 {confirm ? (
                     <>
                         <span className="level-card__ask">{inCloud ? 'Remove it from this device? Your cloud keeps it and its saves.' : 'Delete it with its saves?'}</span>
-                        <Prompt variant="row" action="confirm" label={inCloud ? 'Remove' : 'Delete'} className="prompt--danger" onPress={() => void removeCustomLevel(record)} />
+                        <Prompt variant="row" action="confirm" label={inCloud ? 'Remove' : 'Delete'} className="prompt--danger" onPress={() => void removeCustomLevel(record, inCloud)} />
                         <Prompt variant="row" action="back" label="Keep" onPress={() => setConfirm(false)} />
                     </>
                 ) : (

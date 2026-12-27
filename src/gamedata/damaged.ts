@@ -14,6 +14,8 @@ let checked: Promise<void> | null = null;
 /** Marks failed every installed game whose files read back damaged. Once per page; safe to await again. */
 export function findDamagedGameData(): Promise<void> {
     checked ??= (async () => {
+        // Elsewhere there are none, and reading the files would keep their room taken after the game is removed.
+        if (!navigator.vendor.startsWith('Apple')) return;
         for (const record of await listGameData()) {
             if (record.status !== 'ready' || (await readsWhole(record.id))) continue;
             console.warn(`[gamedata] ${record.name}: its files read back damaged from this browser's storage.`);

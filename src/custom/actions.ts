@@ -4,7 +4,7 @@
 
 import type { CustomLevelDetails, CustomLevelFile, CustomLevelSummary } from '../../shared/api.ts';
 import type { CloudLevel } from '../../shared/cloud.ts';
-import { adoptCloudProfiles, cloudLevelFor } from '../cloud/sync';
+import { adoptCloudProfiles, areSavesInCloud, cloudLevelFor } from '../cloud/sync';
 import { importGameData, redownloadGameData, removeGameData } from '../gamedata/imports';
 import { LayoutError, loneLevelPath } from '../gamedata/layout';
 import { putLevelInfo } from '../gamedata/store';
@@ -209,12 +209,14 @@ export async function playCustomLevel(record: GameDataRecord): Promise<void> {
 }
 
 /**
- * Removes a custom level from this device with its saves here. The cloud
- * keeps what it has of it, to download it and its saves again.
+ * Removes a custom level from this device with its saves here. With inCloud,
+ * the player was told that the cloud keeps them: a profile with saves the
+ * cloud has not got, played offline, stays. The next sync sends them, and
+ * the profile shows again with the level.
  */
-export async function removeCustomLevel(record: GameDataRecord): Promise<void> {
-    for (const profile of await listProfiles()) {
-        if (profile.gamedataId === record.id) await deleteProfile(profile.id);
+export async function removeCustomLevel(record: GameDataRecord, inCloud = false): Promise<void> {
+    for (const profile of await profilesOfLevel(record)) {
+        if (!inCloud || (await areSavesInCloud(profile))) await deleteProfile(profile.id);
     }
     await removeGameData(record.id);
 }
