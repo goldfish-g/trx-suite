@@ -107,6 +107,7 @@ export function testConfig(fixture: Fixture, overrides: Partial<Config> = {}): C
         statsHost: 'stats.localhost',
         statsGeoUrl: '',
         checkerPath: join(fixture.root, 'no-checker.mjs'),
+        tenCheckerPath: join(fixture.root, 'no-ten-checker.mjs'),
         unplayableDir: join(fixture.root, 'unplayable'),
         heldBackFile: join(fixture.dataDir, 'held-back.json'),
         packagesDir: join(fixture.root, 'packages'),

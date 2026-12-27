@@ -1,10 +1,12 @@
-// TRCustoms levels TRX cannot play, as the converter finds. When a player's
-// conversion of a level stops because TRX cannot play it (the converter's
-// UnplayableLevelError: a mod of Tomb Raider I-III Remastered, a level with
-// objects TRX does not have), the page tells this server. The server does
+// TRCustoms levels that cannot be played, as the converters find. When a
+// player's conversion of a level stops because TRX cannot play it (the
+// converter's UnplayableLevelError: a mod of Tomb Raider I-III Remastered, a
+// level with objects TRX does not have), or TombEngine cannot play a game
+// (its converter's UnplayableGameError), the page tells this server. The server does
 // not take its word: it downloads the same file and runs the same converter
 // on it, the checker (src/custom/convert/check.ts, built into
-// server-dist/checker/check.mjs), one level at a time in a child process.
+// server-dist/checker/check.mjs; src/ten/convert/check.ts into check-ten.mjs
+// for TombEngine's games), one level at a time in a child process.
 // Only then do the lists mark the level, and the page offers no download.
 //
 // A verdict holds for one file of a level: a new upload is a new file, with
@@ -41,6 +43,8 @@ export interface Checker {
 export interface CheckRecord {
     levelId: number;
     fileId: number;
+    /** Set for a game of TombEngine's, which has a converter of its own. */
+    game?: 'ten';
     /** The converter that checked it. */
     converter: string;
     verdict: CheckVerdict['verdict'];
@@ -62,6 +66,8 @@ export interface UnplayableOptions {
     dir: string;
     /** Null when there is none (the checker is not built): reports are then passed over. */
     checker: Checker | null;
+    /** The same for TombEngine's games; null also while the server does not offer them. */
+    tenChecker?: Checker | null;
     describe(levelId: number): Promise<ReportedLevel>;
     /** Downloads a TRCustoms file to a path, failing past maxBytes. */
     download(fileId: number, to: string, maxBytes: number, signal?: AbortSignal): Promise<void>;
@@ -113,8 +119,8 @@ export class Unplayable {
         } catch (error) {
             if ((error as NodeJS.ErrnoException).code !== 'ENOENT') this.options.log.warn(`unplayable: ${this.file} could not be read: ${(error as Error).message}`);
         }
-        const converter = this.options.checker?.version;
         for (const record of saved) {
+            const converter = this.checkerFor(record.game)?.version;
             if (record.converter !== converter && record.verdict !== 'unplayable') continue;
             this.checks.set(key(record.levelId, record.fileId), record);
             if (converter !== undefined && record.converter !== converter) this.enqueue(record.levelId, record.fileId);
@@ -130,19 +136,22 @@ export class Unplayable {
         await this.running;
     }
 
-    /** Why TRX cannot play this file of a level, where a check found so. */
+    private checkerFor(game: CustomLevelGame | null | undefined): Checker | null {
+        return (game === 'ten' ? this.options.tenChecker : this.options.checker) ?? null;
+    }
+
+    /** Why this file of a level cannot be played, where a check found so. */
     reasonFor(levelId: number, fileId: number | undefined): string | undefined {
         if (fileId === undefined) return undefined;
         const record = this.checks.get(key(levelId, fileId));
         return record?.verdict === 'unplayable' ? record.reason : undefined;
     }
 
-    /** A player's conversion of this file said TRX cannot play it. */
+    /** A player's conversion of this file said it cannot be played. */
     async report(levelId: number, fileId: number, reporter: string): Promise<ReportOutcome> {
-        const { checker } = this.options;
-        if (checker === null || this.stopped) return 'ignored';
+        if (this.stopped) return 'ignored';
         const known = this.checks.get(key(levelId, fileId));
-        if (known !== undefined && known.converter === checker.version) return 'known';
+        if (known !== undefined && known.converter === this.checkerFor(known.game)?.version) return 'known';
         if (this.queue.some((item) => item.levelId === levelId && item.fileId === fileId)) return 'queued';
         if (this.queue.length >= MAX_QUEUE) return 'ignored';
         const day = new Date(this.options.now()).toISOString().slice(0, 10);
@@ -151,7 +160,7 @@ export class Unplayable {
         if (count >= REPORTS_PER_DAY) return 'ignored';
         // Only the file TRCustoms offers now: the lists mark nothing else.
         const level = await this.options.describe(levelId).catch(() => null);
-        if (level === null || level.game === null || level.game === 'ten' || level.file?.id !== fileId || level.file.sizeBytes > MAX_ARCHIVE_BYTES) return 'ignored';
+        if (level === null || level.game === null || this.checkerFor(level.game) === null || level.file?.id !== fileId || level.file.sizeBytes > MAX_ARCHIVE_BYTES) return 'ignored';
         for (const [address, entry] of this.reporters) if (entry.day !== day) this.reporters.delete(address);
         this.reporters.set(reporter, { day, count: count + 1 });
         this.enqueue(levelId, fileId);
@@ -183,8 +192,9 @@ export class Unplayable {
     }
 
     private async checkOne(levelId: number, fileId: number): Promise<void> {
-        const checker = this.options.checker!;
         const level = await this.options.describe(levelId);
+        const checker = this.checkerFor(level.game);
+        if (checker === null) return;
         if (level.file?.id !== fileId) {
             // The author has uploaded another file since; this one's verdict is no use.
             if (this.checks.delete(key(levelId, fileId))) await this.save();
@@ -205,6 +215,7 @@ export class Unplayable {
         const record: CheckRecord = {
             levelId,
             fileId,
+            ...(level.game === 'ten' ? { game: 'ten' as const } : {}),
             converter: checker.version,
             verdict: answer.verdict,
             ...(answer.verdict === 'unplayable' ? { reason: answer.reason } : answer.verdict === 'error' ? { reason: answer.message } : {}),

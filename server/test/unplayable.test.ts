@@ -170,6 +170,45 @@ describe('reports of unplayable levels', () => {
         expect(downloads).toEqual([4806]);
     });
 
+    it('checks a TombEngine game with its own converter, and again when that one is a new one', async () => {
+        const verdict: CheckVerdict = { verdict: 'unplayable', reason: 'This game has no levels.' };
+        const trx = fakeChecker('conv-1');
+        const open = async (ten: Checker, tenGames = true) => {
+            const app = await makeApp(fixture, { stats: false, tenGames }, { fetch: trcustoms(), checker: trx.checker, tenChecker: ten });
+            await app.ready();
+            apps.push(app);
+            return app;
+        };
+        const reason = async (app: FastifyInstance) => (await app.inject({ url: '/api/trcustoms/levels/1' })).json<CustomLevelDetails>().unplayable;
+
+        const first = fakeChecker('1.0.0', () => verdict);
+        const app = await open(first.checker);
+        await report(app, 1, 11);
+        await vi.waitFor(async () => expect(await reason(app)).toBe('This game has no levels.'));
+        expect(first.checked).toEqual(['archive of level 1']);
+        await app.close();
+
+        // The same converter: nothing to check again. TRX's own does not matter to it.
+        trx.checker.version = 'conv-2';
+        const same = await open(first.checker);
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        expect(first.checked).toHaveLength(1);
+        expect(trx.checked).toEqual([]);
+        await same.close();
+
+        const second = fakeChecker('1.1.0');
+        const newer = await open(second.checker);
+        await vi.waitFor(async () => expect(await reason(newer)).toBeUndefined());
+        expect(second.checked).toEqual(['archive of level 1']);
+        await newer.close();
+
+        // Switched off, these games are nobody's to report.
+        const off = await open(second.checker, false);
+        await report(off, 1, 11);
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        expect(second.checked).toHaveLength(1);
+    });
+
     it('stops a check under way when the server shuts down, keeping no verdict', async () => {
         let aborted = false;
         const checker: Checker = {

@@ -44,6 +44,8 @@ export interface AppDeps {
     logger?: FastifyServerOptions['logger'];
     /** Converts reported levels; tests stand in for the built one (config.checkerPath). */
     checker?: Checker | null;
+    /** The same for TombEngine's games. */
+    tenChecker?: Checker | null;
 }
 
 /** What the route modules share. */
@@ -192,16 +194,17 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
     // Levels players report TRX cannot play, checked with the converter;
     // what it needs of TRCustoms comes once the routes are there.
     let trcustoms: TrcustomsRoutes | null = null;
-    const checker =
-        deps.checker !== undefined
-            ? deps.checker
-            : await loadChecker(config.checkerPath).catch((error: unknown) => {
-                  app.log.warn(`The checker at ${config.checkerPath} does not run: ${(error as Error).message}`);
-                  return null;
-              });
+    const checkerAt = (path: string) =>
+        loadChecker(path).catch((error: unknown) => {
+            app.log.warn(`The checker at ${path} does not run: ${(error as Error).message}`);
+            return null;
+        });
+    const checker = deps.checker !== undefined ? deps.checker : await checkerAt(config.checkerPath);
+    const tenChecker = !config.tenGames ? null : deps.tenChecker !== undefined ? deps.tenChecker : await checkerAt(config.tenCheckerPath);
     const unplayable = new Unplayable({
         dir: config.unplayableDir,
         checker,
+        tenChecker,
         describe: (id) => trcustoms!.describe(id),
         download: (fileId, to, maxBytes, signal) => trcustoms!.download(fileId, to, maxBytes, signal),
         now: context.now,

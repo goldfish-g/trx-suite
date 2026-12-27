@@ -43,6 +43,8 @@ export interface Config {
     statsGeoUrl: string;
     /** The built checker (server-dist/checker/check.mjs), which converts levels players report TRX cannot play; none there turns the reports off. */
     checkerPath: string;
+    /** The same for TombEngine's games (server-dist/checker/check-ten.mjs). */
+    tenCheckerPath: string;
     /** Where the verdicts on those levels are kept. */
     unplayableDir: string;
     /** The levels not offered, and why (held-back.ts); without the file, those of server/held-back.json. */
@@ -180,6 +182,7 @@ export function loadConfig(env: NodeJS.ProcessEnv, cwd = process.cwd()): LoadedC
             statsHost: (env.STATS_HOST ?? `stats.${new URL(publicUrl).hostname}`).trim().toLowerCase(),
             statsGeoUrl: env.STATS_GEO_URL ?? DBIP_COUNTRY_URL,
             checkerPath: resolve(cwd, nonEmpty(env.CHECKER_PATH) ?? 'server-dist/checker/check.mjs'),
+            tenCheckerPath: resolve(cwd, nonEmpty(env.TEN_CHECKER_PATH) ?? 'server-dist/checker/check-ten.mjs'),
             unplayableDir: resolve(cwd, nonEmpty(env.UNPLAYABLE_DIR) ?? resolve(dataDir, 'unplayable')),
             heldBackFile: resolve(cwd, nonEmpty(env.HELD_BACK_FILE) ?? resolve(dataDir, 'held-back.json')),
             packagesDir: resolve(cwd, nonEmpty(env.PACKAGES_DIR) ?? resolve(dataDir, 'packages')),
