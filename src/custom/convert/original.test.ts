@@ -3,13 +3,16 @@
 // tombati.exe has built in, the frame of an animation that has none, the
 // colours of plain faces, a sound table longer than usual, a sunset the
 // script does not turn on, the light of objects TRX moves into another room,
-// cutscenes Lara acts in, and films under another ending than the script gives.
+// cutscenes Lara acts in, films under another ending than the script gives, and
+// objects the original only draws.
 import { describe, expect, it } from 'vitest';
 import { ORIGINAL_LEVELS } from '../../../converter/client/src/converter/basefiles.generated.ts';
 import { keepPlainColours } from '../../../converter/client/src/converter/colours.ts';
 import { addMissingFrames } from '../../../converter/client/src/converter/frames.ts';
 import { setupCustomGameflow } from '../../../converter/client/src/converter/gameflow.ts';
 import { keepObjectLight } from '../../../converter/client/src/converter/objectlight.ts';
+import { namePlainObjects } from '../../../converter/client/src/converter/plainobjects.ts';
+import { checkPlayable, UnplayableLevelError } from '../../../converter/client/src/converter/references.ts';
 import { settleSoundTables } from '../../../converter/client/src/converter/soundtable.ts';
 import { blobId } from '../../../converter/client/src/converter/stock.ts';
 import { endSunsets } from '../../../converter/client/src/converter/sunset.ts';
@@ -434,5 +437,57 @@ describe('a film', () => {
         expect(await plays(track('hvc1', 2534, 1080))).toEqual([]);
         expect(await plays(track('hvc1', 1920, 1080))).toEqual(['logo.mp4']);
         expect(await plays(track('avc1', 2534, 1080))).toEqual(['logo.mp4']);
+    });
+});
+
+describe('objects the original Tomb Raider III only draws', () => {
+    const OLD_GAME: MappedFile[] = [{ path: 'data/a.tr2', data: Uint8Array.of() }];
+
+    /** A Tomb Raider III level with nothing but these objects standing in it. */
+    const level = (...objects: number[]): Uint8Array => Uint8Array.from([
+        ...s32(0xff180038), ...zeros(1792), ...s32(0, 0), ...s16(0), // palettes, pages, rooms
+        ...zeros(19 * 4), // floor data to object textures
+        ...s32(objects.length), ...objects.flatMap((slot) => [...s16(slot), ...zeros(22)]),
+        ...zeros(8192), ...s16(0, 0), ...zeros(370 * 2), ...s32(0, 0), // light map, cinematic frames, demo data, sounds
+    ]);
+
+    /** The game's own table of objects, if it gets one, and whether TRX plays the game with it. */
+    function convert(data: Uint8Array, upload = OLD_GAME) {
+        const flow = new TextEncoder().encode('{"levels": [{"path": "a.tr2"}]}');
+        const files: MappedFile[] = [{ path: `games/${mod}/levels/a.tr2`, data }, { path: `games/${mod}/gameflow.json5`, data: flow }];
+        const notes = namePlainObjects(files, mod, 3, upload);
+        const table = files.find((file) => file.path === `games/${mod}/catalog_objects.csv`);
+        let refused: unknown;
+        try {
+            checkPlayable(files, mod, 3, upload);
+        } catch (error) {
+            refused = error;
+        }
+        return { notes, table: table && new TextDecoder().decode(table.data), refused };
+    }
+
+    it('are named beside all TRX knows, so that it draws them too (TRCustoms 2109, 2447, 2516, 2764, 3584)', () => {
+        const { notes, table, refused } = convert(level(0, 267, 109, 43, 43));
+        expect(table).toMatch(/^0, +lara$/m);
+        expect(table).toMatch(/^49, +willard$/m); // the one Lara fights
+        expect(table).toMatch(/\n43, original:43\n109, original:109\n267, original:267\n$/);
+        expect(notes).toEqual(['Named 3 objects the original only draws, which TRX\'s own table leaves out.']);
+        expect(refused).toBeUndefined();
+    });
+
+    it('get no table where a level has none of them', () => {
+        expect(convert(level(0, 49))).toEqual({ notes: [], table: undefined, refused: undefined });
+    });
+
+    it('are left as they are in a game made for TRX, which refuses them', () => {
+        const { table, refused } = convert(level(0, 43), TRX_GAME);
+        expect(table).toBeUndefined();
+        expect(refused).toBeInstanceOf(UnplayableLevelError);
+    });
+
+    it('do not make a game playable whose program has objects of its own (TRCustoms 3722)', () => {
+        const { refused } = convert(level(0, 43, 376));
+        expect(refused).toBeInstanceOf(UnplayableLevelError);
+        expect(String(refused)).toContain('376');
     });
 });
