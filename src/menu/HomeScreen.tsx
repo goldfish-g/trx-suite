@@ -108,13 +108,16 @@ export function HomeScreen() {
         document.title = SITE_TITLE;
     }, []);
 
-    // Once there is a game to lose, and the menu has settled (mend.ts).
+    // Once there is a game to lose, and the menu has settled (mend.ts). Not beside
+    // a download: on a device short of room, looking for some takes the last of it
+    // for a moment, and what is written then is refused.
     const hasGames = gamedata.some((record) => record.status === 'ready');
+    const importing = Object.keys(progress).length > 0;
     useEffect(() => {
-        if (!hasGames || !isChromium()) return;
+        if (!hasGames || importing || !isChromium()) return;
         const timer = setTimeout(() => void keepReserve(), RESERVE_AFTER_MS);
         return () => clearTimeout(timer);
-    }, [hasGames]);
+    }, [hasGames, importing]);
 
     // The theme of the game flying by, and the menu's sound effects.
     useEffect(() => startMenuAudio(), []);

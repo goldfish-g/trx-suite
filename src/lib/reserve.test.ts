@@ -101,10 +101,10 @@ describe('the reserve', () => {
         expect(await reserve.giveUpReserve()).toBe(false);
     });
 
-    it('takes nothing where there is not enough for all of it', async () => {
-        device.free = 20 * MB;
+    it.each([20, 38, 95])('takes nothing of %s MB, which a device had better keep', async (free) => {
+        device.free = free * MB;
         await reserve.keepReserve();
-        expect(device.free).toBe(20 * MB);
+        expect(device.free).toBe(free * MB);
         expect(await reserve.giveUpReserve()).toBe(false);
     });
 });

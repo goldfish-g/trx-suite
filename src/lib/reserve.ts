@@ -7,6 +7,8 @@
 import type { FillerAnswer, FillerRequest } from './reserve.worker';
 
 const RESERVE_BYTES = 32 * 1024 * 1024;
+/** Less would leave a device short of room that had enough, and the next save is refused. */
+const ROOM_FOR_RESERVE_BYTES = 3 * RESERVE_BYTES;
 const RESERVE_FILE = 'reserve';
 const ROOM_FILE = 'room';
 
@@ -28,7 +30,7 @@ function ask(request: FillerRequest): Promise<FillerAnswer> {
     });
 }
 
-/** Sets the reserve aside, unless it is there or the device has no room for it. */
+/** Sets the reserve aside, unless it is there or the device has not clearly more room than it takes. */
 export async function keepReserve(): Promise<void> {
     try {
         const root = await navigator.storage.getDirectory();
@@ -38,6 +40,7 @@ export async function keepReserve(): Promise<void> {
         // No such files here.
         return;
     }
+    if (!(await isThereRoom(ROOM_FOR_RESERVE_BYTES))) return;
     const { error } = await ask({ file: RESERVE_FILE, bytes: RESERVE_BYTES, keep: true });
     if (error !== undefined) console.info('[storage] no reserve set aside:', error);
 }
