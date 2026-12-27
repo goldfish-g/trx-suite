@@ -22,6 +22,7 @@ import type {
 import type { Context } from './app.ts';
 import { badRequest, HttpError, notFound } from './errors.ts';
 import { call, isRecord, readJson, type Upstream } from './upstream.ts';
+import { heldBack, heldByVerdict, heldEverywhere, noteOn, type HeldBackList, type LoadHeldBack } from './held-back.ts';
 import type { Unplayable } from './unplayable.ts';
 
 const UPSTREAM: Upstream = { service: 'TRCustoms', code: 'trcustoms_unreachable' };
@@ -45,6 +46,8 @@ const SORTS: Record<CustomLevelSort, string> = {
 const PAGE_SIZE = 24;
 const JSON_TTL_MS = 5 * 60_000;
 const JSON_CACHE_ENTRIES = 300;
+/** How long the files of a level nobody may download are taken for all it has. */
+const HELD_FILES_TTL_MS = 60 * 60_000;
 const MEDIA_CACHE_BYTES = 64 * 1024 * 1024;
 /** Until the storage answers; after that the page notices a stalled download itself. */
 const STORAGE_TIMEOUT_MS = 20_000;
@@ -216,6 +219,8 @@ function parseId(value: string, what: string): number {
 
 export interface TrcustomsRoutes {
     describe(id: number): Promise<CustomLevelDetails>;
+    /** The same, with whether it is offered. */
+    offer(id: number): Promise<CustomLevelDetails>;
     /** Downloads a file of a level to a path, failing past maxBytes. */
     download(fileId: number, to: string, maxBytes: number, signal?: AbortSignal): Promise<void>;
 }
@@ -224,6 +229,7 @@ export function registerTrcustomsRoutes(
     app: FastifyInstance,
     context: Context,
     options: TrcustomsOptions,
+    loadHeldBack: LoadHeldBack,
     unplayable: Unplayable | null = null,
 ): TrcustomsRoutes {
     const { fetch } = context;
@@ -231,10 +237,22 @@ export function registerTrcustomsRoutes(
     const levels = jsonCache<CustomLevelDetails>(context.now);
     const images = imageCache();
 
-    /** A level with what the checks found of its newest file (unplayable.ts), which changes more often than the caches. */
-    const marked = <T extends CustomLevelSummary>(level: T): T => {
-        const reason = unplayable?.reasonFor(level.id, level.file?.id);
-        return reason === undefined ? level : { ...level, unplayable: reason };
+    /**
+     * A level with whether it is offered: what the list of levels held back
+     * says (held-back.ts), or else what the checks found of its newest file
+     * (unplayable.ts). Both change more often than the caches.
+     */
+    const marked = <T extends CustomLevelSummary>(level: T, list: HeldBackList): T => {
+        const verdict = unplayable?.reasonFor(level.id, level.file?.id);
+        const held = heldBack(list, level.id) ?? (verdict === undefined ? undefined : heldByVerdict(list, level.file!.id, verdict));
+        const note = noteOn(list, level.id);
+        const refused = verdict ?? (held?.on === 'all' ? held.page : undefined);
+        return {
+            ...level,
+            ...(refused === undefined ? {} : { unplayable: refused }),
+            ...(held === undefined ? {} : { held }),
+            ...(note === undefined ? {} : { note }),
+        };
     };
 
     app.get<{ Querystring: { game?: string; page?: string; sort?: string; search?: string } }>(
@@ -270,7 +288,8 @@ export function registerTrcustomsRoutes(
                     total: count(body.total_count),
                 };
             });
-            return { ...listed, levels: listed.levels.map(marked) };
+            const held = await loadHeldBack();
+            return { ...listed, levels: listed.levels.map((level) => marked(level, held)) };
         },
     );
 
@@ -288,11 +307,48 @@ export function registerTrcustomsRoutes(
             return detailsOf(body, options);
         });
 
+    const offer = async (id: number) => marked(await describe(id), await loadHeldBack());
+
     app.get<{ Params: { id: string } }>('/api/trcustoms/levels/:id', async (request, reply): Promise<CustomLevelDetails> => {
         const id = parseId(request.params.id, 'level');
         reply.header('cache-control', 'private, max-age=120');
-        return marked(await describe(id));
+        return offer(id);
     });
+
+    /** Every version of a level's archive, by id. Asked for again after a while, as authors add some; the answer from before serves meanwhile. */
+    const heldFiles = new Map<number, { at: number; ids: Promise<ReadonlySet<number>> }>();
+    const filesOf = (levelId: number): Promise<ReadonlySet<number>> => {
+        const known = heldFiles.get(levelId);
+        if (known !== undefined && context.now() - known.at < HELD_FILES_TTL_MS) return known.ids;
+        const asked = (async () => {
+            const response = await call(fetch, UPSTREAM, new URL(`/api/levels/${levelId}/`, options.baseUrl));
+            // Gone from TRCustoms, and its files with it.
+            if (response.status === 404) return new Set<number>();
+            const body = response.ok ? await readJson(response, UPSTREAM) : null;
+            if (!isRecord(body)) throw new Error(`TRCustoms answered HTTP ${response.status}`);
+            const files = Array.isArray(body.files) ? body.files : [];
+            return new Set([body.last_file, ...files].map((file) => fileOf(file)?.id).filter((id) => id !== undefined));
+        })();
+        const entry = { at: context.now(), ids: known === undefined ? asked : asked.catch(() => known.ids) };
+        heldFiles.set(levelId, entry);
+        asked.catch((error: unknown) => {
+            app.log.warn(`held back: the files of level ${levelId} are not known: ${(error as Error).message}`);
+            if (known === undefined) heldFiles.delete(levelId);
+            else entry.at = known.at;
+        });
+        return known?.ids ?? entry.ids;
+    };
+
+    /** Refuses the archives of levels held back everywhere, which an older page or a device with a list of its own may still ask for. */
+    const refuseHeld = async (fileId: number): Promise<void> => {
+        const list = await loadHeldBack();
+        await Promise.all(
+            heldEverywhere(list).map(async (levelId) => {
+                const files = await filesOf(levelId).catch(() => null);
+                if (files?.has(fileId)) throw new HttpError(403, 'held_back', heldBack(list, levelId)!.page);
+            }),
+        );
+    };
 
     // A player's conversion of this file said TRX cannot play it. The
     // server checks for itself before the lists say so (unplayable.ts).
@@ -347,7 +403,9 @@ export function registerTrcustomsRoutes(
     };
 
     app.get<{ Params: { id: string } }>('/api/trcustoms/files/:id', async (request, reply) => {
-        const link = await storageLink(parseId(request.params.id, 'file'));
+        const fileId = parseId(request.params.id, 'file');
+        await refuseHeld(fileId);
+        const link = await storageLink(fileId);
         const controller = new AbortController();
         const timer = setTimeout(() => controller.abort(), STORAGE_TIMEOUT_MS);
         // A player who stops the download stops it here too.
@@ -395,5 +453,5 @@ export function registerTrcustomsRoutes(
         await pipeline(Readable.fromWeb(file.body as unknown as WebReadableStream<Uint8Array>), limit, createWriteStream(to));
     };
 
-    return { describe, download };
+    return { describe, offer, download };
 }

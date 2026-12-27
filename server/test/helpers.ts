@@ -69,6 +69,9 @@ export async function makeFixture(): Promise<Fixture> {
     for (const version of ['2.0.2-9-gfeed123', '2.0.2-70-g5d37bc8', '2.0.2-69-g0f00260']) await put(join(tenEnginesDir, version, 'TombEngine.wasm'), Buffer.from([0, 97, 115, 109]));
     await mkdir(join(tenEnginesDir, '.coming'), { recursive: true });
 
+    // No level held back; held-back.test.ts has lists of its own.
+    await put(join(dataDir, 'held-back.json'), '{}');
+
     await put(join(staticDir, 'index.html'), INDEX_HTML);
     await put(join(staticDir, 'assets', 'index-abc123.js'), 'console.log("app");');
     await put(join(staticDir, 'sw.js'), 'self.addEventListener("fetch", () => {});');
@@ -105,6 +108,7 @@ export function testConfig(fixture: Fixture, overrides: Partial<Config> = {}): C
         statsGeoUrl: '',
         checkerPath: join(fixture.root, 'no-checker.mjs'),
         unplayableDir: join(fixture.root, 'unplayable'),
+        heldBackFile: join(fixture.dataDir, 'held-back.json'),
         packagesDir: join(fixture.root, 'packages'),
         packagesMaxBytes: 1024 ** 3,
         ...overrides,

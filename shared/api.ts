@@ -118,11 +118,30 @@ export interface CustomLevelSummary {
     /** The newest version of its archive; null when it has none. */
     file: CustomLevelFile | null;
     /**
-     * Why TRX cannot play that archive, as the server's converter found when
+     * Why that archive cannot be played, as the server's converter found when
      * a player's conversion said so (POST /api/trcustoms/levels/:id/unplayable
-     * with { fileId }); absent when nothing says so.
+     * with { fileId }), or why the level is not offered; absent when nothing
+     * says so. For devices that know nothing of `held`.
      */
     unplayable?: string;
+    /** Set where the level is not offered, everywhere or on phones (server/held-back.json). */
+    held?: HeldBack;
+    /** Something to know about it before playing, such as that nobody plays it online. */
+    note?: LevelRemark;
+}
+
+/** What to say about a level: a few words on its card, and a sentence on its page. */
+export interface LevelRemark {
+    card: string;
+    page: string;
+}
+
+/** Why a level is not offered. */
+export interface HeldBack extends LevelRemark {
+    /** Where: on every device, or on those with neither a keyboard nor a mouse. */
+    on: 'all' | 'phone';
+    /** The file it is about, when it is not about every version of the level. */
+    fileId?: number;
 }
 
 export interface CustomLevelFile {

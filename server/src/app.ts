@@ -34,6 +34,7 @@ import { isStatsHost, registerStatsRoutes } from './stats/routes.ts';
 import { createStats, type LevelInfo, type Stats } from './stats/stats.ts';
 import { StatsStore } from './stats/store.ts';
 import type { Fetch } from './upstream.ts';
+import { createHeldBack } from './held-back.ts';
 import { loadChecker, Unplayable, type Checker } from './unplayable.ts';
 
 export interface AppDeps {
@@ -208,7 +209,8 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
     });
     app.addHook('onReady', async () => unplayable.start());
     app.addHook('onClose', async () => unplayable.stop());
-    trcustoms = registerTrcustomsRoutes(app, context, { baseUrl: config.trcustomsUrl, mediaUrl: config.trcustomsMediaUrl, tenGames: config.tenGames }, unplayable);
+    const heldBack = createHeldBack(config.heldBackFile, app.log);
+    trcustoms = registerTrcustomsRoutes(app, context, { baseUrl: config.trcustomsUrl, mediaUrl: config.trcustomsMediaUrl, tenGames: config.tenGames }, heldBack, unplayable);
     // Levels converted here for devices that cannot run the converter.
     const packages = new LevelPackages({
         dir: config.packagesDir,
@@ -222,11 +224,7 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
     });
     app.addHook('onReady', async () => packages.start());
     app.addHook('onClose', async () => packages.stop());
-    registerPackageRoutes(app, packages, async (id) => {
-        const level = await trcustoms!.describe(id);
-        const reason = unplayable.reasonFor(level.id, level.file?.id);
-        return reason === undefined ? level : { ...level, unplayable: reason };
-    });
+    registerPackageRoutes(app, packages, (id) => trcustoms!.offer(id));
     describeLevel = async (id) => {
         const { name, authors, game, cover } = await trcustoms!.describe(id);
         return { name, authors, game: game === 'ten' ? null : game, cover };
