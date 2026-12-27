@@ -25,6 +25,7 @@ data/
       TombEngine.wasm
       TombEngine.data
       LICENSE
+  held-back.json          optional: the levels not offered, and why
 ```
 
 ## Engine builds
@@ -155,10 +156,41 @@ Engine builds, flyby levels and the ring's objects go to everyone.
 | `TRCUSTOMS_URL` | `https://trcustoms.org` | The TRCustoms the custom levels browser lists. The server asks it for levels and streams their archives, since TRCustoms sends no CORS headers. |
 | `TRCUSTOMS_MEDIA_URL` | `https://data.trcustoms.org/media` | Where TRCustoms keeps its screenshots. The server passes them on, as their missing CORP header keeps a cross-origin isolated page from showing them, and keeps the latest 64 MB in memory. |
 | `TEN_GAMES` | off | `1` offers the games made with TombEngine: a TEN tab beside TR1, TR2 and TR3. Off, no player sees them. |
+| `HELD_BACK_FILE` | `$DATA_DIR/held-back.json` | The levels not offered, and why: see below. |
 | `CHECKER_PATH` | `./server-dist/checker/check.mjs` | The converter as a Node script (`pnpm build` makes it). When a player's conversion says TRX cannot play a TRCustoms level, the server downloads that file and runs this on it, one level at a time, before the lists grey the level out. Without it, such reports are passed over. |
+| `TEN_CHECKER_PATH` | `./server-dist/checker/check-ten.mjs` | The same for games made with TombEngine. |
 | `UNPLAYABLE_DIR` | `$DATA_DIR/unplayable` | Where the verdicts on reported levels (`checks.json`) and the archive being checked are kept. |
 
 Paths are relative to the directory the server starts in.
+
+## held-back.json
+
+The levels Tombs Nexus does not offer. The server reads the file again when it
+changes, so holding a level back, or offering it again, needs no new version
+and no restart; browsers follow within two minutes. Without the file, the list
+that comes with the server counts (`server/held-back.json`), which is also the
+place to start from.
+
+```json
+{
+  "reasons": { "keyboard": { "card": "Needs a keyboard", "page": "This game uses keys that …" } },
+  "games": {
+    "3808": { "why": "rights" },
+    "3930": { "why": "keyboard", "on": "phone" },
+    "3922": { "note": "online" }
+  }
+}
+```
+
+- `games` goes by TRCustoms' number of the level. `why` names the reason it is
+  held back for. With `"on": "phone"` only phones and tablets without a keyboard
+  go without it. `note` names a reason to show beside a level that is offered.
+- `reasons` has a few words for the card and a sentence for the page. Those of
+  the server's own list need not be repeated; the same name replaces one.
+- A level held back everywhere is not handed out by the server either. One that a
+  player already has still plays.
+- A mistake in the file changes nothing: the last list that could be read stays,
+  and the log says what is wrong.
 
 ## Signing in
 

@@ -122,6 +122,13 @@ menu, store sign-in and offline support.
   kept the way TRX's are, for the cloud to read later. Some games never save,
   so the menus speak of saves only once there are some. When the browser takes
   the graphics away, the game goes on from the newest save with one press.
+  The readme and other documents an author sent along stay with the game and
+  open from its page, for some allow passing a game on only with them. A new
+  version of the converter is offered only for the games it makes better.
+- **Games held back.** `held-back.json` on the server names the levels Tombs
+  Nexus does not offer, everywhere or only on phones without a keyboard, and
+  the words players read in place of the download. It counts as soon as it
+  changes. The levels the converter found unplayable look the same.
 - **Custom levels play on their own.** A custom level's session holds only
   the level and what it borrows from the game it builds on (its title and
   home levels, music, sounds and videos), and the engine's own copies of
