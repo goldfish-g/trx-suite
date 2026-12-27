@@ -7,8 +7,9 @@ vi.mock('./reserve', () => ({
     isThereRoom: async (bytes: number) => {
         device.probes++;
         await new Promise((resolve) => setTimeout(resolve, 5));
-        return bytes <= device.free;
+        return bytes <= device.free || device.assumed;
     },
+    doubtRoom: () => void (device.assumed = false),
 }));
 
 /** A device with so much room, as Chromium's files and databases find it. */
@@ -19,6 +20,8 @@ const device = {
     probes: 0,
     /** Whether something else takes the room before the journal gets it. */
     gone: false,
+    /** Whether room is taken for granted, as the browser refuses the files that would tell. */
+    assumed: false,
     /** Whether the browser cannot open its databases, room or not. */
     broken: false,
     giveUp() {
@@ -40,7 +43,7 @@ async function page() {
 
 beforeEach(() => {
     vi.useFakeTimers();
-    Object.assign(device, { free: 0, reserve: 0, journals: 0, probes: 0, gone: false, broken: false });
+    Object.assign(device, { free: 0, reserve: 0, journals: 0, probes: 0, gone: false, broken: false, assumed: false });
     marks = new Map();
     locked = Promise.resolve();
     vi.stubGlobal('localStorage', {
@@ -154,6 +157,17 @@ describe('storage after a full device', () => {
         await vi.advanceTimersByTimeAsync(10_000);
         await expect(library).rejects.toThrow('Internal error opening backing store.');
         expect(useStorageFull.getState().full).toBe(false);
+    });
+
+    it('waits when room taken for granted was none, as after a restart of the browser on a device still full', async () => {
+        const { noteStorageHurt, storageMendedAtLast, useStorageFull } = await page();
+        Object.assign(device, { assumed: true, broken: true });
+        noteStorageHurt();
+        const library = storageMendedAtLast();
+        expect(await settled(library, 100)).toBe('waiting');
+        expect(useStorageFull.getState().full).toBe(true);
+        Object.assign(device, { free: 100 * MB, broken: false });
+        expect(await settled(library, 10_000)).toBe('done');
     });
 
     it('looks for room less and less often', async () => {
