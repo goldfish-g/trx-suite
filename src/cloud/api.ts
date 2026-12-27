@@ -1,9 +1,12 @@
-// The server's cloud routes (server/src/cloud-routes.ts).
+// The server's cloud routes (server/src/cloud-routes.ts), which each kind of
+// game has for itself (CLOUD_PATHS).
 
 import type { ApiError } from '../../shared/api.ts';
 import {
-    CLOUD_KINDS_HEADER,
+    CLOUD_PATHS,
     type CloudIndex,
+    type CloudLevel,
+    type CloudProfile,
     type CloudSaves,
     type CloudSettings,
     type PutLevelRequest,
@@ -11,7 +14,7 @@ import {
     type PutSavesRequest,
     type SavesConflict,
 } from '../../shared/cloud.ts';
-import { CLOUD_KINDS, supportedOnly, type SupportedGame, type SupportedIndex, type SupportedLevel, type SupportedProfile } from './types';
+import type { EngineKind } from '../../shared/kinds.ts';
 
 export class CloudError extends Error {
     readonly status: number;
@@ -35,11 +38,10 @@ export class SavesConflictError extends Error {
 /** The request never reached the server: offline, or the server is down. */
 export class CloudUnreachableError extends Error {}
 
-async function call(path: string, init: Omit<RequestInit, 'headers'> & { headers?: Record<string, string> } = {}): Promise<Response> {
-    const headers = { ...init.headers, [CLOUD_KINDS_HEADER]: CLOUD_KINDS.join(',') };
+async function call(path: string, init: RequestInit = {}): Promise<Response> {
     let response: Response;
     try {
-        response = await fetch(path, { ...init, headers, credentials: 'same-origin', cache: 'no-store' });
+        response = await fetch(path, { ...init, credentials: 'same-origin', cache: 'no-store' });
     } catch (error) {
         if (init.signal?.aborted) throw error;
         throw new CloudUnreachableError('The server is out of reach.');
@@ -60,44 +62,53 @@ async function json<T>(path: string, method = 'GET', body?: unknown, signal?: Ab
     return (await response.json()) as T;
 }
 
-export function putCloudSettings(settings: CloudSettings): Promise<CloudSettings> {
-    return json('/api/cloud/settings', 'PUT', settings);
+export function putCloudSettings(settings: CloudSettings, signal?: AbortSignal): Promise<CloudSettings> {
+    return json(`${CLOUD_PATHS.trx}/settings`, 'PUT', settings, signal);
 }
 
-export async function fetchCloudIndex(signal?: AbortSignal): Promise<SupportedIndex> {
-    return supportedOnly(await json<CloudIndex>('/api/cloud', 'GET', undefined, signal));
+/** What the cloud holds of a kind of game, or null from a server that keeps none of that kind. */
+export async function fetchCloudIndex(kind: EngineKind, signal?: AbortSignal): Promise<CloudIndex | null> {
+    try {
+        return await json<CloudIndex>(CLOUD_PATHS[kind], 'GET', undefined, signal);
+    } catch (error) {
+        if (error instanceof CloudError && error.status === 404) return null;
+        throw error;
+    }
 }
 
-export function putCloudProfile(profile: PutProfileRequest<SupportedGame>, signal?: AbortSignal): Promise<SupportedProfile> {
-    return json(`/api/cloud/profiles/${encodeURIComponent(profile.id)}`, 'PUT', profile, signal);
+export function putCloudProfile(profile: PutProfileRequest, signal?: AbortSignal): Promise<CloudProfile> {
+    return json(`${CLOUD_PATHS[profile.engineKind ?? 'trx']}/profiles/${encodeURIComponent(profile.id)}`, 'PUT', profile, signal);
 }
 
-export async function deleteCloudProfile(id: string): Promise<SupportedIndex> {
-    return supportedOnly(await json<CloudIndex>(`/api/cloud/profiles/${encodeURIComponent(id)}`, 'DELETE'));
+export function deleteCloudProfile(kind: EngineKind, id: string, signal?: AbortSignal): Promise<CloudIndex> {
+    return json(`${CLOUD_PATHS[kind]}/profiles/${encodeURIComponent(id)}`, 'DELETE', undefined, signal);
 }
 
-export function putCloudLevel(level: PutLevelRequest<SupportedGame>): Promise<SupportedLevel> {
-    return json(`/api/cloud/levels/${encodeURIComponent(level.mod)}`, 'PUT', level);
+export function putCloudLevel(level: PutLevelRequest, signal?: AbortSignal): Promise<CloudLevel> {
+    return json(`${CLOUD_PATHS[level.engineKind ?? 'trx']}/levels/${encodeURIComponent(level.mod)}`, 'PUT', level, signal);
 }
 
-export async function deleteCloudTitle(title: string): Promise<SupportedIndex> {
-    return supportedOnly(await json<CloudIndex>(`/api/cloud/titles/${encodeURIComponent(title)}`, 'DELETE'));
+export function deleteCloudTitle(kind: EngineKind, title: string): Promise<CloudIndex> {
+    return json(`${CLOUD_PATHS[kind]}/titles/${encodeURIComponent(title)}`, 'DELETE');
 }
 
-export function putCloudSaves(profileId: string, mod: string, request: PutSavesRequest, signal?: AbortSignal): Promise<CloudSaves> {
-    return json(`/api/cloud/saves/${encodeURIComponent(profileId)}/${encodeURIComponent(mod)}`, 'PUT', request, signal);
+export function putCloudSaves(kind: EngineKind, profileId: string, mod: string, request: PutSavesRequest, signal?: AbortSignal): Promise<CloudSaves> {
+    return json(`${CLOUD_PATHS[kind]}/saves/${encodeURIComponent(profileId)}/${encodeURIComponent(mod)}`, 'PUT', request, signal);
 }
 
-export async function putCloudFile(hash: string, bytes: Uint8Array, signal?: AbortSignal): Promise<void> {
-    await call(`/api/cloud/files/${hash}`, {
+/** Sends a save file: TombEngine's gzipped, as they are large and mostly empty, where the browser can. */
+export async function putCloudFile(kind: EngineKind, hash: string, bytes: Uint8Array, signal?: AbortSignal): Promise<void> {
+    const contents = bytes as Uint8Array<ArrayBuffer>;
+    const gzipped = kind === 'ten' && typeof CompressionStream !== 'undefined';
+    await call(`${CLOUD_PATHS[kind]}/files/${hash}`, {
         method: 'PUT',
         signal,
-        headers: { 'Content-Type': 'application/octet-stream' },
-        body: bytes as Uint8Array<ArrayBuffer>,
+        headers: { 'Content-Type': 'application/octet-stream', ...(gzipped ? { 'Content-Encoding': 'gzip' } : {}) },
+        body: gzipped ? await new Response(new Blob([contents]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer() : contents,
     });
 }
 
-export async function fetchCloudFile(hash: string, signal?: AbortSignal): Promise<Uint8Array> {
-    const response = await call(`/api/cloud/files/${hash}`, { signal });
+export async function fetchCloudFile(kind: EngineKind, hash: string, signal?: AbortSignal): Promise<Uint8Array> {
+    const response = await call(`${CLOUD_PATHS[kind]}/files/${hash}`, { signal });
     return new Uint8Array(await response.arrayBuffer());
 }

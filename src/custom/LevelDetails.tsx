@@ -19,7 +19,7 @@ import { ProgressBar } from '../ui/ProgressBar';
 import { Prompt, PromptBar } from '../ui/Prompt';
 import { useAccount } from '../account/store';
 import { cloudLevelFor, deleteFromCloud, useCloud } from '../cloud/sync';
-import { cloudLevelOf, cloudProfilesOf } from '../cloud/view';
+import { cloudKey, cloudLevelOf, cloudProfilesOf } from '../cloud/view';
 import { installFromCloud, installFromTrcustoms, playCustomLevel, redownloadCustomLevel, removeCustomLevel } from './actions';
 import { gainsFromConverting } from './converted';
 import { fetchLevelDetails } from './api';
@@ -35,8 +35,8 @@ interface Props {
     summary?: CustomLevelSummary;
     /** Or a level in the library, by its game data id. */
     recordId?: string;
-    /** Or a level the cloud lists, added on another device, by its mod. */
-    cloudMod?: string;
+    /** Or a level the cloud lists, added on another device, by its key (cloudKey). */
+    cloudEntryKey?: string;
     onClose(): void;
 }
 
@@ -45,7 +45,7 @@ export function installedCopy(gamedata: readonly GameDataRecord[], levelId: numb
     return gamedata.filter((record) => record.source.kind === 'trcustoms' && record.source.levelId === levelId).at(-1);
 }
 
-export function LevelDetails({ summary: given, recordId, cloudMod, onClose }: Props) {
+export function LevelDetails({ summary: given, recordId, cloudEntryKey, onClose }: Props) {
     const panel = useRef<HTMLDivElement>(null);
     const info = useRef<HTMLDivElement>(null);
     const main = useRef<HTMLDivElement>(null);
@@ -56,18 +56,18 @@ export function LevelDetails({ summary: given, recordId, cloudMod, onClose }: Pr
     const phone = useIsPhone();
 
     // A level from the cloud shows what the cloud kept of it, until it is downloaded.
-    const cloudEntry = cloudMod !== undefined ? cloudIndex?.levels.find((level) => level.mod === cloudMod) : undefined;
+    const cloudEntry = cloudEntryKey !== undefined ? cloudIndex?.levels.find((level) => cloudKey(level) === cloudEntryKey) : undefined;
     const summary = given ?? cloudEntry?.summary;
     const record =
         recordId !== undefined
             ? gamedata.find((candidate) => candidate.id === recordId)
             : summary !== undefined
               ? installedCopy(gamedata, summary.id)
-              : cloudMod !== undefined
-                ? gamedata.find((candidate) => candidate.layout !== 'game' && candidate.mod === cloudMod)
+              : cloudEntry !== undefined
+                ? gamedata.find((candidate) => candidate.layout !== 'game' && cloudLevelOf(cloudIndex, candidate) === cloudEntry)
                 : undefined;
-    const listed = cloudEntry ?? (record !== undefined ? cloudLevelOf(cloudIndex, record) : summary !== undefined ? cloudLevelFor(summary.id) : undefined);
-    const cloudProfiles = listed === undefined ? 0 : cloudProfilesOf(cloudIndex, listed.mod).length;
+    const listed = cloudEntry ?? (record !== undefined ? cloudLevelOf(cloudIndex, record) : summary !== undefined ? cloudLevelFor(summary.game === 'ten' ? 'ten' : 'trx', summary.id) : undefined);
+    const cloudProfiles = listed === undefined ? 0 : cloudProfilesOf(cloudIndex, listed.mod, listed.engineKind).length;
     const stored = record === undefined ? undefined : levelInfo[record.id];
     const levelId = summary?.id ?? (record?.source.kind === 'trcustoms' ? record.source.levelId : listed?.source.kind === 'trcustoms' ? listed.source.levelId : null);
 
@@ -348,8 +348,8 @@ export function LevelDetails({ summary: given, recordId, cloudMod, onClose }: Pr
                                 onPress={() => {
                                     setConfirmCloud(false);
                                     void run(async () => {
-                                        await deleteFromCloud(listed.mod);
-                                        if (record === undefined && cloudMod !== undefined) onClose();
+                                        await deleteFromCloud(listed.engineKind ?? 'trx', listed.mod);
+                                        if (record === undefined && cloudEntryKey !== undefined) onClose();
                                     });
                                 }}
                             />

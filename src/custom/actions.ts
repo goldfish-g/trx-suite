@@ -3,8 +3,9 @@
 // current TRX from the TRX Level Converter as it comes in.
 
 import type { CustomLevelDetails, CustomLevelFile, CustomLevelSummary } from '../../shared/api.ts';
+import type { CloudLevel } from '../../shared/cloud.ts';
+import type { EngineKind } from '../../shared/kinds.ts';
 import { adoptCloudProfiles, areSavesInCloud, cloudLevelFor } from '../cloud/sync';
-import type { SupportedLevel } from '../cloud/types';
 import { importGameData, importTenGame, redownloadGameData, removeGameData } from '../gamedata/imports';
 import { LayoutError, loneLevelPath } from '../gamedata/layout';
 import { putLevelInfo } from '../gamedata/store';
@@ -43,6 +44,21 @@ async function keepLevelInfo(gamedataId: string, level: CustomLevelSummary | Cus
 }
 
 /**
+ * What to download for a level: as the cloud lists it, for one the player
+ * added before, or else its newest archive.
+ */
+function choose(kind: EngineKind, level: CustomLevelSummary | CustomLevelDetails): { listed: CloudLevel | undefined; file: CustomLevelFile } {
+    const listed = cloudLevelFor(kind, level.id);
+    const source = listed?.source.kind === 'trcustoms' ? listed.source : null;
+    if (source !== null) {
+        const sizeBytes = level.file?.id === source.fileId ? level.file.sizeBytes : (source.sizeBytes ?? 0);
+        return { listed, file: { id: source.fileId, version: source.version, sizeBytes, url: trcustomsFileUrl(source.fileId) } };
+    }
+    if (level.file === null) throw new Error('TRCustoms has no archive for this level.');
+    return { listed, file: level.file };
+}
+
+/**
  * Downloads a level's newest archive from TRCustoms, to convert and keep. A
  * level the player added before, on this device or another, comes back as
  * the cloud lists it, as the version its saves were made in and in the same
@@ -51,18 +67,7 @@ async function keepLevelInfo(gamedataId: string, level: CustomLevelSummary | Cus
 export async function installFromTrcustoms(level: CustomLevelSummary | CustomLevelDetails): Promise<GameDataRecord> {
     if (level.game === null) throw new Error(`This level is for ${level.engineName}, which TRX does not play.`);
     if (level.game === 'ten') return installTenGame(level);
-    const listed = cloudLevelFor(level.id);
-    const source = listed?.source.kind === 'trcustoms' ? listed.source : null;
-    const file: CustomLevelFile | null =
-        source !== null
-            ? {
-                  id: source.fileId,
-                  version: source.version,
-                  sizeBytes: level.file?.id === source.fileId ? level.file.sizeBytes : (source.sizeBytes ?? 0),
-                  url: trcustomsFileUrl(source.fileId),
-              }
-            : level.file;
-    if (file === null) throw new Error('TRCustoms has no archive for this level.');
+    const { listed, file } = choose('trx', level);
     const record = await importGameData(
         {
             name: listed?.name ?? level.name,
@@ -79,14 +84,13 @@ export async function installFromTrcustoms(level: CustomLevelSummary | CustomLev
     return record;
 }
 
-/** Downloads the newest version of a game made with TombEngine, to convert and keep. */
+/** The same for a game made with TombEngine. */
 async function installTenGame(level: CustomLevelSummary | CustomLevelDetails): Promise<GameDataRecord> {
-    const { file } = level;
-    if (file === null) throw new Error('TRCustoms has no archive for this level.');
+    const { listed, file } = choose('ten', level);
     const record = await importTenGame(
         {
-            name: level.name,
-            mod: trcustomsMod(level),
+            name: listed?.name ?? level.name,
+            mod: listed?.mod ?? trcustomsMod(level),
             source: { kind: 'trcustoms', levelId: level.id, fileId: file.id, version: file.version, url: file.url },
             sizeBytes: file.sizeBytes,
         },
@@ -101,7 +105,7 @@ function trcustomsFileUrl(fileId: number): string {
 }
 
 /** Downloads a level the cloud lists, added on another device, back into the library. */
-export async function installFromCloud(level: SupportedLevel): Promise<GameDataRecord> {
+export async function installFromCloud(level: CloudLevel): Promise<GameDataRecord> {
     const { source } = level;
     if (source.kind === 'upload') {
         throw new Error(`It was added from files (${source.name}) on another device. Add the same files here to play it.`);
@@ -110,8 +114,8 @@ export async function installFromCloud(level: SupportedLevel): Promise<GameDataR
         const summary: CustomLevelSummary = level.summary ?? {
             id: source.levelId,
             name: level.name,
-            game: level.engine === 4 ? null : level.engine,
-            engineName: `TR${level.engine}`,
+            game: level.engineKind === 'ten' ? 'ten' : level.engine === 4 ? null : level.engine,
+            engineName: level.engineKind === 'ten' ? 'TEN' : `TR${level.engine}`,
             authors: [],
             difficulty: null,
             duration: null,
@@ -125,6 +129,8 @@ export async function installFromCloud(level: SupportedLevel): Promise<GameDataR
         };
         return installFromTrcustoms(summary);
     }
+    // No game made with TombEngine is added from an address.
+    if (level.engineKind === 'ten') throw new Error('It was added in a way this version does not know.');
     return importGameData(
         {
             name: level.name,
@@ -223,8 +229,8 @@ const profilesOfLevel = async (record: GameDataRecord) => (await listProfiles())
  */
 export async function playCustomLevel(record: GameDataRecord): Promise<void> {
     let [latest] = await profilesOfLevel(record);
-    if (latest === undefined && record.engineKind !== 'ten') {
-        await adoptCloudProfiles();
+    if (latest === undefined) {
+        await adoptCloudProfiles(record.engineKind ?? 'trx');
         [latest] = await profilesOfLevel(record);
     }
     playProfile(latest ?? (await newCustomProfile(record)));

@@ -1,65 +1,104 @@
-// The cloud sync next to games it knows nothing about, on the device and in
-// the cloud, and next to a server that turns down one entry.
+// The cloud sync over the two kinds of game, each in its place in the cloud
+// and in its library on the device, and what one does to the other.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fakeDb, fakeLibrary, TEN_GAME, TEN_PROFILE, type FakeLibrary } from '../lib/db.fake';
+import type { CloudFile, CloudSaves } from '../../shared/cloud.ts';
+import { fakeDb, fakeLibrary, type FakeLibrary } from '../lib/db.fake';
+import type { SaveFileData } from './idbfs';
 
 let library: FakeLibrary;
-vi.mock('../lib/db', () => fakeDb(() => library));
+let ten: FakeLibrary;
+vi.mock('../lib/db', () => fakeDb(() => library, () => ten));
+
+/** The save files of each profile's storage. */
+let storages: Record<string, SaveFileData[]>;
+vi.mock('./idbfs', async (original) => ({
+    ...(await original<typeof import('./idbfs')>()),
+    isStorageNew: async (root: string) => storages[root] === undefined,
+    readSaveFiles: async (root: string) => storages[root] ?? [],
+    writeSaveFiles: async (root: string, writes: SaveFileData[], deletes: string[]) => {
+        const left = (storages[root] ?? []).filter(({ path }) => !deletes.includes(path) && !writes.some((write) => write.path === path));
+        storages[root] = [...left, ...writes];
+    },
+}));
 
 const STEAM = { provider: 'steam', id: '7656' };
-const profile = (id: string, mod: string) => ({
-    id,
-    name: id,
-    gamedataId: `${mod}-game`,
-    mod,
-    engine: 2,
-    engineVersion: '1.13',
-    storageMods: [],
-    createdAt: '2026-12-01T10:00:00.000Z',
-    updatedAt: '2026-12-01T10:00:00.000Z',
-    lastPlayedAt: null,
-});
-const game = (mod: string) => ({ id: `${mod}-game`, name: mod, mod, engine: 2, layout: 'game', status: 'ready', createdAt: '2026-12-01T10:00:00.000Z' });
+const ACCOUNT = 'steam:7656';
+const dates = { createdAt: '2026-12-01T10:00:00.000Z', updatedAt: '2026-12-01T10:00:00.000Z', lastPlayedAt: null };
+const profile = (id: string, mod: string, more = {}) => ({ id, name: id, gamedataId: `${mod}-game`, title: mod, mod, engine: 2, engineVersion: '1.13', storageMods: [], ...dates, ...more });
+const game = (mod: string) => ({ id: `${mod}-game`, name: mod, mod, engine: 2, layout: 'game', status: 'ready', createdAt: dates.createdAt });
+const JADE = 'custom-the-jade-coin-3939';
+const jadeSource = { kind: 'trcustoms', levelId: 3939, fileId: 9000, version: 1 };
+const jadeGame = { id: 'ten-game', engineKind: 'ten', name: 'The Jade Coin', mod: JADE, layout: 'ten', status: 'ready', source: { ...jadeSource, url: '' }, createdAt: dates.createdAt };
+const jade = (more = {}) => ({ id: 'ten-jade-0001', engineKind: 'ten', name: 'Jade', gamedataId: 'ten-game', title: JADE, mod: JADE, engineVersion: '2.0.2', storageMods: [], ...dates, ...more });
+const saveFile = (text: string, slot = 0): SaveFileData => ({ path: `saves/savegame.${slot}`, bytes: new TextEncoder().encode(text), mtime: 5 });
 
-/** A cloud that filters nothing, as before there was a second kind of game, and refuses profiles by these ids. */
-function fakeCloud(profiles: Record<string, unknown>[], levels: Record<string, unknown>[], refuse: string[] = []) {
-    const requests: { method: string; path: string; kinds: string | null; body: unknown }[] = [];
+interface Place {
+    profiles: Map<string, Record<string, unknown> & { saves: Record<string, CloudSaves> }>;
+    levels: Map<string, Record<string, unknown>>;
+    files: Map<string, Uint8Array<ArrayBuffer>>;
+}
+const emptyPlace = (): Place => ({ profiles: new Map(), levels: new Map(), files: new Map() });
+
+/** A cloud with a place for each kind; without ten, one from before there were two. fail answers a request in its stead. */
+function fakeCloud({ withTen = true, fail = () => undefined }: { withTen?: boolean; fail?: (path: string, method: string, body: Record<string, unknown>) => [number, string] | undefined } = {}) {
+    const places: Record<string, Place> = { trx: emptyPlace(), ten: emptyPlace() };
+    const requests: string[] = [];
     const answer = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
     const fetch = async (path: string, init: RequestInit = {}) => {
+        init.signal?.throwIfAborted();
         const method = init.method ?? 'GET';
-        const body = typeof init.body === 'string' ? (JSON.parse(init.body) as Record<string, unknown>) : undefined;
         if (!path.startsWith('/api/cloud')) return answer({ versions: ['1.13'] });
-        requests.push({ method, path, kinds: new Headers(init.headers).get('x-engine-kinds'), body });
-        if (method === 'PUT' && path.startsWith('/api/cloud/profiles/')) {
-            if (refuse.includes(body!.id as string)) return answer({ error: 'bad_request', message: 'No such thing here.' }, 400);
-            const created = { ...body, saves: {} };
-            profiles.push(created);
-            return answer(created);
+        const isTen = path.startsWith('/api/cloud/ten');
+        const [what, id, mod] = path.slice(isTen ? 15 : 11).split('/').map(decodeURIComponent);
+        const place = places[isTen ? 'ten' : 'trx']!;
+        requests.push(`${isTen ? 'ten ' : ''}${method} ${what || 'index'}`);
+        const body = typeof init.body === 'string' ? (JSON.parse(init.body) as Record<string, unknown>) : {};
+        if (isTen && !withTen) return answer({ error: 'not_found', message: 'Nothing here.' }, 404);
+        const failure = fail(path, method, body);
+        if (failure !== undefined) return answer({ error: failure[1], message: 'No such thing here.' }, failure[0]);
+        if (what === 'files' && method === 'PUT') {
+            const sent = new Response(init.body);
+            const gzipped = new Headers(init.headers).get('content-encoding') === 'gzip';
+            place.files.set(id!, new Uint8Array(await (gzipped ? new Response(sent.body!.pipeThrough(new DecompressionStream('gzip'))) : sent).arrayBuffer()));
+            return answer({});
         }
-        return answer({ account: STEAM, settings: {}, profiles, levels, removedProfiles: {}, removedLevels: {}, usage: { bytes: 0, limitBytes: 1 } });
+        if (what === 'files') return new Response(place.files.get(id!)!);
+        if (what === 'saves') {
+            const saves = { rev: (body.baseRev as number) + 1, updatedAt: 'now', files: body.files as Record<string, CloudFile> };
+            place.profiles.get(id!)!.saves[mod!] = saves;
+            return answer(saves);
+        }
+        if (method === 'PUT') {
+            const kept = what === 'profiles' ? { ...body, saves: place.profiles.get(id!)?.saves ?? {} } : body;
+            (place[what as 'profiles' | 'levels'] as Map<string, unknown>).set(id!, kept);
+            return answer(kept);
+        }
+        const usage = { bytes: 1, limitBytes: 100 };
+        return answer({ account: STEAM, settings: {}, profiles: [...place.profiles.values()], levels: [...place.levels.values()], removedProfiles: {}, removedLevels: {}, usage });
     };
-    return { fetch, requests, sent: () => requests.filter((request) => request.method !== 'GET').map((request) => request.path.split('/').at(-1)) };
+    return { fetch, places, requests };
 }
 
-async function sync(cloud: ReturnType<typeof fakeCloud>, remembered: Record<string, unknown> = {}) {
+async function device(cloud: ReturnType<typeof fakeCloud>) {
     vi.resetModules();
-    const storage = new Map<string, string>(Object.entries({ 'trx-suite:me': { accounts: [STEAM], unlocked: [], providers: {} }, ...remembered }).map(([key, value]) => [key, JSON.stringify(value)]));
+    const storage = new Map<string, string>([['trx-suite:me', JSON.stringify({ accounts: [STEAM], unlocked: [], providers: {} })]]);
     vi.stubGlobal('localStorage', { getItem: (key: string) => storage.get(key) ?? null, setItem: (key: string, value: string) => void storage.set(key, value) });
     vi.stubGlobal('window', { addEventListener: () => {} });
     vi.stubGlobal('navigator', { onLine: true });
     vi.stubGlobal('fetch', cloud.fetch);
-    const { syncCloudNow, useCloud } = await import('./sync');
-    const before = useCloud.getState();
-    await syncCloudNow();
-    return { before, after: useCloud.getState() };
+    return { ...(await import('./sync')), storage };
 }
-
-const cloudTen = { ...TEN_PROFILE, saves: { [TEN_PROFILE.mod]: { rev: 3, updatedAt: '2027-01-11T20:00:00.000Z', files: {} } } };
-const cloudTenLevel = { mod: TEN_GAME.mod, engineKind: 'ten', name: TEN_GAME.name, layout: 'custom', source: { kind: 'trcustoms', levelId: 3939, fileId: 9000, version: 1 }, addedAt: '', updatedAt: '' };
+const played = (id: string, mod: string, save: SaveFileData) => {
+    storages[`/profiles/${id}/${mod}`] = [save];
+    return { storageMods: [mod] };
+};
+const slots = (saves?: CloudSaves) => Object.keys(saves?.files ?? {});
 
 beforeEach(() => {
-    library = fakeLibrary({ gamedata: [game('tr2')], profiles: [profile('lara-0001', 'tr2')] });
+    storages = {};
+    library = fakeLibrary({ gamedata: [game('tr2')], profiles: [profile('lara-0001', 'tr2', played('lara-0001', 'tr2', saveFile('lara')))] });
+    ten = fakeLibrary({ gamedata: [jadeGame], profiles: [jade(played('ten-jade-0001', JADE, saveFile('jade')))] });
     vi.spyOn(console, 'warn').mockImplementation(() => {});
 });
 afterEach(() => {
@@ -68,40 +107,115 @@ afterEach(() => {
 });
 
 describe('the cloud sync', () => {
-    it('syncs its own games beside ones it does not play, and touches none of those', async () => {
-        library = fakeLibrary({
-            gamedata: [game('tr2'), { ...TEN_GAME, status: 'ready' }],
-            profiles: [profile('lara-0001', 'tr2'), { ...TEN_PROFILE, cloud: { account: 'steam:7656' } }],
-        });
-        const kept = { ...library.stores.profiles!.get(TEN_PROFILE.id) };
-        const cloud = fakeCloud([cloudTen], [cloudTenLevel]);
-        const { after } = await sync(cloud);
-        expect(after.status).toBe('synced');
-        expect(cloud.sent()).toEqual(['lara-0001']);
-        expect(cloud.requests.every((request) => request.kinds === 'trx')).toBe(true);
-        expect(after.index?.profiles.map((entry) => entry.id)).toEqual(['lara-0001']);
-        expect(after.index?.levels).toEqual([]);
-        expect(library.stores.profiles!.get(TEN_PROFILE.id)).toEqual(kept);
-        expect(library.stores.gamedata!.get('ten-game')).toEqual({ ...TEN_GAME, status: 'ready' });
+    it('keeps each kind of game in its place, TRX’s first, and shows them together', async () => {
+        const cloud = fakeCloud();
+        const { syncCloudNow, useCloud, storage } = await device(cloud);
+        await syncCloudNow();
+        const { trx, ten: theirs } = cloud.places;
+        expect([...trx!.profiles.keys()]).toEqual(['lara-0001']);
+        expect(trx!.levels.size).toBe(0);
+        expect(theirs!.profiles.get('ten-jade-0001')).toMatchObject({ engineKind: 'ten', title: JADE });
+        expect(theirs!.profiles.get('ten-jade-0001')).not.toHaveProperty('engine');
+        expect(theirs!.levels.get(JADE)).toMatchObject({ engineKind: 'ten', layout: 'custom', source: jadeSource });
+        expect(slots(theirs!.profiles.get('ten-jade-0001')!.saves[JADE])).toEqual(['saves/savegame.0']);
+        expect(new TextDecoder().decode([...theirs!.files.values()][0])).toBe('jade');
+        expect(cloud.requests.findIndex((request) => request.startsWith('ten'))).toBeGreaterThan(cloud.requests.indexOf('PUT saves'));
+        const { status, index } = useCloud.getState();
+        expect(status).toBe('synced');
+        expect(index?.profiles.map((entry) => entry.id)).toEqual(['lara-0001', 'ten-jade-0001']);
+        expect(index?.usage).toEqual({ bytes: 2, limitBytes: 100 });
+        // An earlier version of the app reads the first of these alone.
+        expect(storage.get('trx-suite:cloud')).not.toContain('jade');
+        expect(storage.get('trx-suite:cloud-ten')).toContain('jade');
     });
 
-    it('brings none of their profiles onto a device', async () => {
-        await sync(fakeCloud([cloudTen], [cloudTenLevel]));
-        expect([...library.stores.profiles!.keys()]).toEqual(['lara-0001']);
+    it('brings a game’s saves to another device, once it has the game', async () => {
+        const cloud = fakeCloud();
+        await (await device(cloud)).syncCloudNow();
+        library = fakeLibrary();
+        ten = fakeLibrary({ gamedata: [{ ...jadeGame, id: 'ten-other' }] });
+        storages = {};
+        await (await device(cloud)).syncCloudNow();
+        expect(library.stores.profiles!.size).toBe(0);
+        expect(ten.stores.profiles!.get('ten-jade-0001')).toMatchObject({ engineKind: 'ten', gamedataId: 'ten-other', saved: true, storageMods: [JADE], cloud: { account: ACCOUNT } });
+        expect(storages[`/profiles/ten-jade-0001/${JADE}`]!.map(({ bytes }) => new TextDecoder().decode(bytes))).toEqual(['jade']);
     });
 
-    it('passes over them in what it remembered of the cloud, too', async () => {
-        const index = { account: STEAM, settings: {}, profiles: [cloudTen], levels: [cloudTenLevel], removedProfiles: {}, removedLevels: {}, usage: { bytes: 0, limitBytes: 1 } };
-        const { before } = await sync(fakeCloud([], []), { 'trx-suite:cloud': { account: 'steam:7656', index, lastSyncAt: '2027-01-11T20:00:00.000Z' } });
-        expect(before.index).toMatchObject({ profiles: [], levels: [] });
+    it('syncs TRX’s games with a server from before TombEngine’s, and leaves those alone', async () => {
+        const cloud = fakeCloud({ withTen: false });
+        const { syncCloudNow, useCloud } = await device(cloud);
+        await syncCloudNow();
+        expect(slots(cloud.places.trx!.profiles.get('lara-0001')!.saves.tr2)).toEqual(['saves/savegame.0']);
+        expect(useCloud.getState()).toMatchObject({ status: 'synced', error: null });
+        expect(cloud.requests.filter((request) => request.startsWith('ten'))).toEqual(['ten GET index']);
+        expect(storages[`/profiles/ten-jade-0001/${JADE}`]).toHaveLength(1);
+        expect(ten.stores.profiles!.get('ten-jade-0001')).not.toHaveProperty('cloud');
+    });
+
+    it('takes nothing for deleted when the server went back to before them and on again', async () => {
+        const cloud = fakeCloud();
+        await (await device(cloud)).syncCloudNow();
+        const before = fakeCloud({ withTen: false });
+        before.places.trx = cloud.places.trx!;
+        await (await device(before)).syncCloudNow();
+        await (await device(cloud)).syncCloudNow();
+        expect(storages[`/profiles/ten-jade-0001/${JADE}`]).toHaveLength(1);
+        expect(slots(cloud.places.ten!.profiles.get('ten-jade-0001')!.saves[JADE])).toEqual(['saves/savegame.0']);
+    });
+
+    it('does not let trouble with one kind hold up the other', async () => {
+        const cloud = fakeCloud({ fail: (path) => (path === '/api/cloud' ? [500, 'internal'] : undefined) });
+        const { syncCloudNow, useCloud } = await device(cloud);
+        await syncCloudNow();
+        expect(cloud.places.ten!.profiles.size).toBe(1);
+        expect(useCloud.getState()).toMatchObject({ status: 'error', error: 'No such thing here.' });
+    });
+
+    it('says when the cloud is full, and syncs what there is room for', async () => {
+        ten.stores.profiles!.set('ten-jade-0002', jade({ id: 'ten-jade-0002', ...played('ten-jade-0002', JADE, saveFile('second')) }));
+        const cloud = fakeCloud({ fail: (path, method) => (method === 'PUT' && path.includes('/saves/ten-jade-0001/') ? [413, 'cloud_full'] : undefined) });
+        const { syncCloudNow, useCloud } = await device(cloud);
+        await syncCloudNow();
+        expect(useCloud.getState()).toMatchObject({ status: 'full', error: null });
+        expect(slots(cloud.places.ten!.profiles.get('ten-jade-0002')!.saves[JADE])).toEqual(['saves/savegame.0']);
+        expect(slots(cloud.places.trx!.profiles.get('lara-0001')!.saves.tr2)).toEqual(['saves/savegame.0']);
+        expect(storages[`/profiles/ten-jade-0001/${JADE}`]).toHaveLength(1);
     });
 
     it('carries on past an entry the server turns down, and says so at the end', async () => {
         library = fakeLibrary({ gamedata: [game('tr2'), game('tr3')], profiles: [profile('lara-0001', 'tr2'), profile('lara-0002', 'tr3')] });
-        const cloud = fakeCloud([], [], ['lara-0001']);
-        const { after } = await sync(cloud);
-        expect(cloud.sent().sort()).toEqual(['lara-0001', 'lara-0002']);
-        expect(after.index?.profiles.map((entry) => entry.id)).toEqual(['lara-0002']);
-        expect(after).toMatchObject({ status: 'error', error: 'No such thing here.' });
+        const cloud = fakeCloud({ fail: (_path, _method, body) => (body.id === 'lara-0001' ? [400, 'bad_request'] : undefined) });
+        const { syncCloudNow, useCloud } = await device(cloud);
+        await syncCloudNow();
+        expect([...cloud.places.trx!.profiles.keys()]).toEqual(['lara-0002']);
+        expect(cloud.places.ten!.profiles.size).toBe(1);
+        expect(useCloud.getState()).toMatchObject({ status: 'error', error: 'No such thing here.' });
+    });
+
+    it('makes way for a game at once, whatever it was sending, and changes nothing under it', async () => {
+        const cloud = fakeCloud();
+        const { fetch } = cloud;
+        let reached!: () => void;
+        const stuck = new Promise<void>((resolve) => (reached = resolve));
+        cloud.fetch = async (path, init = {}) => {
+            if (!path.startsWith('/api/cloud/ten/files/') || init.method !== 'PUT') return fetch(path, init);
+            reached();
+            return new Promise((_, reject) => init.signal!.addEventListener('abort', () => reject(init.signal!.reason as Error)));
+        };
+        const { syncCloudNow, stopCloudSync, useCloud } = await device(cloud);
+        const { gameOpened } = await import('../lib/gameOpen');
+        void syncCloudNow();
+        await stuck;
+        const close = gameOpened();
+        await stopCloudSync();
+        expect(useCloud.getState().status).toBe('idle');
+        expect(slots(cloud.places.trx!.profiles.get('lara-0001')!.saves.tr2)).toEqual(['saves/savegame.0']);
+        const { length } = cloud.requests;
+        await syncCloudNow();
+        expect(cloud.requests).toHaveLength(length);
+        close();
+        vi.stubGlobal('fetch', fetch);
+        await syncCloudNow();
+        expect(slots(cloud.places.ten!.profiles.get('ten-jade-0001')!.saves[JADE])).toEqual(['saves/savegame.0']);
     });
 });

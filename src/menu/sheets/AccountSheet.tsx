@@ -174,6 +174,8 @@ function cloudStatusLine(status: ReturnType<typeof useCloud.getState>['status'],
             return 'Offline. Your saves sync once the connection is back.';
         case 'error':
             return `The last sync failed: ${error ?? 'something went wrong'}`;
+        case 'full':
+            return 'Cloud is full. New saves stay on this device only.';
         default:
             return lastSyncAt === null ? 'Not synced yet' : `Synced ${formatWhen(lastSyncAt)}`;
     }
@@ -198,7 +200,7 @@ function CloudSection() {
                 Your profiles and their saves, and the custom levels you add, are kept with this Steam account. Sign in on another device and
                 your profiles come back once their game is there; your custom levels wait under Custom levels → Library to download again.
             </p>
-            <p className={`list__meta ${status === 'error' ? 'notice--error' : ''}`}>
+            <p className={`list__meta ${status === 'error' || status === 'full' ? 'notice--error' : ''}`}>
                 {cloudStatusLine(status, lastSyncAt, error)}
                 {index !== null ? ` · ${formatBytes(index.usage.bytes)} of ${formatBytes(index.usage.limitBytes)} used` : ''}
             </p>
@@ -210,7 +212,7 @@ function CloudSection() {
             {titles.length > 0 ? (
                 <ul className="list">
                     {titles.map((title) => (
-                        <CloudTitleRow key={title.title} title={title} online={online} />
+                        <CloudTitleRow key={title.key} title={title} online={online} />
                     ))}
                 </ul>
             ) : index !== null ? (
@@ -238,7 +240,7 @@ function CloudTitleRow({ title, online }: { title: CloudTitle; online: boolean }
         setBusy(true);
         setProblem(null);
         try {
-            await deleteFromCloud(title.title);
+            await deleteFromCloud(title.engineKind, title.title);
         } catch (failure) {
             setProblem(describeCloudError(failure));
             setBusy(false);

@@ -21,9 +21,15 @@ export async function listTrxGameData(): Promise<TrxGameData[]> {
     return all.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
 }
 
+/** The games made with TombEngine. */
+export async function listTenGameData(): Promise<TenGameData[]> {
+    const records = await ofTen((db) => db.getAll('gamedata'));
+    return records.filter((record) => record.engineKind === 'ten').sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+}
+
 /** The games in the library, TombEngine's among them. */
 export async function listGameData(): Promise<GameDataRecord[]> {
-    const [trx, ten] = await Promise.all([listTrxGameData(), ofTen((db) => db.getAll('gamedata'))]);
+    const [trx, ten] = await Promise.all([listTrxGameData(), listTenGameData()]);
     return [...trx, ...ten].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
 }
 

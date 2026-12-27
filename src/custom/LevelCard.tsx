@@ -4,9 +4,10 @@
 
 import { useEffect, useState, type MouseEvent } from 'react';
 import type { CustomLevelSummary } from '../../shared/api.ts';
+import type { CloudLevel } from '../../shared/cloud.ts';
 import { useAccount } from '../account/store';
 import { deleteFromCloud, describeCloudError } from '../cloud/sync';
-import type { SupportedLevel } from '../cloud/types';
+import { cloudKey } from '../cloud/view';
 import { cancelRedownload, retryImport, type ImportProgress } from '../gamedata/imports';
 import type { GameDataRecord, LevelInfoRecord } from '../gamedata/types';
 import { describeProgress } from '../library/describe';
@@ -207,7 +208,7 @@ export function InstalledCard({ record, info, progress, lastPlayed, inCloud = fa
 }
 
 interface CloudCardProps {
-    level: SupportedLevel;
+    level: CloudLevel;
     /** The profiles the cloud keeps of it. */
     profiles: number;
     lastPlayed: string | null;
@@ -225,8 +226,11 @@ export function CloudCard({ level, profiles, lastPlayed, onDetails, onAddFiles }
     const [confirm, setConfirm] = useState(false);
     const [busy, setBusy] = useState(false);
     const [problem, setProblem] = useState<string | null>(null);
+    const phone = useIsPhone();
     const facts: Facts = level.summary ?? { name: level.name, authors: [], rating: null, difficulty: null, duration: null };
     const { source } = level;
+    // One held back since it was added, or on phones: the saves are safe, but it cannot be had here.
+    const held = source.kind === 'trcustoms' ? heldHere(level.summary, phone, source.fileId) : undefined;
     const size = source.kind === 'trcustoms' ? (source.sizeBytes ?? (level.summary?.file?.id === source.fileId ? level.summary.file.sizeBytes : 0)) : 0;
 
     const run = (task: () => Promise<unknown>) => {
@@ -246,8 +250,8 @@ export function CloudCard({ level, profiles, lastPlayed, onDetails, onAddFiles }
     };
 
     return (
-        <li className={`level-card level-card--installed level-card--cloud ${confirm ? 'level-card--confirm' : ''}`} tabIndex={0} data-scope="" data-record={`cloud:${level.mod}`} onClick={click}>
-            <Shot src={level.summary?.cover ?? null} engine={level.engine} />
+        <li className={`level-card level-card--installed level-card--cloud ${confirm ? 'level-card--confirm' : ''}`} tabIndex={0} data-scope="" data-record={`cloud:${cloudKey(level)}`} onClick={click}>
+            <Shot src={level.summary?.cover ?? null} engine={tabOf(level)} />
             <span className="level-card__badge level-card__badge--cloud">
                 <CloudIcon />
                 In your cloud
@@ -260,7 +264,7 @@ export function CloudCard({ level, profiles, lastPlayed, onDetails, onAddFiles }
                     <span className="level-card__status">Added from {source.name} on another device · {saves}</span>
                 ) : (
                     <span className="level-card__status">
-                        Not on this device · {saves}
+                        {held?.card ?? 'Not on this device'} · {saves}
                         {lastPlayed !== null ? ` · played ${formatWhen(lastPlayed)}` : ''}
                     </span>
                 )}
@@ -275,7 +279,7 @@ export function CloudCard({ level, profiles, lastPlayed, onDetails, onAddFiles }
                             label="Delete"
                             className="prompt--danger"
                             disabled={busy || !online}
-                            onPress={() => run(() => deleteFromCloud(level.mod))}
+                            onPress={() => run(() => deleteFromCloud(level.engineKind ?? 'trx', level.mod))}
                         />
                         <Prompt variant="row" action="back" label="Keep" onPress={() => setConfirm(false)} />
                     </>
@@ -283,7 +287,7 @@ export function CloudCard({ level, profiles, lastPlayed, onDetails, onAddFiles }
                     <>
                         {source.kind === 'upload' ? (
                             <Prompt variant="row" action="confirm" label="Add the files" onPress={onAddFiles} />
-                        ) : (
+                        ) : held !== undefined ? null : (
                             <Prompt
                                 variant="row"
                                 action="confirm"

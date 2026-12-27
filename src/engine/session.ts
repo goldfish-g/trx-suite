@@ -1,7 +1,8 @@
 // Runs a profile: fetches its engine, hands it the game files, and plays
 // until the engine exits.
 
-import { pullSavesForSession, pushSavesForSession } from '../cloud/sync';
+import { pullSavesForSession } from '../cloud/sync';
+import { createPushing } from '../cloud/pushing';
 import { getGameData, listTrxGameData, listGameDataFiles } from '../gamedata/store';
 import type { TrxGameData } from '../gamedata/types';
 import { GAMES, type EngineNumber } from '../games/catalog';
@@ -19,8 +20,6 @@ import { loadEngine } from './load';
 import { prepareStartSettings } from './settings';
 import { EngineStoppedError } from './stopped';
 import type { TrxEngine } from './types';
-
-const PUSH_DELAY_MS = 3000;
 
 /** How many of the engine's last lines of output a session keeps, to tell why it stopped. */
 const KEPT_LINES = 40;
@@ -154,16 +153,10 @@ export async function runSession(options: SessionOptions): Promise<number> {
 
     onStage({ kind: 'starting' });
     let engine: TrxEngine | null = null;
-    // New saves go to the cloud a moment after the game writes them.
-    let pushTimer: ReturnType<typeof setTimeout> | null = null;
-    let pushing: Promise<void> = Promise.resolve();
-    const push = () => {
-        if (pushTimer !== null) clearTimeout(pushTimer);
-        pushTimer = null;
-        pushing = pushing.then(() => pushSavesForSession(profile.id, loadedMods()));
-        void lara.check();
-        return pushing;
-    };
+    const pushing = createPushing(profile.id, () => loadedMods(), {
+        onPush: () => void lara.check(),
+        onFull: () => onSaveNews('cloudFull'),
+    });
     const { adapters, flushNow, loadedMods } = createAdapters({
         profileId: profile.id,
         getEngine: () => {
@@ -217,10 +210,7 @@ export async function runSession(options: SessionOptions): Promise<number> {
                 console.error("[settings] the game's starting settings were not set:", error);
             }
         },
-        onFlushed: () => {
-            if (pushTimer !== null) clearTimeout(pushTimer);
-            pushTimer = setTimeout(() => void push(), PUSH_DELAY_MS);
-        },
+        onFlushed: pushing.soon,
         makeRoom: () => makeRoom(`/engines/${engineVersion}/`),
         onSaveNews,
     });
@@ -243,7 +233,7 @@ export async function runSession(options: SessionOptions): Promise<number> {
 
     // Only once the saves are on the device: what the cloud gets is read back from there.
     const saveAndPush = async () => {
-        if (await flushNow()) await push();
+        if (await flushNow()) await pushing.now();
     };
 
     const started = engine;
@@ -277,6 +267,6 @@ export async function runSession(options: SessionOptions): Promise<number> {
         stopClock?.();
         const kept = await flushNow();
         // The menus sync whatever does not make it in time; the stats get the last of Lara.
-        await Promise.race([Promise.all([kept ? push() : null, lara.check()]), new Promise((resolve) => setTimeout(resolve, 5000))]);
+        await Promise.race([Promise.all([kept ? pushing.now() : null, lara.check()]), new Promise((resolve) => setTimeout(resolve, 5000))]);
     }
 }

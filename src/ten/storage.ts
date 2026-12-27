@@ -28,13 +28,15 @@ export interface TenStorageOptions {
     gameRoot: string;
     /** Called as the first save is there, now or later. */
     onSaved(): void;
+    /** Called each time everything written so far is on the device. */
+    onKept(): void;
     /** Drops something the app can download again, for a save there is no room for. False once nothing is left. */
     makeRoom(): Promise<boolean>;
     /** A save the player made is not on the device, or is after all. */
     onSaveNews(news: SaveNews): void;
 }
 
-export async function openTenStorage({ FS, IDBFS }: TombEngineModule, { profileId, path, gameRoot, onSaved, makeRoom, onSaveNews }: TenStorageOptions): Promise<TenStorage> {
+export async function openTenStorage({ FS, IDBFS }: TombEngineModule, { profileId, path, gameRoot, onSaved, onKept, makeRoom, onSaveNews }: TenStorageOptions): Promise<TenStorage> {
     FS.mkdirTree(path);
     const { mount } = FS.mount(IDBFS, {}, path);
     await readStorage(IDBFS, mount);
@@ -66,7 +68,10 @@ export async function openTenStorage({ FS, IDBFS }: TombEngineModule, { profileI
         mounts: () => [mount],
         profileThere: async () => (await getProfile(profileId)) !== undefined,
         makeRoom,
-        onWritten: tellSaved,
+        onWritten: () => {
+            tellSaved();
+            onKept();
+        },
         onSaveNews,
     });
     keeping.noteRead(mount);

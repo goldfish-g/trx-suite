@@ -4,9 +4,13 @@
 // they were not there. A record of another kind among TRX's is some other
 // version's: everything that reads them passes over it and leaves it as it is.
 
-import { engineKindOf, type TrxGame } from '../../shared/kinds.ts';
+import { engineKindOf, type EngineKind, type TrxGame } from '../../shared/kinds.ts';
 
 /** Whether something kept is about a game TRX plays. */
 export function isTrx<Entry extends { engineKind?: string }>(entry: Entry): entry is Entry & TrxGame {
     return engineKindOf(entry) === 'trx';
+}
+
+export function isOf(kind: EngineKind, entry: { engineKind?: string }): boolean {
+    return engineKindOf(entry) === kind;
 }

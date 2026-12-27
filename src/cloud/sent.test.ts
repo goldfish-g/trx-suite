@@ -10,7 +10,7 @@ vi.hoisted(() => vi.stubGlobal('window', new EventTarget()));
 const ACCOUNT = 'steam:1';
 const PATH = 'saves/tr2/save_tr2_00.dat';
 const device = { files: [] as SaveFileData[], base: undefined as CloudSavesBase | undefined };
-vi.mock('../lib/db', () => ({ getDb: async () => ({ get: async () => device.base }) }));
+vi.mock('../lib/db', () => ({ dbOf: async () => ({ get: async () => device.base }) }));
 vi.mock('./idbfs', async (original) => ({ ...(await original<typeof import('./idbfs')>()), readSaveFiles: async () => device.files }));
 
 const save = (text: string): SaveFileData => ({ path: PATH, bytes: new TextEncoder().encode(text), mtime: 1 });

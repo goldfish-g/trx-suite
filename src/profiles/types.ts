@@ -18,6 +18,8 @@ interface ProfileCommon {
     title?: string;
     /** When it was made or renamed: the newer name wins between devices. */
     updatedAt?: string;
+    /** Set once the profile is in a cloud, which it then syncs with. */
+    cloud?: ProfileCloudLink;
 }
 
 /** A profile of a game TRX plays. */
@@ -26,11 +28,9 @@ export interface TrxProfile extends ProfileCommon {
     engine: EngineNumber;
     /** The engine build the profile plays with, pinned when it was made. */
     engineVersion: string;
-    /** Set once the profile is in a cloud, which it then syncs with. */
-    cloud?: ProfileCloudLink;
 }
 
-/** A profile of a game made with TombEngine, kept in that library, and on this device alone. */
+/** A profile of a game made with TombEngine, kept in that library. */
 export interface TenProfile extends ProfileCommon {
     engineKind: 'ten';
     engine?: undefined;
@@ -38,7 +38,6 @@ export interface TenProfile extends ProfileCommon {
     engineVersion: string;
     /** Whether the player, or the game itself, has saved. Some games never do. */
     saved?: boolean;
-    cloud?: undefined;
 }
 
 export type ProfileRecord = TrxProfile | TenProfile;

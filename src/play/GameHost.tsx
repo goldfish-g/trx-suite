@@ -7,13 +7,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { SITE_TITLE } from '../../shared/site.ts';
-import { cloudSyncSettled } from '../cloud/sync';
+import { stopCloudSync } from '../cloud/sync';
 import { redownloadGameData, resumeInterruptedImports } from '../gamedata/imports';
 import { pushLayer } from '../input/controller';
 import { gameOpened } from '../lib/gameOpen';
 import { closeGame, noteGameShown, offerGameHost, switchGame } from './pages';
 
-/** How long a game waits for a cloud sync under way, which could write its saves as it reads them. */
+/** How long a game waits for a cloud sync under way to end, which could write its saves as it reads them. */
 const SYNC_WAIT_MS = 15_000;
 
 export function GameHost() {
@@ -27,7 +27,7 @@ export function GameHost() {
     useEffect(() => {
         const close = gameOpened();
         let cancelled = false;
-        void Promise.race([cloudSyncSettled(), new Promise((resolve) => setTimeout(resolve, SYNC_WAIT_MS))]).then(() => {
+        void Promise.race([stopCloudSync(), new Promise((resolve) => setTimeout(resolve, SYNC_WAIT_MS))]).then(() => {
             if (!cancelled) setReady(true);
         });
         // A page opened straight into a game carries on with the downloads too.

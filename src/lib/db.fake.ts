@@ -44,6 +44,7 @@ export function fakeLibrary(kept: Record<string, Kept[]> = {}): FakeLibrary {
         for (const each of [...entries(name).keys()]) if (each.startsWith(`${lower[0]}|`)) entries(name).delete(each);
     };
     const objectStore = (name: string) => ({
+        get: (key: unknown) => get(name, key),
         put: (value: Kept) => put(name, value),
         getAll: async () => [...entries(name).values()],
         delete: (key: unknown) => remove(name, key),

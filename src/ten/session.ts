@@ -2,6 +2,8 @@
 // the game's files, and plays until the player leaves. The counterpart of
 // engine/session.ts, with the same stages, so both kinds start alike.
 
+import { createPushing } from '../cloud/pushing';
+import { pullSavesForSession } from '../cloud/sync';
 import type { SaveNews } from '../engine/keeping';
 import type { SessionStage } from '../engine/session';
 import { getGameData, listGameDataFiles } from '../gamedata/store';
@@ -45,6 +47,8 @@ export interface TenSessionOptions {
 const SCALES_KEY = 'trx-suite:ten-scene-scales';
 const SCALE_STAT = 24;
 const SCALE_EVERY_MS = 5000;
+/** How long leaving the game waits for the last saves to go to the cloud. */
+const LAST_PUSH_MS = 5000;
 
 function sceneScales(): Record<string, number> {
     try {
@@ -128,16 +132,25 @@ export async function runTenSession({ profile, resume, canvas, signal, onStage, 
     // The browser takes the graphics away where memory runs short; the engine cannot go on without.
     const onLost = () => stopped('The browser took away the graphics.');
     canvas.addEventListener('webglcontextlost', onLost);
+    const { mod } = profile;
+    const pushing = createPushing(profile.id, () => [mod], { onFull: () => onSaveNews('cloudFull') });
+    // What the cloud gets is read back from the device.
+    const keepAndPush = async () => {
+        if (storage !== null && (await storage.keepNow())) await pushing.now();
+    };
     const onHide = () => {
-        if (document.visibilityState === 'hidden') void storage?.keepNow();
+        if (document.visibilityState === 'hidden') void keepAndPush();
     };
     document.addEventListener('visibilitychange', onHide);
     let stopClock = null as (() => void) | null;
     let stopEscape = null as (() => void) | null;
     let scaleTimer: ReturnType<typeof setInterval> | undefined;
     try {
-        const mod = profile.mod;
         await noteStorageMod(profile.id, mod);
+        onStage({ kind: 'cloud' });
+        await pullSavesForSession(profile.id, mod);
+        signal.throwIfAborted();
+        onStage({ kind: 'starting' });
         storage = await openTenStorage(started, {
             profileId: profile.id,
             path: profileStoragePath(profile.id, mod),
@@ -145,6 +158,7 @@ export async function runTenSession({ profile, resume, canvas, signal, onStage, 
             onSaved: () => {
                 if (profile.saved !== true) void updateProfile(profile.id, { saved: true });
             },
+            onKept: pushing.soon,
             makeRoom: () => makeRoom(`/ten-engines/${loaded.version}/`),
             onSaveNews,
         });
@@ -174,7 +188,8 @@ export async function runTenSession({ profile, resume, canvas, signal, onStage, 
         stopEscape?.();
         // What stopped may still be heard.
         void started.SDL3?.audioContext?.suspend().catch(() => {});
-        await storage?.keepNow();
+        // The menus sync whatever does not make it in time.
+        await Promise.race([keepAndPush(), new Promise((resolve) => setTimeout(resolve, LAST_PUSH_MS))]);
     }
 }
 

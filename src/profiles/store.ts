@@ -25,9 +25,15 @@ export async function listTrxProfiles(): Promise<TrxProfile[]> {
     return (await db.getAll('profiles')).filter(isTrx).sort(byLastPlayed);
 }
 
+/** The profiles of TombEngine's games. */
+export async function listTenProfiles(): Promise<TenProfile[]> {
+    const profiles = await ofTen((db) => db.getAll('profiles'));
+    return profiles.filter((profile) => profile.engineKind === 'ten').sort(byLastPlayed);
+}
+
 /** The profiles, those of TombEngine's games among them. */
 export async function listProfiles(): Promise<ProfileRecord[]> {
-    const [trx, ten] = await Promise.all([listTrxProfiles(), ofTen((db) => db.getAll('profiles'))]);
+    const [trx, ten] = await Promise.all([listTrxProfiles(), listTenProfiles()]);
     return [...trx, ...ten].sort(byLastPlayed);
 }
 
@@ -68,6 +74,7 @@ export async function createProfile(fields: NewProfile): Promise<TrxProfile> {
 export async function createTenProfile(fields: Omit<NewProfile, 'engine'>): Promise<TenProfile> {
     const profile: TenProfile = { ...fields, engineKind: 'ten', id: newTenId(), ...fresh() };
     await putProfile(profile);
+    requestCloudSync();
     return profile;
 }
 
@@ -108,7 +115,7 @@ export async function settleProfileEngines(): Promise<void> {
 
 export async function renameProfile(id: string, name: string): Promise<void> {
     await updateProfile(id, { name, updatedAt: new Date().toISOString() });
-    if (!id.startsWith('ten-')) requestCloudSync();
+    requestCloudSync();
 }
 
 export function markProfilePlayed(id: string): Promise<void> {

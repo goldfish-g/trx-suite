@@ -56,14 +56,15 @@ describe('profiles of TombEngine’s games', () => {
         expect(ten.stores.profiles!.size).toBe(0);
     });
 
-    it('never ask for a cloud sync', async () => {
+    it('ask for a cloud sync when made and when renamed', async () => {
         const { onCloudSyncRequest } = await import('../lib/changes');
         const asked = vi.fn();
         onCloudSyncRequest(asked);
         const { createTenProfile, renameProfile } = await import('../profiles/store');
         const { id } = await createTenProfile(fields);
+        expect(asked).toHaveBeenCalledTimes(1);
         await renameProfile(id, 'Second try');
-        expect(asked).not.toHaveBeenCalled();
+        expect(asked).toHaveBeenCalledTimes(2);
     });
 
     it('are spoken of as saves only once there are some', async () => {

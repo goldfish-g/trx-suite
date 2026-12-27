@@ -50,7 +50,7 @@ afterEach(() => {
 });
 
 const open = (onSaved = () => {}) =>
-    openTenStorage(engine, { profileId: 'ten-1', path: PATH, gameRoot: '/games/jade', onSaved, makeRoom: async () => false, onSaveNews: (kind) => void news.push(kind) });
+    openTenStorage(engine, { profileId: 'ten-1', path: PATH, gameRoot: '/games/jade', onSaved, onKept: () => {}, makeRoom: async () => false, onSaveNews: (kind) => void news.push(kind) });
 const WRITING = 0o1101;
 /** The engine writes one of its files. */
 const write = (name: string, time: number) => {

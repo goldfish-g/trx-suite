@@ -132,7 +132,7 @@ export function PlayScreen() {
                     setNotice(`Connection lost (${reason}). Trying again in ${Math.ceil(waitMs / 1000)} s…`),
                 onSaveNews: (kind: SaveNews) => {
                     if (controller.signal.aborted) return;
-                    readUntil = kind === 'kept' ? 0 : Date.now() + SAVE_NOTE_MS;
+                    if (kind !== 'cloudFull') readUntil = kind === 'kept' ? 0 : Date.now() + SAVE_NOTE_MS;
                     setSaveNews({ kind });
                 },
             };

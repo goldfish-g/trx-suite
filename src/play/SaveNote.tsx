@@ -8,9 +8,10 @@ const TEXTS: Record<SaveNews, string> = {
     full: 'Save not kept. Storage is full.',
     lost: 'Save not kept.',
     kept: 'Save kept.',
+    cloudFull: 'Cloud is full. Save kept on this device only.',
 };
 
-/** One line over the game about a save that is not on the device, or is after all. It goes by itself. */
+/** One line over the game about a save that is not where it should be, or is after all. It goes by itself. */
 export function SaveNote({ news }: { news: { kind: SaveNews } | null }) {
     const [shown, setShown] = useState(news);
     useEffect(() => {
@@ -20,7 +21,7 @@ export function SaveNote({ news }: { news: { kind: SaveNews } | null }) {
     }, [news]);
     return (
         <div className="play__notes" role="status">
-            {shown !== null && <p className={`play__note${shown.kind === 'kept' ? '' : ' play__note--error'}`}>{TEXTS[shown.kind]}</p>}
+            {shown !== null && <p className={`play__note${shown.kind === 'full' || shown.kind === 'lost' ? ' play__note--error' : ''}`}>{TEXTS[shown.kind]}</p>}
         </div>
     );
 }

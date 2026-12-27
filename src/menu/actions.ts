@@ -73,7 +73,7 @@ export async function newGameProfile(record: TrxGameData, name: string): Promise
 export async function playGame(record: TrxGameData, game: OfficialGame): Promise<void> {
     let [latest] = await profilesOf(record.id);
     if (latest === undefined) {
-        await adoptCloudProfiles();
+        await adoptCloudProfiles('trx');
         [latest] = await profilesOf(record.id);
     }
     playProfile(latest ?? (await newGameProfile(record, game.title)));

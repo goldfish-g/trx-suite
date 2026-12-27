@@ -25,12 +25,12 @@ import { installedCopy, LevelDetails } from './LevelDetails';
 import { PoweredBy, useCreditPlace } from './PoweredBy';
 import { useTenOffered } from '../ten/offered';
 import { useCloud } from '../cloud/sync';
-import type { SupportedIndex, SupportedLevel } from '../cloud/types';
+import type { CloudIndex, CloudLevel } from '../../shared/cloud.ts';
 import type { ProfileRecord } from '../profiles/types';
-import { cloudLevelOf, cloudOnlyLevels, cloudProfilesOf } from '../cloud/view';
+import { cloudKey, cloudLevelOf, cloudOnlyLevels, cloudProfilesOf } from '../cloud/view';
 
 type Section = 'installed' | 'browse';
-type Opened = { kind: 'remote'; level: CustomLevelSummary } | { kind: 'installed'; recordId: string } | { kind: 'cloud'; mod: string };
+type Opened = { kind: 'remote'; level: CustomLevelSummary } | { kind: 'installed'; recordId: string } | { kind: 'cloud'; key: string };
 
 const BROWSE_GAMES: readonly CustomLevelGame[] = [1, 2, 3];
 const SECTION_KEY = 'trx-suite:custom-section';
@@ -219,7 +219,7 @@ export function CustomLevels({ onClose }: { onClose(): void }) {
                     : back?.kind === 'installed'
                       ? `[data-record="${back.recordId}"]`
                       : back?.kind === 'cloud'
-                        ? `[data-record="cloud:${back.mod}"]`
+                        ? `[data-record="cloud:${back.key}"]`
                         : null;
             const card = selector === null ? null : root.current?.querySelector<HTMLElement>(selector);
             if (card !== null && card !== undefined) card.focus({ preventScroll: true });
@@ -333,11 +333,11 @@ export function CustomLevels({ onClose }: { onClose(): void }) {
                 ) : (
                     <InstalledGrid
                         records={installed.filter((record) => tabOf(record) === shownGame).reverse()}
-                        cloudLevels={cloudOnly.filter((level) => level.engine === shownGame)}
+                        cloudLevels={cloudOnly.filter((level) => tabOf(level) === shownGame)}
                         cloudIndex={cloudIndex}
                         game={shownGame}
                         onOpen={(record) => setOpened({ kind: 'installed', recordId: record.id })}
-                        onOpenCloud={(level) => setOpened({ kind: 'cloud', mod: level.mod })}
+                        onOpenCloud={(level) => setOpened({ kind: 'cloud', key: cloudKey(level) })}
                         onBrowse={() => setSection('browse')}
                         onAdd={() => setAdding(true)}
                         levelInfo={levelInfo}
@@ -363,7 +363,7 @@ export function CustomLevels({ onClose }: { onClose(): void }) {
                 <LevelDetails
                     summary={opened.kind === 'remote' ? opened.level : undefined}
                     recordId={opened.kind === 'installed' ? opened.recordId : undefined}
-                    cloudMod={opened.kind === 'cloud' ? opened.mod : undefined}
+                    cloudEntryKey={opened.kind === 'cloud' ? opened.key : undefined}
                     onClose={closeDetails}
                 />
             ) : null}
@@ -482,15 +482,15 @@ function BrowseGrid({ query, scroller, gamedata, onOpen, onClearSearch }: Browse
 interface InstalledGridProps {
     records: GameDataRecord[];
     /** Levels the cloud lists that this device has not got. */
-    cloudLevels: SupportedLevel[];
-    cloudIndex: SupportedIndex | null;
+    cloudLevels: CloudLevel[];
+    cloudIndex: CloudIndex | null;
     game: LevelTab;
     levelInfo: ReturnType<typeof useLibrary.getState>['levelInfo'];
     progress: ReturnType<typeof useImports.getState>['progress'];
     lastPlayed(record: GameDataRecord): string | null;
     profilesOf(record: GameDataRecord): ProfileRecord[];
     onOpen(record: GameDataRecord): void;
-    onOpenCloud(level: SupportedLevel): void;
+    onOpenCloud(level: CloudLevel): void;
     onBrowse(): void;
     onAdd(): void;
 }
@@ -540,11 +540,11 @@ function InstalledGrid({ records, cloudLevels, cloudIndex, game, levelInfo, prog
                     </h3>
                     <ul className="level-grid">
                         {cloudLevels.map((level) => {
-                            const profiles = cloudProfilesOf(cloudIndex, level.mod);
+                            const profiles = cloudProfilesOf(cloudIndex, level.mod, level.engineKind);
                             const played = profiles.map((profile) => profile.lastPlayedAt).filter((when): when is string => when !== null).sort().at(-1) ?? null;
                             return (
                                 <CloudCard
-                                    key={level.mod}
+                                    key={cloudKey(level)}
                                     level={level}
                                     profiles={profiles.length}
                                     lastPlayed={played}

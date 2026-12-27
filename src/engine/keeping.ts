@@ -19,9 +19,10 @@ import { DeviceFullError, LOOK_AGAIN_MAX_MS, LOOK_AGAIN_MS } from '../lib/mend';
 
 /**
  * What the player should know of a save: it is not on the device because
- * storage is full, or for a reason unknown; or it is by now, after all.
+ * storage is full, or for a reason unknown; or it is by now, after all. Or
+ * it is on the device alone, as the cloud is full.
  */
-export type SaveNews = 'full' | 'lost' | 'kept';
+export type SaveNews = 'full' | 'lost' | 'kept' | 'cloudFull';
 
 export interface KeepingOptions {
     idbfs(): Idbfs;
