@@ -10,8 +10,9 @@ import type { EngineNumber } from '../games/catalog';
 import { ArchiveError, DamagedArchiveError, readArchive, type ArchiveEntry } from '../lib/archive';
 import { requestCloudSync } from '../lib/changes';
 import { newId } from '../lib/db';
-import { discardPartial, download } from '../lib/download';
+import { discardPartial, download, usingParts } from '../lib/download';
 import { whenNoGame } from '../lib/gameOpen';
+import { askToKeepStorage } from '../lib/room';
 import { reportInstall } from '../stats/report';
 import { reuniteProfiles } from '../profiles/reunite';
 import { isNoRoom, STORAGE_FULL } from '../lib/noRoom';
@@ -132,14 +133,6 @@ function describe(error: unknown, { layout }: GameDataRecord): string {
     return error instanceof Error ? error.message : String(error);
 }
 
-async function requestPersistentStorage(): Promise<void> {
-    try {
-        await navigator.storage?.persist?.();
-    } catch {
-        // The browser keeps the files anyway; it only may clear them under pressure.
-    }
-}
-
 /** Fetches and reads the files, and stores them, which makes the record ready. */
 async function bringIn(record: GameDataRecord, input: ImportInput, signal: AbortSignal): Promise<void> {
     const { id, source } = record;
@@ -248,7 +241,7 @@ async function run(record: GameDataRecord, input: ImportInput, signal: AbortSign
         await discardPartial(resumeKey(id));
         // Fetching one again is no new install.
         if (record.replacing === undefined) reportInstall(record);
-        await requestPersistentStorage();
+        await askToKeepStorage();
         // A custom level for the cloud to list, or a game whose profiles the cloud keeps.
         requestCloudSync();
     } catch (error) {
@@ -292,7 +285,7 @@ function start(record: GameDataRecord, input: ImportInput): void {
         total: input.kind === 'download' ? record.sizeBytes || null : null,
         notice: null,
     });
-    void run(record, input, controller.signal);
+    void usingParts(resumeKey(record.id), () => run(record, input, controller.signal));
 }
 
 /** Adds game data to the library and starts bringing in its files. */

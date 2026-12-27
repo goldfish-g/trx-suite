@@ -41,7 +41,7 @@ import {
     putCloudSettings,
     SavesConflictError,
 } from './api';
-import { readSaveFiles, sha256Hex, writeSaveFiles, type SaveFileData } from './idbfs';
+import { isStorageNew, readSaveFiles, sha256Hex, writeSaveFiles, type SaveFileData } from './idbfs';
 import { mergeSaves } from './merge';
 import type { CloudSavesBase } from './types';
 
@@ -123,6 +123,17 @@ async function putBase(base: CloudSavesBase): Promise<void> {
     await (await getDb()).put('cloudsaves', base);
 }
 
+/**
+ * A storage with nothing in it at all was lost, not emptied by the player.
+ * The game is about to write its settings there, and it would then look like
+ * one whose saves the player deleted, which the cloud would do too. Without
+ * what was last agreed on, saves only ever come back.
+ */
+async function forgetBaseOfLostStorage(profileId: string, mod: string): Promise<void> {
+    if ((await getBase(profileId, mod)) === undefined || !(await isStorageNew(profileStoragePath(profileId, mod)))) return;
+    await (await getDb()).delete('cloudsaves', `${profileId}/${mod}`);
+}
+
 // -------------------------------------------------------------- saves
 
 type SavesOutcome = 'synced' | 'deferred';
@@ -149,7 +160,9 @@ async function syncSaves(
         bytes.set(file.path, file.bytes);
     }
     const stored = await getBase(profile.id, mod);
-    const base = stored?.account === account ? stored.files : {};
+    // A storage with nothing in it at all was lost, not emptied by the player:
+    // the cloud's saves come back instead of going too.
+    const base = stored?.account === account && (files.length > 0 || !(await isStorageNew(root))) ? stored.files : {};
     let theirs: CloudSaves = remote ?? { rev: 0, updatedAt: '', files: {} };
 
     for (let attempt = 0; attempt < 3; attempt++) {
@@ -631,6 +644,7 @@ export async function adoptCloudProfiles(): Promise<void> {
  * few seconds of waiting on the network, and never while writing the saves.
  */
 export async function pullSavesForSession(profileId: string, mod: string, timeoutMs = 6000): Promise<void> {
+    await forgetBaseOfLostStorage(profileId, mod).catch((error: unknown) => console.warn('[cloud] the storage could not be looked at:', error));
     const account = steamAccount();
     if (account === null || !navigator.onLine) return;
     const profile = await getProfile(profileId);

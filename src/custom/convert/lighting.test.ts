@@ -152,6 +152,20 @@ describe('a level for the original program', () => {
         expect(named.notes).toEqual([]);
     });
 
+    it('starts with the contrast of TR2Main where the game comes with one that has a choice (TRCustoms 3926, 3508)', async () => {
+        const library = (text: string): MappedFile => ({ path: 'Game/Engine/TR2Main.dll', data: encoder.encode(`MZ..${text}..`) });
+        const { settings, enforced, notes } = await start([...game(TR2_LEVEL), library('LightingMode')], 2);
+        expect(settings).toEqual({ lighting_contrast: 'medium' });
+        expect(enforced?.lighting_contrast).toBeUndefined();
+        expect(notes).toHaveLength(1);
+        // The builds before light as the original does (2996, 3214), and a file for the registry only counts once it is opened (3556).
+        expect((await start([...game(TR2_LEVEL), library('WaterColor')], 2)).settings).toEqual({ lighting_contrast: 'low' });
+        const registry = { path: 'Game/Engine/SETTINGS.reg', data: encoder.encode('"LightingMode"=dword:00000002') };
+        expect((await start([...game(TR2_LEVEL), library('LightingMode'), registry], 2)).settings).toEqual({ lighting_contrast: 'medium' });
+        const named = await start([...game(TR2_LEVEL), library('LightingMode'), { path: 'Game/cfg/TR2X.json5', data: json({ lighting_contrast: 'high' }) }], 2);
+        expect(named.settings).toEqual({ lighting_contrast: 'high' });
+    });
+
     it('starts as TRX does in Tomb Raider I, and in a Tomb Raider II game made with TRX', async () => {
         const first = await start([{ path: 'Game/tombati.exe', data: executable('1.0.0.1') }, { path: 'Game/data/level1.phd', data: level(0x20) }], 1);
         expect(first.settings).toBeUndefined();

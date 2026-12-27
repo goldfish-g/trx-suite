@@ -158,6 +158,31 @@ describe('the settings a game came with', () => {
         expect(start(cfg, { music_volume: 3, gamma: 5, texture_filter: 'point' })).toMatchObject({ music_volume: 7, gamma: 5, texture_filter: 'point' });
     });
 
+    it('put right a contrast an earlier conversion set too low, but not one the player chose (TRCustoms 3926)', () => {
+        const mark = `${STORAGE}/cfg/starting_settings.version`;
+        const kept = `${STORAGE}/cfg/starting_settings.taken.json5`;
+        const start = (earlier: Record<string, unknown>, contrast: string, withText: boolean) => {
+            const before = JSON.stringify(earlier, null, 2);
+            const fs = memoryFs({
+                [GAME]: JSON.stringify({ lighting_contrast: 'medium', water_color: '#4DFFFF' }, null, 2),
+                [mark]: settingsVersion(before),
+                ...(withText ? { [kept]: before } : {}),
+                [CFG]: JSON.stringify({ lighting_contrast: contrast, water_color: '#80e0ff' }, null, 2),
+            });
+            prepare(fs);
+            return played(fs).lighting_contrast;
+        };
+        for (const withText of [true, false]) {
+            for (const earlier of [{ lighting_contrast: 'low' }, { lighting_contrast: 'low', water_color: '#4DFFFF' }]) {
+                expect(start(earlier, 'low', withText)).toBe('medium');
+                expect(start(earlier, 'high', withText)).toBe('high');
+                expect(start(earlier, 'medium', withText)).toBe('medium');
+            }
+        }
+        // Low from a player who had it from no conversion is theirs.
+        expect(start({ water_color: '#4DFFFF' }, 'low', false)).toBe('low');
+    });
+
     it('leave a game without them, and a settings file that does not parse, as they were', () => {
         const without = memoryFs({});
         prepare(without);

@@ -126,6 +126,23 @@ export async function discardPartial(key: string): Promise<void> {
     await tx.done;
 }
 
+const IN_USE = 'trx-suite-download:';
+
+/**
+ * Runs what downloads with this resume key, and goes on using the parts it
+ * kept. No page of the app takes them for a download that stopped meanwhile.
+ */
+export async function usingParts<T>(resumeKey: string, task: () => Promise<T>): Promise<T> {
+    if (navigator.locks === undefined) return task();
+    return (await navigator.locks.request(IN_USE + resumeKey, { mode: 'shared' }, task)) as T;
+}
+
+/** The resume keys in use now, by any page of the app. */
+export async function partsInUse(): Promise<Set<string>> {
+    const held = (await navigator.locks?.query())?.held ?? [];
+    return new Set(held.flatMap(({ name }) => (name?.startsWith(IN_USE) ? [name.slice(IN_USE.length)] : [])));
+}
+
 /** Downloads url to a Blob, resuming and retrying as the network allows. */
 export async function download(url: string, options: DownloadOptions = {}): Promise<Blob> {
     const { resumeKey, signal, onProgress, onRetry } = options;
@@ -352,24 +369,26 @@ export async function downloadStored(url: string, options: StoredDownloadOptions
         if (old !== key) await db.delete('stored', old);
     }
     if (legacyCache !== undefined && typeof caches !== 'undefined') await caches.delete(legacyCache).catch(() => false);
-    let blob = await download(rest.httpCache === true ? key : absolute, {
-        ...rest,
-        expectedSize: rest.expectedSize ?? server?.size,
-        resumeKey,
-    });
-    try {
-        await db.put('stored', { key, url: absolute, blob });
-        // The stored copy, which waits on disk, rather than the one just put together.
-        blob = (await db.get('stored', key))?.blob ?? blob;
-    } catch (error) {
-        // Out of storage: the file still works, from the download's own
-        // parts, which stay for the next time, which then needs no download.
-        // Discarding them would leave the blob reading from files gone.
-        console.warn(`[download] ${absolute} could not be stored:`, error);
+    return usingParts(resumeKey, async () => {
+        let blob = await download(rest.httpCache === true ? key : absolute, {
+            ...rest,
+            expectedSize: rest.expectedSize ?? server?.size,
+            resumeKey,
+        });
+        try {
+            await db.put('stored', { key, url: absolute, blob });
+            // The stored copy, which waits on disk, rather than the one just put together.
+            blob = (await db.get('stored', key))?.blob ?? blob;
+        } catch (error) {
+            // Out of storage: the file still works, from the download's own
+            // parts, which stay for the next time, which then needs no download.
+            // Discarding them would leave the blob reading from files gone.
+            console.warn(`[download] ${absolute} could not be stored:`, error);
+            return { blob, url: key, reachable: server !== null };
+        }
+        await discardPartial(resumeKey);
         return { blob, url: key, reachable: server !== null };
-    }
-    await discardPartial(resumeKey);
-    return { blob, url: key, reachable: server !== null };
+    });
 }
 
 /** The last version of url an earlier version of the app kept in Cache Storage. */

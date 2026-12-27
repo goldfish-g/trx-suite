@@ -77,14 +77,27 @@ players rely on.
 - The boat at the start of The Legend Of Hawksmoor Demo is lit again. It was black, and
   objects in seven other old Tomb Raider III games came out too dark or too bright the
   same way. This needs the new conversion too.
-- Old Tomb Raider II levels start with the lighting contrast of the original game.
-  Bright walls were washed out before, and Lara's skin was pale yellow in some of
-  them. Graphics, Rendering, Lighting contrast still changes it.
+- Old Tomb Raider II levels start with the lighting contrast of the program they came
+  with. For the original game's, bright walls were washed out before, and Lara's skin
+  was pale yellow in some of them. Graphics, Rendering, Lighting contrast still
+  changes it.
 - Old Tomb Raider I levels without a script of their own start with their first level:
   Recovering the Scion, Rebirth and Amazon Jungle began with a cutscene or the end
   before, and most of them stopped there. The Call of Cthulhu starts too.
 - Old Tomb Raider II levels keep their light. Some dark rooms grew brighter the
   longer Lara stayed in the level.
+- When the browser cannot keep a save, the game says so: "Save not kept. Storage is
+  full." It went unnoticed before. Tombs Nexus first tries again by itself and makes
+  room with files it can download again, and tells when the save is kept after all.
+- When the browser drops its connection to the storage, the saves made after it are
+  kept all the same. They were lost before, without a word.
+- In Chrome and Edge, a save refused on a completely full device could cost every game
+  and save the next time the browser started. Tombs Nexus now waits for room first; the
+  menu says so, and goes on by itself. Chrome itself may still clear a large library when
+  the device is full; saves in the cloud come back.
+- When the browser lost a game's saves, starting it while the cloud did not answer could
+  delete them from the cloud too. They stay there now, and come back.
+- In Firefox, a game starts again when there is no room to keep the engine's files.
 - Levels made with TRX show only the films they bring. Many opened with the logos and
   the intro of Tomb Raider or Tomb Raider II, which their builders never put in: A Night
   Sneaking Into A Party, for example. Games that rebuild the whole original, such as
@@ -94,9 +107,11 @@ players rely on.
   Jungle, Poseidon's Sanctum and its Reboot, Jungle, and TR3 Test levels. They hold
   objects the original game only draws, such as a second Willard and a circular
   blade. The mark goes away by itself.
-- In twenty old Tomb Raider II and III games Lara has the moves their builders gave her
-  again: in TR3OD: Escape from Paris, for example, she kicks doors open. This needs the
-  new conversion too.
+- In thirty old Tomb Raider II and III games Lara has the moves their builders gave her
+  again: in TR3OD: Escape from Paris, for example, she kicks doors open. Ten of them have
+  a whole set of their own, as Return to the search for the Golden Mask with its
+  backflip, and Lara still sprints, crouches and crawls in them. This needs the new
+  conversion too.
 - Old levels start with the settings their builder sent along, as they did for whoever
   unpacked the download on a PC. In Tomb Raider III that is the brightness: Templars
   Secret was far too dark. In Tomb Raider II it is the colour of the water, a picture

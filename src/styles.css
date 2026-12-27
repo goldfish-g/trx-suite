@@ -1452,6 +1452,38 @@ html[data-input='keyboard'] .source__repo:focus {
     color: #ffd6cc;
 }
 
+/* A line over the game, below its touch buttons at the top. Every touch goes through to the game. */
+.play__notes,
+.storage-full {
+    position: absolute;
+    top: calc(44px + var(--safe-top));
+    left: 12px;
+    right: 12px;
+    display: flex;
+    justify-content: center;
+    pointer-events: none;
+}
+
+.play__note {
+    margin: 0;
+    padding: 6px 14px 8px;
+    background: rgba(0, 0, 0, 0.85);
+    box-shadow: var(--frame-dim);
+    color: var(--ink);
+}
+
+/* The same over the menu, whatever it shows. */
+.storage-full {
+    position: fixed;
+    z-index: 100;
+}
+
+.play__note--error {
+    background: linear-gradient(rgba(124, 32, 32, 0.45), rgba(124, 32, 32, 0.45)), rgba(0, 0, 0, 0.85);
+    box-shadow: var(--frame-danger);
+    color: #ffd6cc;
+}
+
 .play__actions {
     display: flex;
     flex-wrap: wrap;
