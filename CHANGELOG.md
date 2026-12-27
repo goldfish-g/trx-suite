@@ -5,6 +5,13 @@ where `1.0.0` shows as `1.0`. A patch (1.0.1) fixes something, a minor
 version (1.1) adds something, and a major version (2.0) changes something
 players rely on.
 
+## Next
+
+- Lara changes her look in the middle of a move where the builder of an old
+  level made her do it: at the wardrobe in Boris Samoilenko's Lara Croft Returns
+  Remake, at a button in Monkey Swing and Test Level, and into gold in Secrets of
+  Palace Midas. She keeps the new look after a save and a load.
+
 ## 1.2 (2026-12-25)
 
 - The games run on TRX 1.13, which the TRX team released on 24 December 2026.
