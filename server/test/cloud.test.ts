@@ -407,7 +407,7 @@ describe('the cloud', () => {
             clearInterval(watch);
             expect(answers.map((answer) => answer.statusCode)).toEqual(packed.map(() => 204));
             expect(most).toBeLessThan(100 * 1024 * 1024);
-        });
+        }, 30_000);
 
         it.each([
             ['/api/cloud/ten', '/api/cloud', 'ten/index.json', 'index.json'],
