@@ -100,7 +100,7 @@ export function PlayScreen() {
         let step: SessionStage | { kind: 'loading' } = { kind: 'loading' };
         // Until when the player has to read that a save is not kept.
         let readUntil = 0;
-        // What the player last heard of a save, and once the game is over, since then.
+        // What the player last heard of a save.
         let heard: SaveNews | null = null;
         const tell = (kind: SaveNews) => {
             if (controller.signal.aborted) return;
@@ -144,11 +144,9 @@ export function PlayScreen() {
                 onSaving: (kept) => {
                     // The game's picture is gone and the menu is not there yet.
                     slow = setTimeout(() => setSaving(true), SAVING_AFTER_MS);
-                    // A save that is still not kept is lost now: the player hears it again.
-                    const before = heard;
-                    heard = null;
+                    // A save that is still not kept is lost now: the player hears it again, unless it is on the screen.
                     void kept.then((safe) => {
-                        if (!safe && heard === null && before !== null && before !== 'kept') tell(before);
+                        if (!safe && heard !== null && heard !== 'kept' && Date.now() >= readUntil) tell(heard);
                     });
                 },
             });

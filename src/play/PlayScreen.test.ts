@@ -30,9 +30,9 @@ vi.mock('./pages', () => ({ gameHost: () => null, leaveGame: vi.fn(), reloadOutd
 /**
  * The game is over: at a time, after news of a save if there was any, and
  * its saves take a while. In the end they are all kept or not, of which
- * there may be news too.
+ * there may be news too, by then or earlier.
  */
-async function endGame(now: string, news?: SaveNews, savingMs = 0, end: { kept: boolean; news?: SaveNews } = { kept: true }) {
+async function endGame(now: string, news?: SaveNews, savingMs = 0, end: { kept: boolean; news?: SaveNews; newsMs?: number } = { kept: true }) {
     vi.useFakeTimers({ now: new Date(now), toFake: ['setTimeout', 'clearTimeout', 'Date'] });
     // As in a browser, which takes the time to wait as 32 bits. Node does not.
     const wait = setTimeout;
@@ -40,8 +40,8 @@ async function endGame(now: string, news?: SaveNews, savingMs = 0, end: { kept: 
     vi.mocked(runSession).mockImplementation(async ({ onSaveNews, onSaving }) => {
         if (news !== undefined) onSaveNews?.(news);
         const kept = (async () => {
+            if (end.news !== undefined) setTimeout(() => onSaveNews?.(end.news!), end.newsMs ?? savingMs);
             if (savingMs > 0) await new Promise((resolve) => setTimeout(resolve, savingMs));
-            if (end.news !== undefined) onSaveNews?.(end.news);
             return end.kept;
         })();
         onSaving?.(kept);
@@ -107,6 +107,15 @@ describe('a game that ends', () => {
         await vi.advanceTimersByTimeAsync(SAVE_NOTE_MS - 100);
         expect(leaveGame).not.toHaveBeenCalled();
         await vi.advanceTimersByTimeAsync(100);
+        expect(leaveGame).toHaveBeenCalledTimes(1);
+    });
+
+    it('says it again when the last tries went on after the player had read it', async () => {
+        await endGame('2026-12-27T09:00:00Z', undefined, 20_000, { kept: false, news: 'lost', newsMs: 3000 });
+        await vi.advanceTimersByTimeAsync(20_000);
+        expect(said.news).toEqual(['lost', 'lost']);
+        expect(leaveGame).not.toHaveBeenCalled();
+        await vi.advanceTimersByTimeAsync(SAVE_NOTE_MS);
         expect(leaveGame).toHaveBeenCalledTimes(1);
     });
 
