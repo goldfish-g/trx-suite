@@ -118,8 +118,8 @@ menu, store sign-in and offline support.
   build of TombEngine the server offers (`src/ten/`). The engine gets the
   scripts and pictures before it starts, and each level and piece of music as
   it asks for it, for a game has more of them than a phone has memory. Videos play
-  from where they are stored. Profiles and saves stay on the device; they are
-  kept the way TRX's are, for the cloud to read later. Some games never save,
+  from where they are stored. Profiles and saves are kept the way TRX's are,
+  on the device and in the cloud. Some games never save,
   so the menus speak of saves only once there are some. When the browser takes
   the graphics away, the game goes on from the newest save with one press.
   The readme and other documents an author sent along stay with the game and
@@ -151,6 +151,17 @@ menu, store sign-in and offline support.
   the cloud's copy alone. Only the save files travel; each device keeps
   its own settings, except the look picked under Settings → Look, which
   follows the player (the latest pick wins).
+  TombEngine's games have a place of their own there (`/api/cloud/ten`, and
+  `ten/` in the account's folder), so a version of the app, the server or the
+  launcher that knows only TRX's neither shows, counts nor deletes theirs.
+  Their saves travel and are kept gzipped, which leaves about a tenth, and sync
+  after TRX's. The two share what an account may use (`CLOUD_QUOTA_MB`), of
+  which an eighth is kept for TRX's small saves. In a full cloud a new save
+  stays on its device, and the player hears so once over the game and in the
+  account panel. A game that starts ends the sync under way, which goes on
+  after it. A cloud whose count of changes is behind what a device last agreed
+  on lost its data, and gets the device's saves again rather than have them
+  deleted there.
 - **Playing.** Each profile keeps its saves and settings in IndexedDB. When
   the browser refuses a save, the page tries again and makes room with files
   it can download again (`engine/keeping.ts`); only a save still not on the
