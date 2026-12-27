@@ -26,6 +26,20 @@ function ask(request: FillerRequest): Promise<FillerAnswer> {
     });
 }
 
+/**
+ * Makes the file isThereRoom() writes, empty, while there is room for one.
+ * Chromium cannot make it on a device without a byte left, and trying can
+ * cost everything: when the browser was killed right after, 6 times of 52 the
+ * next start lost every database. With the file there before, none of 40.
+ */
+export async function prepareRoomFile(): Promise<void> {
+    try {
+        await (await navigator.storage.getDirectory()).getFileHandle(ROOM_FILE, { create: true });
+    } catch (error) {
+        console.info('[storage] no file to look for room with:', error);
+    }
+}
+
 /** Whether that made any room. */
 export async function giveUpReserve(): Promise<boolean> {
     const { bytes } = await ask({ file: RESERVE_FILE, bytes: 0 });

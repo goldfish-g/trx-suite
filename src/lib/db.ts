@@ -3,7 +3,8 @@ import type { CloudSavesBase } from '../cloud/types';
 import type { GameDataFile, GameDataRecord, LevelInfoRecord } from '../gamedata/types';
 import type { ProfileRecord } from '../profiles/types';
 import type { PartialDownload, PartialDownloadPart, StoredFile } from './download';
-import { noteStorageHurt, storageMendedAtLast } from './mend';
+import { isChromium, noteStorageHurt, storageMendedAtLast } from './mend';
+import { prepareRoomFile } from './reserve';
 
 interface ShellDb extends DBSchema {
     profiles: {
@@ -114,6 +115,7 @@ async function openStores(): Promise<IDBPDatabase<ShellDb>> {
         },
         { capture: true },
     );
+    if (isChromium()) void prepareRoomFile();
     return db;
 }
 

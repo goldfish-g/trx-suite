@@ -80,6 +80,12 @@ describe('looking for room', () => {
         expect(device.free).toBe(free * MB);
     });
 
+    it('has its file ready from before the device was full, and only once', async () => {
+        await reserve.prepareRoomFile();
+        await reserve.prepareRoomFile();
+        expect([...device.files]).toEqual([['room', 0]]);
+    });
+
     it.each([
         ['there is not a byte left', () => new DOMException('state cached', 'InvalidStateError'), false],
         ['the page may not have files', () => new DOMException('no', 'SecurityError'), true],

@@ -5,7 +5,8 @@ import { beforeEach, expect, it, vi } from 'vitest';
 let done: string[];
 /** What the browser answers, each time it is to open the library. */
 let answers: (() => unknown)[];
-vi.mock('./mend', () => ({ noteStorageHurt: () => done.push('noted'), storageMendedAtLast: async () => void done.push('waited') }));
+vi.mock('./mend', () => ({ isChromium: () => true, noteStorageHurt: () => done.push('noted'), storageMendedAtLast: async () => void done.push('waited') }));
+vi.mock('./reserve', () => ({ prepareRoomFile: async () => void done.push('prepared') }));
 vi.mock('idb', () => ({ openDB: async () => (done.push('opened'), answers.shift()!()) }));
 
 const refuse = (name: string) => () => {
@@ -22,7 +23,7 @@ it.each(['UnknownError', 'QuotaExceededError'])('waits for room when the device 
     answers = [refuse(name), () => library];
     const { getDb } = await import('./db');
     expect(await getDb()).toBe(library);
-    expect(done).toEqual(['waited', 'opened', 'noted', 'waited', 'opened']);
+    expect(done).toEqual(['waited', 'opened', 'noted', 'waited', 'opened', 'prepared']);
 });
 
 it('leaves any other refusal to whoever asked, and the next use tries again', async () => {
@@ -30,5 +31,5 @@ it('leaves any other refusal to whoever asked, and the next use tries again', as
     const { getDb } = await import('./db');
     await expect(getDb()).rejects.toThrow();
     expect(await getDb()).toBe(library);
-    expect(done).toEqual(['waited', 'opened', 'waited', 'opened']);
+    expect(done).toEqual(['waited', 'opened', 'waited', 'opened', 'prepared']);
 });
