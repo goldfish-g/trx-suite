@@ -45,6 +45,8 @@ export interface SessionOptions {
     onRetry(notice: RetryNotice): void;
     /** A save the player made is not on the device, or is after all. */
     onSaveNews(news: SaveNews): void;
+    /** The game is over, and the session ends once its saves are safe. */
+    onSaving(): void;
     /**
      * The player picked another game in the engine. The page starts a new
      * session for it, which reads that game's files in afresh; the engine's
@@ -122,7 +124,7 @@ function engineArgs(profile: ProfileRecord, own: GameDataRecord, mod: string, en
 
 /** Plays a profile, and resolves with the engine's exit code once it exits. */
 export async function runSession(options: SessionOptions): Promise<number> {
-    const { profile, canvas, signal, onStage, onRetry, onSaveNews, onSwitchMod } = options;
+    const { profile, canvas, signal, onStage, onRetry, onSaveNews, onSaving, onSwitchMod } = options;
     const games = await gameDataFor(profile);
     const own = games[0]!.record;
     // A custom level has nothing to switch to.
@@ -273,6 +275,7 @@ export async function runSession(options: SessionOptions): Promise<number> {
         unfollow();
         document.removeEventListener('visibilitychange', onHide);
         stopClock?.();
+        if (gamePassed) onSaving();
         const kept = await flushNow();
         // The menus sync whatever does not make it in time; the stats get the last of Lara.
         await Promise.race([Promise.all([kept ? push() : null, lara.check()]), new Promise((resolve) => setTimeout(resolve, 5000))]);

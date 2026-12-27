@@ -14,7 +14,7 @@ import { ProgressBar } from '../ui/ProgressBar';
 import { Prompt, PromptBar } from '../ui/Prompt';
 import { STORAGE_FULL } from '../ui/StorageFull';
 import { gameHost, leaveGame, reloadOutdatedHost } from './pages';
-import { SAVE_NOTE_MS, SaveNote } from './SaveNote';
+import { SAVE_NOTE_MS, SAVING_AFTER_MS, SaveNote } from './SaveNote';
 
 /** A way out of an error, beside trying again. */
 interface Repair {
@@ -92,6 +92,7 @@ export function PlayScreen() {
     const [state, setState] = useState<ScreenState>({ kind: 'loading' });
     const [notice, setNotice] = useState<string | null>(null);
     const [saveNews, setSaveNews] = useState<{ kind: SaveNews } | null>(null);
+    const [saving, setSaving] = useState(false);
 
     useEffect(() => {
         const controller = new AbortController();
@@ -99,6 +100,7 @@ export function PlayScreen() {
         let step: SessionStage | { kind: 'loading' } = { kind: 'loading' };
         // Until when the player has to read that a save is not kept.
         let readUntil = 0;
+        let slow: ReturnType<typeof setTimeout> | undefined;
         const fail = (message: string) => {
             if (!controller.signal.aborted) setState({ kind: 'error', message });
         };
@@ -135,7 +137,11 @@ export function PlayScreen() {
                     readUntil = kind === 'kept' ? 0 : Date.now() + SAVE_NOTE_MS;
                     setSaveNews({ kind });
                 },
+                // The game's picture is gone and the menu is not there yet.
+                onSaving: () => (slow = setTimeout(() => setSaving(true), SAVING_AFTER_MS)),
             });
+            clearTimeout(slow);
+            setSaving(false);
             // Never less than 0: a browser takes the time as 32 bits, which can make a negative one days long.
             await new Promise((resolve) => setTimeout(resolve, Math.max(0, readUntil - Date.now())));
             leave();
@@ -219,7 +225,7 @@ export function PlayScreen() {
                 onContextMenu={(event) => event.preventDefault()}
             />
             <Overlay state={state} notice={notice} rootRef={overlayRef} />
-            <SaveNote news={saveNews} />
+            <SaveNote news={saveNews} saving={saving && running} />
         </div>
     );
 }
