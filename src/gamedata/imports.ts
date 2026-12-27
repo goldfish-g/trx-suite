@@ -99,6 +99,7 @@ async function fetchOriginalFiles(
     if (needs.length === 0) return [];
     const game = converted.extendsMod !== null && /^tr[123]$/.test(converted.extendsMod) ? converted.extendsMod : `tr${converted.engine}`;
     const out: ArchiveEntry[] = [];
+    let done = 0;
     onProgress(0, needs.length);
     for (const need of needs) {
         signal.throwIfAborted();
@@ -109,6 +110,11 @@ async function fetchOriginalFiles(
             if (signal.aborted) throw error;
             throw new Error(`The files of the original game this level uses could not be fetched (${need.name}). Try again when you are online.`);
         }
+        // A game plays without a film the server does not have.
+        if (response.status === 404 && need.kind === 'fmv') {
+            onProgress(++done, needs.length);
+            continue;
+        }
         if (!response.ok) {
             throw new Error(`The server could not give a file of the original game this level uses (${need.name}, ${response.status}). Try again later.`);
         }
@@ -116,7 +122,7 @@ async function fetchOriginalFiles(
         const served = response.headers.get('x-file-name') ?? '';
         const to = need.kind === 'music' ? need.to + served.replace(/^[^.]*/, '') : need.to;
         out.push({ path: `games/${mod}/${to}`, size: blob.size, read: async () => blob });
-        onProgress(out.length, needs.length);
+        onProgress(++done, needs.length);
     }
     return out;
 }

@@ -127,6 +127,39 @@ describe('files of the original game', () => {
         }, ['levels/mine.tr2', 'levels/title.tr2', 'main.sfx', 'music/cdaudio.wad']);
         expect(needs).toEqual([]);
     });
+
+    // A game flow made from the stock one, whose title and levels play the
+    // original's films, and one film of the game's own.
+    const withFilms = (level: string, others: string[]) => settleFetching({
+        title: { path: 'mine.tr2', sequence: [{ type: 'play_fmv', fmv_id: 0 }] },
+        fmvs: [{ path: 'LOGO.AVI', legal: true }, { path: 'data/fmv/ancient.rpl', intro: true }, { path: 'MODERN.AVI' }, { path: 'landing.avi' }, { path: 'own.mp4' }],
+        levels: [
+            { type: 'gym', path: 'assault.tr2', sequence: [] },
+            { path: 'mine.tr2', sequence: [{ type: 'play_fmv', fmv_id: 2 }, { type: 'play_fmv', fmv_id: 4 }, { type: 'play_cutscene', cutscene_id: 0 }] },
+            { path: level, sequence: [{ type: 'total_stats' }] },
+        ],
+        cutscenes: [{ path: 'cut1.tr2', sequence: [] }],
+    }, ['levels/mine.tr2', 'levels/other.tr2', 'main.sfx', 'music/cdaudio.wad', ...others]);
+    const films = (needs: BaseNeed[]) => needs.filter((n) => n.kind === 'fmv').map((n) => n.to);
+
+    it('takes the films of the original with its levels, but for those the game brings', () => {
+        const { flow, needs } = withFilms('venice.tr2', ['fmv/own.mp4', 'fmv/modern.mp4']);
+        expect(films(needs)).toEqual(['fmv/logo.rpl', 'fmv/ancient.rpl']);
+        expect(flow.fmvs.map((fmv: { path: string }) => fmv.path)).toEqual(['logo.rpl', 'ancient.rpl', 'modern.mp4', 'landing.avi', 'own.mp4']);
+    });
+
+    it('takes no film for a game with levels of its own, though it borrows the home and a cutscene', () => {
+        const { flow, needs } = withFilms('other.tr2', ['fmv/own.mp4', 'fmv/modern.mp4']);
+        expect(needs.map((n) => n.to)).toEqual(expect.arrayContaining(['levels/assault.tr2', 'levels/cut1.tr2']));
+        expect(films(needs)).toEqual([]);
+        // The player's own copy of the original does not bring them back either.
+        expect(flow.fmvs).toEqual([
+            { path: 'not-brought/logo.rpl', legal: true }, { path: 'not-brought/ancient.rpl', intro: true },
+            { path: 'modern.mp4' }, { path: 'not-brought/landing.rpl' }, { path: 'own.mp4' },
+        ]);
+        // The films keep their numbers, and the events that play them stay.
+        expect(flow.levels[1].sequence[0]).toEqual({ type: 'play_fmv', fmv_id: 2 });
+    });
 });
 
 describe('games with no level', () => {
