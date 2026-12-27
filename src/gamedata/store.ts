@@ -22,8 +22,8 @@ export async function putGameData(record: GameDataRecord): Promise<void> {
 export async function updateGameData(id: string, patch: Partial<GameDataRecord>): Promise<void> {
     const db = await getDb();
     const record = await db.get('gamedata', id);
-    if (record === undefined) return;
-    await db.put('gamedata', { ...record, ...patch });
+    if (record !== undefined) await db.put('gamedata', { ...record, ...patch });
+    // Without a record too: the browser may have cleared the site, and the lists still show it.
     announceLibraryChange();
 }
 

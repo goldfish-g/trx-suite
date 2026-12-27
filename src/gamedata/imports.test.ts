@@ -126,6 +126,21 @@ it.each([
     expect(fetched).toHaveBeenCalledTimes(1);
 });
 
+it('lets the lists look again when the browser cleared the library for want of room', async () => {
+    const fetched = async () => {
+        stores.gamedata!.clear();
+        return new Response(tar('a.phd', 'a level'));
+    };
+    vi.stubGlobal('fetch', fetched);
+    full = { store: 'files', error: new DOMException('Failed to write blobs (IOError)', 'DataError') };
+    const { onLibraryChange } = await import('../lib/changes');
+    const seen: number[] = [];
+    onLibraryChange(() => seen.push(stores.gamedata!.size));
+    await install();
+    await settled();
+    expect(seen).toEqual([1, 0]);
+});
+
 it('finds the profiles of the same level again', async () => {
     stores.profiles!.set('old', { id: 'old', gamedataId: 'removed', title: 'custom-a-level-1', mod: 'tr1-level' });
     vi.stubGlobal('fetch', async () => new Response(tar('a.phd', 'a level')));
