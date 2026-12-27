@@ -2,9 +2,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CloudSaves } from '../../shared/cloud.ts';
 import { useAccount } from '../account/store';
 import type { ProfileRecord } from '../profiles/types';
-import { fetchCloudIndex, putCloudFile, putCloudProfile, putCloudSaves } from './api';
+import { CloudUnreachableError, fetchCloudIndex, putCloudFile, putCloudProfile, putCloudSaves } from './api';
 import { sha256Hex, writeSaveFiles, type SaveFileData } from './idbfs';
-import { pullSavesForSession, pushSavesForSession } from './sync';
+import { pullSavesForSession, pushSavesForSession, startCloudSync, useCloud } from './sync';
 import type { CloudSavesBase } from './types';
 
 // The account store listens to the page as it loads.
@@ -22,6 +22,7 @@ vi.mock('../lib/db', () => ({
         get: async (_store: string, key: string) => device.bases.get(key),
         put: async (_store: string, base: CloudSavesBase) => void device.bases.set(base.key, base),
         delete: async (_store: string, key: string) => void device.bases.delete(key),
+        getAll: async () => [],
     }),
 }));
 vi.mock('./idbfs', async (original) => ({
@@ -101,4 +102,15 @@ describe("the cloud's saves of a game", () => {
         expect(putCloudFile).toHaveBeenCalled();
         expect(vi.mocked(putCloudSaves).mock.calls.map(([, , sent]) => sent)).toEqual([{ baseRev: there.rev, files }]);
     });
+});
+
+it('syncs by itself once a server that did not answer does', async () => {
+    vi.mocked(fetchCloudIndex).mockReset().mockRejectedValue(new CloudUnreachableError());
+    useAccount.setState({ online: true });
+    startCloudSync();
+    await vi.waitFor(() => expect(useCloud.getState().status).toBe('offline'));
+    expect(useAccount.getState().online).toBe(false);
+    const asked = vi.mocked(fetchCloudIndex).mock.calls.length;
+    useAccount.setState({ online: true });
+    await vi.waitFor(() => expect(vi.mocked(fetchCloudIndex).mock.calls.length).toBeGreaterThan(asked));
 });
