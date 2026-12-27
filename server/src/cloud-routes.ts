@@ -281,8 +281,13 @@ export function registerCloudRoutes(app: FastifyInstance, context: Context, stor
                 const file = object(value, path);
                 const hash = matching(file.hash, CLOUD_HASH, `The hash of ${path}`);
                 // The stored file says how large it is, whatever the list claims.
-                const size = await store.fileSize(who, hash);
-                if (size === null) throw badRequest(`The cloud has no file for ${path}; send it first.`, 'missing_file');
+                let size = await store.fileSize(who, hash);
+                if (size === null) {
+                    // One the list has already may stay in it when the disk lost it, so that the other saves go on.
+                    const listed = (await store.read(who)).profiles.find((profile) => profile.id === id)?.saves[mod]?.files[path];
+                    if (listed?.hash !== hash) throw badRequest(`The cloud has no file for ${path}; send it first.`, 'missing_file');
+                    size = listed.size;
+                }
                 files[path] = { hash, size, mtime: count(file.mtime, `The time of ${path}`) };
             }
 
