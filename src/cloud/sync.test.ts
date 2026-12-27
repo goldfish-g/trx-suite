@@ -138,6 +138,8 @@ describe('a save the cloud lists', () => {
         ['is cut short', () => bytesOf('new')],
         ['is empty', () => new Uint8Array()],
         ['is gone', () => { throw new CloudError(404, 'not_found', 'The cloud has no such file.'); }],
+        // As a browser says it of a packed file with something else in it.
+        ['cannot be unpacked', () => { throw new TypeError('network error'); }],
     ];
 
     it.each(damages)('but %s stays as it is on the device, and the others arrive', async (_, damaged) => {

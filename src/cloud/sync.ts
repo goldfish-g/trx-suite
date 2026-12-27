@@ -189,15 +189,16 @@ type SavesWay = 'both' | 'fetch' | 'send';
 /**
  * A save the cloud lists, or null when what comes is not that save: it was
  * cut short on the way, which Firefox does not always tell, or it is damaged
- * or gone on the server.
+ * or gone on the server. A packed one with damage looks like a line that broke
+ * off, and the next request tells the two apart.
  */
 async function fetchSave(kind: EngineKind, file: CloudFile, signal?: AbortSignal, onData?: () => void): Promise<Uint8Array | null> {
     try {
         const bytes = await fetchCloudFile(kind, file.hash, signal, onData);
         return (await sha256Hex(bytes)) === file.hash ? bytes : null;
     } catch (error) {
-        if (error instanceof CloudError && error.status === 404) return null;
-        throw error;
+        if (signal?.aborted || error instanceof CloudUnreachableError || (error instanceof CloudError && error.status !== 404)) throw error;
+        return null;
     }
 }
 
