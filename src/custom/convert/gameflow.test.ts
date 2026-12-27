@@ -77,6 +77,22 @@ describe('what Lara has at the start', () => {
         expect((await flow(3, LEVELS, { 1: [NO_AMMO] }))[1]).toEqual(['remove_ammo', '1 small_medipack']);
     });
 
+    // The program has room for 32 rewards for secrets, and the gifts stand right behind them.
+    it('comes with what a number past the end of the rewards for secrets gave', async () => {
+        expect((await flow(2, LEVELS, { 1: [NO_WEAPONS, GIVE, 32, GIVE, 3] }))[1]).toEqual(['remove_weapons', '1 pistols', '1 shotgun_ammo', ...MEDICINE]);
+        expect((await flow(3, LEVELS, { 1: [NO_AMMO, NO_WEAPONS, GIVE, 33, GIVE, 34], 2: [NO_WEAPONS, GIVE, 35, GIVE, 38] })).slice(1))
+            .toEqual([['remove_ammo', 'remove_weapons', '1 shotgun', '1 desert_eagle', '1 small_medipack'], ['remove_weapons', '1 uzis', '1 rocket_gun']]);
+        expect((await flow(2, LEVELS, { 1: [GIVE, 27, GIVE, 31, GIVE, 59, GIVE, 240, GIVE, 1027] }))[1]).toEqual(['1 shotgun', ...MEDICINE]);
+    });
+
+    it('has the pistols again after a level that took them, but not where that takes them too', async () => {
+        const levels = ['home.tr2', 'one.tr2', 'two.tr2', 'three.tr2', 'four.tr2'];
+        for (const game of [2, 3]) {
+            expect((await flow(game, levels, { 1: [NO_WEAPONS], 2: [NO_WEAPONS] })).slice(2)).toEqual([['remove_weapons'], ['1 pistols'], []]);
+            expect((await flow(game, levels, { 2: [NO_WEAPONS], 3: [NO_WEAPONS, GIVE, PISTOLS] })).slice(2)).toEqual([['remove_weapons'], ['remove_weapons', '1 pistols'], ['1 pistols']]);
+        }
+    });
+
     it('goes with the ammunition in a later level', async () => {
         const all = ['remove_weapons', 'remove_ammo', 'remove_flares', 'remove_medipacks'];
         expect((await flow(2, LEVELS, { 2: [NO_WEAPONS, NO_AMMO, GIVE, PISTOLS] }))[2]).toEqual([...all, '1 pistols']);
