@@ -70,6 +70,27 @@ function setMe(me: MeResponse): void {
     useAccount.setState({ me, online: true });
 }
 
+/** How long to wait before asking again after no answer, longer each time. */
+const ASK_AGAIN_MS = 15_000;
+const ASK_AGAIN_MAX_MS = 120_000;
+let askAgainMs = ASK_AGAIN_MS;
+let askAgain: ReturnType<typeof setTimeout> | undefined;
+
+/** The server did not answer: the menus say so, and it is asked again after a while. */
+export function serverOutOfReach(): void {
+    useAccount.setState({ online: false });
+    askAgain ??= setTimeout(() => {
+        askAgain = undefined;
+        askAgainMs = Math.min(2 * askAgainMs, ASK_AGAIN_MAX_MS);
+        askIfOffline();
+    }, askAgainMs);
+}
+
+/** Not without a network or with nobody looking: when that changes, the page asks at once (below). */
+function askIfOffline(): void {
+    if (!useAccount.getState().online && navigator.onLine && document.visibilityState === 'visible') void refreshAccount();
+}
+
 /** Asks the server who the player is and what it offers them. */
 export async function refreshAccount(): Promise<void> {
     try {
@@ -82,7 +103,8 @@ export async function refreshAccount(): Promise<void> {
         useAccount.setState({ catalog: catalog.entries, loaded: true });
     } catch (error) {
         console.warn('[account] the server is out of reach:', error);
-        useAccount.setState({ online: false, loaded: true });
+        useAccount.setState({ loaded: true });
+        serverOutOfReach();
     }
 }
 
@@ -184,4 +206,11 @@ export async function mockSignIn(provider: Provider, owned: number[]): Promise<M
     return signedIn(me);
 }
 
-window.addEventListener('online', () => void refreshAccount());
+window.addEventListener('online', () => {
+    askAgainMs = ASK_AGAIN_MS;
+    void refreshAccount();
+});
+window.addEventListener('visibilitychange', () => {
+    askAgainMs = ASK_AGAIN_MS;
+    askIfOffline();
+});
