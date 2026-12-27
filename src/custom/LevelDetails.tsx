@@ -7,7 +7,6 @@ import { useEffect, useRef, useState } from 'react';
 import type { CustomLevelDetails, CustomLevelSummary } from '../../shared/api.ts';
 import { baseModOf } from '../engine/files';
 import { cancelRedownload, removeGameData, retryImport, useImports } from '../gamedata/imports';
-import type { GameDataRecord } from '../gamedata/types';
 import { playEffect } from '../audio/effects';
 import { pushLayer } from '../input/controller';
 import { describeProgress, describeSource } from '../library/describe';
@@ -23,6 +22,7 @@ import { cloudKey, cloudLevelOf, cloudProfilesOf } from '../cloud/view';
 import { installFromCloud, installFromTrcustoms, playCustomLevel, redownloadCustomLevel, removeCustomLevel } from './actions';
 import { gainsFromConverting } from './converted';
 import { fetchLevelDetails } from './api';
+import { installedCopy, otherCopy, shownRecord } from './copies';
 import { heldHere, useIsPhone } from './held';
 import { Description } from './Description';
 import { Shot, useObjectUrl } from './LevelCard';
@@ -40,11 +40,6 @@ interface Props {
     onClose(): void;
 }
 
-/** The library's copy of a TRCustoms level, the newest when there are several. */
-export function installedCopy(gamedata: readonly GameDataRecord[], levelId: number): GameDataRecord | undefined {
-    return gamedata.filter((record) => record.source.kind === 'trcustoms' && record.source.levelId === levelId).at(-1);
-}
-
 export function LevelDetails({ summary: given, recordId, cloudEntryKey, onClose }: Props) {
     const panel = useRef<HTMLDivElement>(null);
     const info = useRef<HTMLDivElement>(null);
@@ -58,20 +53,21 @@ export function LevelDetails({ summary: given, recordId, cloudEntryKey, onClose 
     // A level from the cloud shows what the cloud kept of it, until it is downloaded.
     const cloudEntry = cloudEntryKey !== undefined ? cloudIndex?.levels.find((level) => cloudKey(level) === cloudEntryKey) : undefined;
     const summary = given ?? cloudEntry?.summary;
+    const [fetched, setFetched] = useState<CustomLevelDetails | null>(null);
     const record =
         recordId !== undefined
-            ? gamedata.find((candidate) => candidate.id === recordId)
+            ? shownRecord(gamedata, recordId, fetched?.id)
             : summary !== undefined
               ? installedCopy(gamedata, summary.id)
               : cloudEntry !== undefined
                 ? gamedata.find((candidate) => candidate.layout !== 'game' && cloudLevelOf(cloudIndex, candidate) === cloudEntry)
                 : undefined;
+    const spare = record !== undefined && otherCopy(gamedata, record) !== undefined;
     const listed = cloudEntry ?? (record !== undefined ? cloudLevelOf(cloudIndex, record) : summary !== undefined ? cloudLevelFor(summary.game === 'ten' ? 'ten' : 'trx', summary.id) : undefined);
     const cloudProfiles = listed === undefined ? 0 : cloudProfilesOf(cloudIndex, listed.mod, listed.engineKind).length;
     const stored = record === undefined ? undefined : levelInfo[record.id];
     const levelId = summary?.id ?? (record?.source.kind === 'trcustoms' ? record.source.levelId : listed?.source.kind === 'trcustoms' ? listed.source.levelId : null);
 
-    const [fetched, setFetched] = useState<CustomLevelDetails | null>(null);
     const [problem, setProblem] = useState<string | null>(null);
     const [confirm, setConfirm] = useState(false);
     const [confirmCloud, setConfirmCloud] = useState(false);
@@ -360,15 +356,19 @@ export function LevelDetails({ summary: given, recordId, cloudEntryKey, onClose 
                             <span className="details__ask">
                                 {record.status === 'importing'
                                     ? 'Stop adding it?'
-                                    : listed !== undefined
-                                      ? 'Remove it from this device? Your cloud keeps it and its saves.'
-                                      : saves
-                                        ? 'Delete it with its saves?'
-                                        : 'Delete it?'}
+                                    : spare
+                                      ? saves
+                                        ? 'Remove this copy? The other one keeps the saves.'
+                                        : 'Remove this copy?'
+                                      : listed !== undefined
+                                        ? 'Remove it from this device? Your cloud keeps it and its saves.'
+                                        : saves
+                                          ? 'Delete it with its saves?'
+                                          : 'Delete it?'}
                             </span>
                             <Prompt
                                 action="confirm"
-                                label={record.status === 'importing' ? 'Stop' : listed !== undefined ? 'Remove' : 'Delete'}
+                                label={record.status === 'importing' ? 'Stop' : spare || listed !== undefined ? 'Remove' : 'Delete'}
                                 variant="danger"
                                 global
                                 onPress={() => {

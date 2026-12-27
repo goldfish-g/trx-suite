@@ -6,6 +6,7 @@
 // keyboard (or a mouse), or a finger, which alone brings the touch controls.
 
 import type { InputDevice } from '../input/controller';
+import { TRX_SETTINGS } from './trxsettings';
 import type { EngineFs } from './types';
 
 /** What the game's input settings say: its input.backend and input.enable_touch_controls. */
@@ -106,9 +107,9 @@ export function withStartInput(text: string | null, input: StartInput, language:
 // sound. Playing the builder's archive, the engine would find them on its
 // first run. Here they go over the player's settings once for each version
 // of them, so a profile made before the level brought them gets them too.
-// Whatever the player has changed stays, also when a new conversion of the
-// level brings other ones: only a setting still at the value it started with
-// takes the new one.
+// Whatever the player has changed stays, then and when a new conversion of
+// the level brings other ones: only a setting still at the value it started
+// with, the level's or TRX's own, takes the new one.
 
 /** A short, stable name for a version of a game's starting settings. */
 export function settingsVersion(text: string): string {
@@ -139,6 +140,14 @@ const TRX_STARTS_WITH: Readonly<Record<string, readonly unknown[]>> = {
     loading_screens: ['disabled'],
     water_color: ['#72FFFF', '#80E0FF'],
 };
+
+/**
+ * Settings that have to fit the player's screen. Conversions before 1.2 handed
+ * on the builder's, which fixed the picture at 16:9 on a phone, say (TRCustoms
+ * 3987). A level still installed from one of them does not pass them on any
+ * more, and who has them from it loses them again, unless they changed them.
+ */
+const OF_THE_SCREEN: readonly string[] = ['aspect_mode', 'enable_vsync'];
 
 /** What an earlier conversion had in a setting's place, before the converter knew the level's own program. */
 const STOOD_BEFORE: Readonly<Record<string, unknown>> = { lighting_contrast: 'low' };
@@ -180,15 +189,25 @@ function takenBefore(starting: Settings, version: string): Settings | null {
 export interface TakenSettings {
     version: string;
     text: string | null;
+    /** What the builder had set for their own screen, as the level tells it, for where the text was not kept. */
+    screen?: string | null;
+}
+
+/** The starting settings without those for the builder's screen. */
+function forAnyScreen(starting: string): string {
+    const settings = parseSettings(starting);
+    if (settings === null || !OF_THE_SCREEN.some((key) => key in settings)) return starting;
+    return JSON.stringify(Object.fromEntries(Object.entries(settings).filter(([key]) => !OF_THE_SCREEN.includes(key))), null, 2);
 }
 
 /**
  * The settings file with a game's starting settings laid over it, or null
  * to leave it as it is: a file or starting settings that do not parse. With
  * no file yet, it starts with the language the game would have picked. What
- * the player has set themselves stays.
+ * the player has set themselves stays: what is neither from the level nor
+ * what TRX usually starts with.
  */
-export function withStartingSettings(text: string | null, starting: string, language: string | null, taken: TakenSettings | null = null): string | null {
+export function withStartingSettings(text: string | null, starting: string, language: string | null, taken: TakenSettings | null = null, usual: Settings = {}): string | null {
     const laid = parseSettings(starting);
     const current = text === null ? (language === null ? {} : { language }) : parseSettings(text);
     if (laid === null || current === null) return null;
@@ -196,15 +215,21 @@ export function withStartingSettings(text: string | null, starting: string, lang
     if (taken !== null) {
         before = taken.text !== null && settingsVersion(taken.text) === taken.version ? parseSettings(taken.text) : takenBefore(laid, taken.version);
     }
+    // What the player has from the builder's screen makes way for TRX's own.
+    const builders = before ?? (taken?.screen ? parseSettings(taken.screen) : null) ?? {};
+    for (const key of OF_THE_SCREEN) {
+        if (!(key in laid) && key in builders && key in current && sameSetting(builders[key], current[key])) delete current[key];
+    }
     const isPlayers = (key: string, value: unknown): boolean => {
         if (!(key in current)) return false;
+        // Never fewer places to save in than there were: what is in them would be gone from the list.
+        if (key === 'maximum_save_slots' && Number(current[key]) > Number(value)) return true;
         if (before !== null && key in before) return sameSetting(before[key], value) || !sameSetting(before[key], current[key]);
         const own = TRX_STARTS_WITH[key];
         if (own !== undefined) return !own.some((start) => sameSetting(start, current[key]));
-        // What TRX starts with is not known here. The level's first settings
-        // go over it; after ones that are not known either, it may be the
-        // player's.
-        return taken !== null && before === null;
+        // After earlier ones that are not known, it may be the player's.
+        if (taken !== null && before === null) return true;
+        return key in usual && !sameSetting(usual[key], current[key]);
     };
     return JSON.stringify({ ...current, ...Object.fromEntries(Object.entries(laid).filter(([key, value]) => !isPlayers(key, value))) }, null, 2);
 }
@@ -218,6 +243,8 @@ export interface StartSettings {
     stringsDirs: readonly string[];
     /** Where the game keeps the settings it came with, if it has any. */
     startingSettingsPath?: string;
+    /** Where it keeps what its builder had set for their own screen, if that is not what TRX starts with. */
+    deviceSettingsPath?: string;
     device: InputDevice;
     /** The player's languages, most wanted first, as the browser lists them. */
     languages: readonly string[];
@@ -242,16 +269,17 @@ export function prepareStartSettings(fs: EngineFs, options: StartSettings): void
     const markPath = `${options.storagePath}/cfg/starting_settings.version`;
     const takenPath = `${options.storagePath}/cfg/starting_settings.taken.json5`;
     let mark: string | null = null;
-    const starting = options.startingSettingsPath !== undefined && fs.analyzePath(options.startingSettingsPath).exists
-        ? decoder.decode(fs.readFile(options.startingSettingsPath))
-        : null;
+    const read = (file: string | undefined) => (file !== undefined && fs.analyzePath(file).exists ? decoder.decode(fs.readFile(file)) : null);
+    const brought = read(options.startingSettingsPath);
+    const starting = brought === null ? null : forAnyScreen(brought);
     let changed = false;
-    if (starting !== null) {
+    if (brought !== null && starting !== null) {
         const version = settingsVersion(starting);
-        const read = (file: string) => (fs.analyzePath(file).exists ? decoder.decode(fs.readFile(file)) : null);
         const taken = read(markPath)?.trim() ?? null;
         if (taken !== version) {
-            const laid = withStartingSettings(text, starting, language, taken === null ? null : { version: taken, text: read(takenPath) });
+            // A profile that kept only the version may still have the level it is of.
+            const kept = taken === settingsVersion(brought) ? brought : read(takenPath);
+            const laid = withStartingSettings(text, starting, language, taken === null ? null : { version: taken, text: kept, screen: read(options.deviceSettingsPath) ?? brought }, TRX_SETTINGS[options.engine]);
             if (laid !== null) {
                 text = laid;
                 mark = version;

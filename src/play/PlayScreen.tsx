@@ -17,7 +17,7 @@ import { ProgressBar } from '../ui/ProgressBar';
 import { Prompt, PromptBar } from '../ui/Prompt';
 import { STORAGE_FULL } from '../ui/StorageFull';
 import { gameHost, leaveGame, reloadOutdatedHost } from './pages';
-import { SAVE_NOTE_MS, SaveNote } from './SaveNote';
+import { SAVE_NOTE_MS, SAVING_AFTER_MS, SaveNote } from './SaveNote';
 
 /** A way out of an error, beside trying again. */
 interface Repair {
@@ -98,6 +98,7 @@ export function PlayScreen() {
     const [state, setState] = useState<ScreenState>({ kind: 'loading' });
     const [notice, setNotice] = useState<string | null>(null);
     const [saveNews, setSaveNews] = useState<{ kind: SaveNews } | null>(null);
+    const [saving, setSaving] = useState(false);
 
     useEffect(() => {
         const controller = new AbortController();
@@ -105,7 +106,21 @@ export function PlayScreen() {
         let step: SessionStage | { kind: 'loading' } = { kind: 'loading' };
         // Until when the player has to read that a save is not kept.
         let readUntil = 0;
+        // What the player last heard of a save on the device.
+        let heard: SaveNews | null = null;
+        const tell = (kind: SaveNews) => {
+            if (controller.signal.aborted) return;
+            if (kind !== 'cloudFull') {
+                heard = kind;
+                readUntil = kind === 'kept' ? 0 : Date.now() + SAVE_NOTE_MS;
+            }
+            setSaveNews({ kind });
+        };
+        let slow: ReturnType<typeof setTimeout> | undefined;
+        /** The game is over and its saves are safe, or lost. */
         const leaveOnceRead = async () => {
+            clearTimeout(slow);
+            setSaving(false);
             // Never less than 0: a browser takes the time as 32 bits, which can make a negative one days long.
             await new Promise((resolve) => setTimeout(resolve, Math.max(0, readUntil - Date.now())));
             leave();
@@ -132,10 +147,14 @@ export function PlayScreen() {
                 },
                 onRetry: ({ waitMs, reason }: RetryNotice) =>
                     setNotice(`Connection lost (${reason}). Trying again in ${Math.ceil(waitMs / 1000)} s…`),
-                onSaveNews: (kind: SaveNews) => {
-                    if (controller.signal.aborted) return;
-                    if (kind !== 'cloudFull') readUntil = kind === 'kept' ? 0 : Date.now() + SAVE_NOTE_MS;
-                    setSaveNews({ kind });
+                onSaveNews: tell,
+                onSaving: (kept: Promise<boolean>) => {
+                    // The game's picture is gone and the menu is not there yet.
+                    slow = setTimeout(() => setSaving(true), SAVING_AFTER_MS);
+                    // A save that is still not kept is lost now: the player hears it again, unless it is on the screen.
+                    void kept.then((safe) => {
+                        if (!safe && heard !== null && heard !== 'kept' && Date.now() >= readUntil) tell(heard);
+                    });
                 },
             };
             if (profile.engineKind === 'ten') {
@@ -247,7 +266,7 @@ export function PlayScreen() {
                 onContextMenu={(event) => event.preventDefault()}
             />
             <Overlay state={state} notice={notice} rootRef={overlayRef} />
-            <SaveNote news={saveNews} />
+            <SaveNote news={saveNews} saving={saving && running} />
         </div>
     );
 }

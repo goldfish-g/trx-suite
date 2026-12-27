@@ -229,5 +229,5 @@ export function installMusic(): () => void {
     };
 }
 
-/** A tenth of a second of silence. */
-const SILENCE = URL.createObjectURL(new Blob([pcmWav(new Int16Array(2205), 1, 22050)], { type: 'audio/wav' }));
+/** A tenth of a second of silence, in stereo as the themes are: from mono to stereo, WebKit on Linux can crash (its AudioSourceProviderGStreamer). */
+const SILENCE = URL.createObjectURL(new Blob([pcmWav(new Int16Array(4410), 2, 22050)], { type: 'audio/wav' }));

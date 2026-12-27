@@ -43,13 +43,15 @@ export interface TenSessionOptions {
     onRetry(notice: RetryNotice): void;
     /** A save the player made is not on the device, or is after all. */
     onSaveNews(news: SaveNews): void;
+    /** The game is over, and the session ends once its saves are safe, or could not be kept. */
+    onSaving(kept: Promise<boolean>): void;
 }
 
 /** How large each game's 3D scene was drawn last, in percent, to begin with next time. */
 const SCALES_KEY = 'trx-suite:ten-scene-scales';
 const SCALE_STAT = 24;
 const SCALE_EVERY_MS = 5000;
-/** How long leaving the game waits for the last saves to go to the cloud. */
+/** How long leaving the game waits for the last saves, once they are on the device, to go to the cloud. */
 const LAST_PUSH_MS = 5000;
 
 function sceneScales(): Record<string, number> {
@@ -71,7 +73,7 @@ function rememberScale(mod: string, percent: number): void {
 }
 
 /** Plays a profile, and resolves once the player has left the game. */
-export async function runTenSession({ profile, resume, canvas, signal, onStage, onRetry, onSaveNews }: TenSessionOptions): Promise<void> {
+export async function runTenSession({ profile, resume, canvas, signal, onStage, onRetry, onSaveNews, onSaving }: TenSessionOptions): Promise<void> {
     const own = await getGameData(profile.gamedataId);
     const stored = own?.engineKind === 'ten' && own.status === 'ready' && own.filesIn !== undefined ? await listGameDataFiles(own.filesIn) : [];
     const kept = stored.filter((file) => !isDocument(file.path));
@@ -93,6 +95,8 @@ export async function runTenSession({ profile, resume, canvas, signal, onStage, 
     let storage: TenStorage | null = null;
     // Whether the engine runs the game, past which its end is the player leaving, or a fault.
     let playing = false;
+    // Whether the player left it.
+    let left = false;
     let end!: () => void;
     let fail!: (error: unknown) => void;
     const ended = new Promise<void>((resolve, reject) => {
@@ -185,6 +189,7 @@ export async function runTenSession({ profile, resume, canvas, signal, onStage, 
         loaded.cacheForNextStart();
         scaleTimer = setInterval(() => rememberScale(own.mod, Math.round(started._TENWebGetFrameStat(SCALE_STAT) * 100)), SCALE_EVERY_MS);
         await ended;
+        left = true;
     } finally {
         canvas.removeEventListener('webglcontextlost', onLost);
         document.removeEventListener('visibilitychange', onHide);
@@ -193,8 +198,11 @@ export async function runTenSession({ profile, resume, canvas, signal, onStage, 
         stopEscape?.();
         // What stopped may still be heard.
         void started.SDL3?.audioContext?.suspend().catch(() => {});
+        const flushed = storage?.keepNow() ?? Promise.resolve(false);
+        if (left) onSaving(flushed);
+        const kept = await flushed;
         // The menus sync whatever does not make it in time.
-        await Promise.race([keepAndPush(), new Promise((resolve) => setTimeout(resolve, LAST_PUSH_MS))]);
+        await Promise.race([kept ? pushing.now() : null, new Promise((resolve) => setTimeout(resolve, LAST_PUSH_MS))]);
     }
 }
 

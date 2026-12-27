@@ -11,6 +11,7 @@ import { cloudKey } from '../cloud/view';
 import { cancelRedownload, retryImport, type ImportProgress } from '../gamedata/imports';
 import type { GameDataRecord, LevelInfoRecord } from '../gamedata/types';
 import { describeProgress } from '../library/describe';
+import { useLibrary } from '../library/store';
 import { formatBytes, formatWhen } from '../ui/format';
 import { GameText } from '../ui/GameText';
 import { CheckIcon, CloudIcon, DownloadIcon, PlayIcon, TrashIcon } from '../ui/icons';
@@ -18,6 +19,7 @@ import { ProgressBar } from '../ui/ProgressBar';
 import { Prompt } from '../ui/Prompt';
 import { installFromCloud, playCustomLevel, removeCustomLevel } from './actions';
 import { gainsFromConverting } from './converted';
+import { otherCopy } from './copies';
 import { heldHere, useIsPhone } from './held';
 import { authorsLine, lengthLabel, ratingTone, tabName, tabOf, type LevelTab } from './labels';
 
@@ -138,6 +140,7 @@ interface InstalledCardProps {
 
 export function InstalledCard({ record, info, progress, lastPlayed, inCloud = false, profiles = 0, saves, onDetails }: InstalledCardProps) {
     const [confirm, setConfirm] = useState(false);
+    const spare = useLibrary((state) => otherCopy(state.gamedata, record) !== undefined);
     const cover = useObjectUrl(info?.cover);
     const facts: Facts = info?.details ?? { name: record.name, authors: [], rating: null, difficulty: null, duration: null };
 
@@ -182,8 +185,18 @@ export function InstalledCard({ record, info, progress, lastPlayed, inCloud = fa
             <span className="level-card__prompts">
                 {confirm ? (
                     <>
-                        <span className="level-card__ask">{inCloud ? 'Remove it from this device? Your cloud keeps it and its saves.' : saves ? 'Delete it with its saves?' : 'Delete it?'}</span>
-                        <Prompt variant="row" action="confirm" label={inCloud ? 'Remove' : 'Delete'} className="prompt--danger" onPress={() => void removeCustomLevel(record, inCloud)} />
+                        <span className="level-card__ask">
+                            {spare
+                                ? saves
+                                    ? 'Remove this copy? The other one keeps the saves.'
+                                    : 'Remove this copy?'
+                                : inCloud
+                                  ? 'Remove it from this device? Your cloud keeps it and its saves.'
+                                  : saves
+                                    ? 'Delete it with its saves?'
+                                    : 'Delete it?'}
+                        </span>
+                        <Prompt variant="row" action="confirm" label={spare || inCloud ? 'Remove' : 'Delete'} className="prompt--danger" onPress={() => void removeCustomLevel(record, inCloud)} />
                         <Prompt variant="row" action="back" label="Keep" onPress={() => setConfirm(false)} />
                     </>
                 ) : (

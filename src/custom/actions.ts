@@ -8,15 +8,16 @@ import type { EngineKind } from '../../shared/kinds.ts';
 import { adoptCloudProfiles, areSavesInCloud, cloudLevelFor } from '../cloud/sync';
 import { importGameData, importTenGame, redownloadGameData, removeGameData } from '../gamedata/imports';
 import { LayoutError, loneLevelPath } from '../gamedata/layout';
-import { putLevelInfo } from '../gamedata/store';
+import { listGameData, putLevelInfo } from '../gamedata/store';
 import type { GameDataRecord } from '../gamedata/types';
 import { customMod, type EngineNumber } from '../games/catalog';
 import { engineFromHeader } from '../games/detect';
 import { loadEngineVersions, loadTenEngineVersions } from '../engine/versions';
-import { createProfile, createTenProfile, deleteProfile, listProfiles } from '../profiles/store';
+import { createProfile, createTenProfile, deleteProfile, listProfiles, updateProfile } from '../profiles/store';
 import type { ProfileRecord } from '../profiles/types';
 import { describeDetection, playProfile, type PickedFiles } from '../menu/actions';
 import { fetchLevelDetails } from './api';
+import { otherCopy } from './copies';
 import { levelNameFromArchive } from './labels';
 
 async function newestEngine(offered: typeof loadEngineVersions): Promise<string> {
@@ -237,14 +238,17 @@ export async function playCustomLevel(record: GameDataRecord): Promise<void> {
 }
 
 /**
- * Removes a custom level from this device with its saves here. With inCloud,
+ * Removes a custom level from this device with its saves here. Another copy
+ * of the level takes over the profiles and their saves. With inCloud,
  * the player was told that the cloud keeps them: a profile with saves the
  * cloud has not got, played offline, stays. The next sync sends them, and
  * the profile shows again with the level.
  */
 export async function removeCustomLevel(record: GameDataRecord, inCloud = false): Promise<void> {
+    const other = otherCopy(await listGameData(), record);
     for (const profile of await profilesOfLevel(record)) {
-        if (!inCloud || (await areSavesInCloud(profile))) await deleteProfile(profile.id);
+        if (other !== undefined) await updateProfile(profile.id, { gamedataId: other.id });
+        else if (!inCloud || (await areSavesInCloud(profile))) await deleteProfile(profile.id);
     }
     await removeGameData(record.id);
 }

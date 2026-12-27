@@ -21,7 +21,7 @@ import { create } from 'zustand';
 import type { CustomLevelDetails, CustomLevelSummary } from '../../shared/api.ts';
 import type { CloudFile, CloudIndex, CloudLevel, CloudLevelSource, CloudProfile, CloudProfileMeta, CloudSaves, PutLevelRequest } from '../../shared/cloud.ts';
 import { ENGINE_KINDS, type EngineKind } from '../../shared/kinds.ts';
-import { refreshAccount, useAccount } from '../account/store';
+import { refreshAccount, serverOutOfReach, useAccount } from '../account/store';
 import { loadEngineVersions } from '../engine/versions';
 import { getGameData, listLevelInfo, listTenGameData, listTrxGameData } from '../gamedata/store';
 import type { GameDataRecord } from '../gamedata/types';
@@ -707,6 +707,7 @@ async function runSync(signal: AbortSignal): Promise<void> {
         }
         if (error instanceof CloudUnreachableError) {
             useCloud.setState({ status: 'offline' });
+            serverOutOfReach();
             return;
         }
         console.warn('[cloud] syncing failed:', error);
@@ -801,6 +802,9 @@ export function startCloudSync(): void {
         const id = (me: typeof state.me) => me?.accounts.find((account) => account.provider === 'steam')?.id ?? null;
         if (id(state.me) !== id(previous.me)) {
             useCloud.setState(initialState());
+            scheduleCloudSync(0);
+        } else if (state.online && !previous.online && useCloud.getState().status === 'offline') {
+            // The network was back before the server was.
             scheduleCloudSync(0);
         }
     });

@@ -7,10 +7,14 @@ import { runTenSession } from './session';
 
 const engine = { callMain: vi.fn(), _TENWebGetFrameCount: () => 1, _TENWebGetFrameStat: () => 1 };
 let onEngineExit: () => void;
+let onEngineError: (message: string) => void;
 let gameflow = '';
+/** Whether the saves are on the device in the end. */
+let keeping: Promise<boolean>;
+const push = vi.fn(async () => {});
 
 vi.mock('../cloud/sync', () => ({ pullSavesForSession: vi.fn() }));
-vi.mock('../cloud/pushing', () => ({ createPushing: () => ({ now: async () => {}, soon: () => {} }) }));
+vi.mock('../cloud/pushing', () => ({ createPushing: () => ({ now: () => push(), soon: () => {} }) }));
 vi.mock('../gamedata/store', () => ({
     getGameData: async () => ({ engineKind: 'ten', status: 'ready', filesIn: 'g', mod: 'custom-t-7' }),
     listGameDataFiles: async () => [{ path: 'Scripts/Gameflow.lua', blob: new Blob([gameflow]) }],
@@ -20,20 +24,20 @@ vi.mock('../profiles/store', () => ({ markProfilePlayed: async () => {}, noteSto
 vi.mock('../stats/report', () => ({ playedLabel: () => ({}), startPlayClock: () => () => {} }));
 vi.mock('./escape', () => ({ passEscapeOn: () => () => {} }));
 vi.mock('./files', () => ({ TenGameFiles: class { placeStart = async () => {}; } }));
-vi.mock('./storage', () => ({ openTenStorage: async () => ({ keepNow: async () => false }) }));
+vi.mock('./storage', () => ({ openTenStorage: async () => ({ keepNow: () => keeping, newestSave: () => null }) }));
 vi.mock('./engine', () => ({
     loadTenEngine: async () => ({
         version: '2.0.2',
         cacheForNextStart: () => {},
-        create: async (options: { onEngineExit: () => void }) => {
-            onEngineExit = options.onEngineExit;
+        create: async (options: { onEngineExit: () => void; onEngineError: (message: string) => void }) => {
+            ({ onEngineExit, onEngineError } = options);
             return engine;
         },
     }),
 }));
 
-/** Plays until the game shows its first picture, and leaves. What the player saw on the way. */
-async function play(resume?: string): Promise<SessionStage[]> {
+/** Plays until the game shows its first picture, and leaves, or ends otherwise. What the player saw on the way. */
+async function play(resume?: string, onSaving: (kept: Promise<boolean>) => void = () => {}, end = () => onEngineExit()): Promise<SessionStage[]> {
     const stages: SessionStage[] = [];
     await runTenSession({
         profile: { id: 'ten-p1', mod: 'custom-t-7', gamedataId: 'g', saved: true } as TenProfile,
@@ -43,10 +47,11 @@ async function play(resume?: string): Promise<SessionStage[]> {
         onStage: (stage) => {
             stages.push(stage);
             if (stage.kind === 'gate') stage.pass();
-            if (stage.kind === 'running') onEngineExit();
+            if (stage.kind === 'running') end();
         },
         onRetry: () => {},
         onSaveNews: () => {},
+        onSaving,
     });
     return stages;
 }
@@ -56,6 +61,8 @@ beforeEach(() => {
     vi.stubGlobal('document', Object.assign(new EventTarget(), { visibilityState: 'visible' }));
     vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => {} });
     engine.callMain.mockClear();
+    push.mockClear();
+    keeping = Promise.resolve(false);
     gameflow = 'level.loadScreenFile = "Screens/Load.png"';
 });
 
@@ -85,5 +92,35 @@ describe('a game made with TombEngine', () => {
             return false;
         });
         expect(await play()).toContainEqual({ kind: 'cloud', fraction: 0.5 });
+    });
+
+    it('ends once the saves are on the device, says so meanwhile, and only then sends them to the cloud', async () => {
+        vi.mocked(pullSavesForSession).mockResolvedValue(false);
+        let keep!: (kept: boolean) => void;
+        keeping = new Promise((resolve) => (keep = resolve));
+        const saving = vi.fn();
+        let over = false;
+        const game = play(undefined, saving).then(() => (over = true));
+        await vi.waitFor(() => expect(saving).toHaveBeenCalledOnce());
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        expect([over, push.mock.calls.length]).toEqual([false, 0]);
+        keep(true);
+        await game;
+        expect(push).toHaveBeenCalledOnce();
+        expect(await saving.mock.lastCall![0]).toBe(true);
+    });
+
+    it('sends nothing to the cloud that is not on the device', async () => {
+        vi.mocked(pullSavesForSession).mockResolvedValue(false);
+        await play();
+        expect(push).not.toHaveBeenCalled();
+    });
+
+    it('does not say that it saves when the game stopped by itself', async () => {
+        vi.mocked(pullSavesForSession).mockResolvedValue(false);
+        vi.spyOn(console, 'error').mockImplementation(() => {});
+        const saving = vi.fn();
+        await expect(play(undefined, saving, () => onEngineError('It broke.'))).rejects.toThrow('It broke.');
+        expect(saving).not.toHaveBeenCalled();
     });
 });
