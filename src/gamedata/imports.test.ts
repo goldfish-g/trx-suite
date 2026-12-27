@@ -15,16 +15,15 @@ vi.mock('../lib/db', () => {
         if (full?.store === name) throw full.error;
         stores[name]!.set(KEYS[name]!.map((part) => value[part]).join('|'), value);
     };
-    const remove = async (name: string, key: unknown) => void stores[name]!.delete([key].flat().join('|'));
-    async function* cursors(name: string, wanted: (entry: Kept) => boolean) {
-        for (const [key, value] of [...stores[name]!]) if (wanted(value)) yield { value, delete: async () => void stores[name]!.delete(key) };
-    }
+    const remove = async (name: string, key: unknown) => {
+        const all = (key as { lower?: string[] }).lower?.[0];
+        if (all === undefined) return void stores[name]!.delete([key].flat().join('|'));
+        for (const each of [...stores[name]!.keys()]) if (each.startsWith(`${all}|`)) stores[name]!.delete(each);
+    };
     const objectStore = (name: string) => ({
         put: (value: Kept) => put(name, value),
         getAll: async () => [...stores[name]!.values()],
         delete: (key: unknown) => remove(name, key),
-        iterate: (range: { lower: [string, number] }) => cursors(name, (entry) => entry.key === range.lower[0]),
-        index: () => ({ iterate: (id: string) => cursors(name, (entry) => entry.gamedataId === id) }),
     });
     const db = {
         get: async (name: string, key: unknown) => stores[name]!.get([key].flat().join('|')),

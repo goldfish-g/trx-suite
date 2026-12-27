@@ -121,10 +121,8 @@ export async function discardPartial(key: string): Promise<void> {
     const db = await getDb();
     const tx = db.transaction(['partials', 'partialParts'], 'readwrite');
     await tx.objectStore('partials').delete(key);
-    const parts = tx.objectStore('partialParts');
-    for await (const cursor of parts.iterate(IDBKeyRange.bound([key, 0], [key, Infinity]))) {
-        await cursor.delete();
-    }
+    // Without reading them: Chromium frees a file this page has read only once it tidies up.
+    await tx.objectStore('partialParts').delete(IDBKeyRange.bound([key, 0], [key, Infinity]));
     await tx.done;
 }
 

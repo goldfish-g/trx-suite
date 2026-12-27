@@ -66,13 +66,15 @@ export async function listGameDataFiles(gamedataId: string): Promise<GameDataFil
     return db.getAllFromIndex('files', 'byGamedata', gamedataId);
 }
 
+/**
+ * Deletes a set of game data's files without reading one: Chromium keeps a
+ * file this page has read on the device until it tidies up, which can take
+ * minutes, and the room is wanted now.
+ */
 export async function deleteGameDataFiles(gamedataId: string): Promise<void> {
     const db = await getDb();
-    const tx = db.transaction('files', 'readwrite');
-    for await (const cursor of tx.store.index('byGamedata').iterate(gamedataId)) {
-        await cursor.delete();
-    }
-    await tx.done;
+    // Every path: text comes before any list in the order of keys.
+    await db.delete('files', IDBKeyRange.bound([gamedataId], [gamedataId, []]));
 }
 
 export async function deleteGameData(id: string): Promise<void> {
