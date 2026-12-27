@@ -55,6 +55,8 @@ players rely on.
   leaves nothing behind, and "Try again" downloads a broken file anew.
 - A page left open during an update of the server reloads by itself. It came up
   empty before when the player left a game.
+- In Firefox a game follows a new window size, such as full screen, and ends in
+  the menu afterwards. It kept the old size and ended with an error before.
 - Tombs Nexus and TRX for handheld consoles come as packages for PortMaster, with
   instructions at [portmaster.tombs.nexus](https://portmaster.tombs.nexus).
 
