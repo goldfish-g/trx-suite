@@ -22,6 +22,8 @@ players rely on.
   them, such as Lara's Final Adventure.
 - In old games Lara starts with the weapons, medipacks and flares she had in the
   original, no more and no less.
+- Keys, quest items and pickups in old levels have the names their builder gave
+  them.
 - Lara wears the clothes and makes the moves the builder gave her, and no longer
   vanishes in some levels.
 - Levels start with the settings their builder sent along. What you have set stays.
