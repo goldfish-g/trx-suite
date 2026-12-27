@@ -164,6 +164,21 @@ describe('LevelPackages', () => {
         if (status.status === 'failed') expect(status.message).toMatch(/house\.tr2/);
     });
 
+    it('does without a film the server lacks', async () => {
+        const { store } = packages(checker(async (outDir, modId) => {
+            await put(join(outDir, 'games', modId, 'gameflow.json5'), '{ "engine": 2 }');
+            return { verdict: 'packaged', engine: 2, extendsMod: 'tr2', needs: [{ kind: 'fmv', name: 'logo.rpl', to: 'fmv/logo.rpl' }, { kind: 'fmv', name: 'end.rpl', to: 'fmv/end.rpl' }] };
+        }), { 'tr2/fmv/end.rpl': 'the end' });
+        await store.start();
+        await store.request(level(), {}, 'a');
+        await store.idle();
+        const ready = await store.request(level(), {}, 'a');
+        expect(ready.status).toBe('ready');
+        if (ready.status !== 'ready') return;
+        const path = await store.packageFile(ready.url.slice(ready.url.lastIndexOf('/') + 1));
+        expect((await listZip(path!)).map((entry) => entry.path).sort()).toEqual([`games/${ready.mod}/fmv/end.rpl`, `games/${ready.mod}/gameflow.json5`]);
+    });
+
     it('cannot convert without a checker', async () => {
         const { store } = packages(null);
         await store.start();
