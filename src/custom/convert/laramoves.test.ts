@@ -1,13 +1,13 @@
 // The moves a builder gave Lara in a level made for the original Tomb Raider II or III,
 // which TRX's own set of animations would replace.
 import { describe, expect, it } from 'vitest';
-import { keepLaraMoves, mergeMoves, ORIGINAL_MOVES, readLevelMoves, readTrxMoves, type Move } from '../../../converter/client/src/converter/laramoves.ts';
+import { keepLaraMoves, mergeMoves, mergeSet, ORIGINAL_MOVES, readLevelMoves, readTrxMoves, type Move } from '../../../converter/client/src/converter/laramoves.ts';
 import type { MappedFile } from '../../../converter/client/src/converter/types.ts';
 import { LARA_ANIMATIONS as TR2_SET } from '../../../converter/client/src/templates/base/lara_tr2.ts';
 import { LARA_ANIMATIONS as TR3_SET } from '../../../converter/client/src/templates/base/lara_tr3.ts';
 
 const mod = 'custom-moves';
-const RUN = 0, STAND = 11, IDLE = 103, PUSH = 197;
+const RUN = 0, RUN_START = 6, STAND = 11, JUMP = 16, BACK_JUMP = 74, IDLE = 103, PUSH = 197;
 
 const trxMoves = (game: 2 | 3): Move[] => readTrxMoves(Uint8Array.from(atob(game === 2 ? TR2_SET : TR3_SET), (c) => c.charCodeAt(0)))!.moves;
 
@@ -142,12 +142,52 @@ describe('the moves a builder gave Lara', () => {
         }
     });
 
-    it('stay TRX\'s where other moves have to join them', async () => {
+    it.each([2, 3] as const)('come in as a whole set in Tomb Raider %i, with TRX\'s own around them (TRCustoms 3656, 3612)', async (game) => {
+        const own = originalMoves(game);
+        const set = [RUN, RUN_START, JUMP, BACK_JUMP].reduce((moves, i) => withMove(moves, i, changed(own[i]!)), own);
+        const { made, sets } = await convert(game, [level(game, set)]);
+        expect(made).toEqual(['lara_moves_level1.bin']);
+        const trx = trxMoves(game);
+        const differ = sets[0]!.flatMap((move, i) => (JSON.stringify(move) === JSON.stringify(trx[i]) ? [] : [i]));
+        expect(differ).toEqual([RUN, RUN_START, JUMP, BACK_JUMP]);
+        // Sprinting, crouching and what else TRX adds starts from them as before.
+        for (const i of differ) expect(sets[0]![i]!.changes).toEqual(trx[i]!.changes);
+    });
+
+    it('stay TRX\'s where they would do harm', () => {
+        const trx = trxMoves(2);
         const own = originalMoves(2);
-        const moves = withMove(own, RUN, { ...changed(own[RUN]!), next: PUSH });
-        expect(await convert(2, [level(2, moves)])).toMatchObject({ notes: [], made: [] });
-        // A set that differs in all belongs together.
-        expect(await convert(2, [level(2, withMove(moves, PUSH, changed(own[PUSH]!)))])).toMatchObject({ notes: [], made: [] });
+        const kept = (i: number, move: Move) => mergeSet(2, withMove(withMove(own, RUN_START, changed(own[RUN_START]!)), i, move), trx).taken;
+        const jump = changed(own[JUMP]!);
+        expect(kept(JUMP, jump)).toEqual([RUN_START, JUMP]);
+        // A jump of another height, a place used for another move, and a move cut down to a picture.
+        const lower = jump.commands.map(([kind, up, ahead]) => (kind === 2 ? [kind, up! + 1, ahead!] : [kind!, ...[up!, ahead!].filter((value) => value !== undefined)]));
+        expect(lower).not.toEqual(jump.commands);
+        expect(kept(JUMP, { ...jump, commands: lower })).toEqual([RUN_START]);
+        expect(kept(JUMP, { ...jump, state: 1 })).toEqual([RUN_START]);
+        expect(kept(BACK_JUMP, { ...changed(own[BACK_JUMP]!), last: 0 })).toEqual([RUN_START]);
+        // A pose that none of the moves around it comes from or goes to.
+        const pictures = own[RUN]!.pictures.map((picture) => picture.map((value, j) => (j >= 10 && (j - 10) % 3 === 0 ? value + 0x4000 : value)));
+        expect(kept(RUN, { ...own[RUN]!, pictures })).toEqual([RUN_START]);
+    });
+
+    it('lead on to TRX\'s moves in each round of a longer run (TRCustoms 3704)', () => {
+        const trx = trxMoves(2);
+        const own = originalMoves(2);
+        const run = { ...changed(own[RUN]!, own[RUN]!.last + 1), changes: [] };
+        const { moves, taken } = mergeMoves(2, withMove(own, RUN, run), trx);
+        expect(taken).toEqual([RUN]);
+        const length = trx[RUN]!.last + 1;
+        expect(moves[RUN]!.last + 1).toBe(length * 2);
+        trx[RUN]!.changes.forEach(({ ranges }, i) => {
+            expect(moves[RUN]!.changes[i]!.ranges).toEqual([...ranges, ...ranges.map((range) => ({ ...range, from: range.from + length, to: range.to + length }))]);
+        });
+    });
+
+    it('end in a move, not past its end', () => {
+        const own = originalMoves(2);
+        const { moves } = mergeMoves(2, withMove(own, PUSH, { ...changed(own[PUSH]!, 11), next: STAND, nextFrame: 1 }), trxMoves(2));
+        expect(moves[PUSH]!).toMatchObject({ next: STAND, nextFrame: moves[STAND]!.last });
     });
 
     it('share a file between levels where they are the same, links and all (TRCustoms 2168)', async () => {
