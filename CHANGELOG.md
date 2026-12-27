@@ -87,6 +87,9 @@ players rely on.
   Jungle, Poseidon's Sanctum and its Reboot, Jungle, and TR3 Test levels. They hold
   objects the original game only draws, such as a second Willard and a circular
   blade. The mark goes away by itself.
+- In twenty old Tomb Raider II and III games Lara has the moves their builders gave her
+  again: in TR3OD: Escape from Paris, for example, she kicks doors open. This needs the
+  new conversion too.
 - Old levels start with the settings their builder sent along, as they did for whoever
   unpacked the download on a PC. In Tomb Raider III that is the brightness: Templars
   Secret was far too dark. In Tomb Raider II it is the colour of the water, a picture
