@@ -2,6 +2,8 @@
 // which TRX's own set of animations would replace.
 import { describe, expect, it } from 'vitest';
 import { keepLaraMoves, mergeMoves, mergeSet, ORIGINAL_MOVES, readLevelMoves, readTrxMoves, type Move } from '../../../converter/client/src/converter/laramoves.ts';
+import { keepLaraLooks, lookPrint } from '../../../converter/client/src/converter/laralook.ts';
+import { readLevelObjects } from '../../../converter/client/src/converter/level.ts';
 import type { MappedFile } from '../../../converter/client/src/converter/types.ts';
 import { LARA_ANIMATIONS as TR2_SET } from '../../../converter/client/src/templates/base/lara_tr2.ts';
 import { LARA_ANIMATIONS as TR3_SET } from '../../../converter/client/src/templates/base/lara_tr3.ts';
@@ -22,8 +24,8 @@ function originalMoves(game: 2 | 3): Move[] {
     }));
 }
 
-/** A level with nothing but Lara and these animations. */
-function level(game: 2 | 3, moves: Move[]): Uint8Array {
+/** A level with nothing but Lara, these animations, and objects of 15 meshes with as many corners as said. */
+function level(game: 2 | 3, moves: Move[], others: { slot: number; corners: number }[] = []): Uint8Array {
     const parts: Uint8Array[] = [];
     const s32 = (...values: number[]) => parts.push(new Uint8Array(Int32Array.from(values).buffer));
     const s16 = (values: number[]) => parts.push(new Uint8Array(Int16Array.from(values, (value) => (value << 16) >> 16).buffer));
@@ -63,7 +65,11 @@ function level(game: 2 | 3, moves: Move[]): Uint8Array {
     parts.push(new Uint8Array(1792));
     s32(0, 0); // pages
     s16([0]); // rooms
-    s32(0, 0, 0, moves.length); // floor data, meshes
+    const meshes = others.flatMap(({ slot, corners }) => Array.from({ length: 15 }, () => [0, 0, 0, 0, 0, corners, ...Array.from({ length: corners * 3 }, (_, i) => slot + i)]));
+    s32(0, meshes.flat().length); // floor data
+    s16(meshes.flat());
+    s32(meshes.length, ...meshes.map((_, i) => meshes.slice(0, i).flat().length * 2));
+    s32(moves.length);
     parts.push(records);
     s32(changes.length / 3);
     s16(changes);
@@ -73,8 +79,11 @@ function level(game: 2 | 3, moves: Move[]): Uint8Array {
     s16(commands);
     s32(0, frames.length);
     s16(frames);
-    s32(1, 0); // one object: Lara
-    s16([15, 0, 0, 0, 0, 0, 0]);
+    s32(1 + others.length);
+    [{ slot: 0 }, ...others].forEach(({ slot }, i) => {
+        s32(slot);
+        s16([15, Math.max(0, i - 1) * 15, 0, 0, 0, 0, i === 0 ? 0 : -1]);
+    });
     s32(0);
     const out = new Uint8Array(parts.reduce((sum, part) => sum + part.length, 0));
     let at = 0;
@@ -214,5 +223,50 @@ describe('the moves a builder gave Lara', () => {
         const own = originalMoves(3);
         const upload = [{ path: 'cfg/tr3/gameflow.json5', data: Uint8Array.of() }];
         expect(await convert(3, [level(3, withMove(own, PUSH, changed(own[PUSH]!)))], upload)).toMatchObject({ notes: [], made: [] });
+    });
+});
+
+describe("Lara's look in a move", () => {
+    const LOOK_1 = 122, LOOK_2 = 123, LOOK_3 = 124;
+    const path = `games/${mod}/levels/level1.tr2`;
+
+    /** The script a level gets, whose Lara runs these effects as she pushes a button. */
+    function look(effects: number[], others: { slot: number; corners: number }[], { known = others, upload = [] as MappedFile[], files = [] as MappedFile[] } = {}) {
+        const own = originalMoves(3);
+        const make = (shown: typeof others) => level(3, withMove(own, PUSH, { ...own[PUSH]!, commands: effects.map((effect, i) => [6, i, effect]) }), shown);
+        const looks = new Set(known.map((object) => {
+            const data = make([object]);
+            const read = readLevelObjects(data)!;
+            return lookPrint(data, read, read.objects.find(({ id }) => id === object.slot)!)!;
+        }));
+        files.push({ path, data: make(others) });
+        const notes = keepLaraLooks(files, mod, 3, upload, looks);
+        const script = files.find((file) => file.path === `games/${mod}/scripts/level1.lua`);
+        return { notes, script: script && new TextDecoder().decode(script.data) };
+    }
+
+    it('changes with a script (TRCustoms 2271, 2280, 2626)', () => {
+        const { notes, script } = look([20], [{ slot: LOOK_3, corners: 5 }]);
+        expect(notes).toEqual(["Lara's look changes in one of her moves in level1.tr2, as the builder made it."]);
+        expect(script!.match(/on_flip_effect\(.*/g)).toEqual(['on_flip_effect(20, function(_, item_num) run(20, "mesh_swap_3", item_num) end)']);
+        // Beside what the level's script did already.
+        const before = { path: `games/${mod}/scripts/level1.lua`, data: new TextEncoder().encode('print("before")\n\n') };
+        expect(look([20], [{ slot: LOOK_3, corners: 5 }], { files: [before] }).script).toBe('print("before")\n' + script);
+    });
+
+    it('changes with one of three objects there (TRCustoms 3857)', () => {
+        const { script } = look([18, 19, 20], [{ slot: LOOK_2, corners: 4 }]);
+        expect(script!.match(/run\(\d+, [^,]*, item_num\) end/g)).toEqual(['run(18, nil, item_num) end', 'run(19, "mesh_swap_2", item_num) end', 'run(20, nil, item_num) end']);
+    });
+
+    it('stays where the builder\'s was not compared, or nothing changes it', () => {
+        const others = [{ slot: LOOK_1, corners: 6 }, { slot: LOOK_3, corners: 5 }];
+        expect(look([18, 20], others, { known: [others[1]!] })).toEqual({ notes: [], script: undefined });
+        expect(look([20], others, { known: [others[1]!] }).script).toBeDefined();
+        expect(look([20], [])).toEqual({ notes: [], script: undefined });
+        expect(look([0], others)).toEqual({ notes: [], script: undefined });
+        // A game made with TRX has it as TRX shows it.
+        const upload = [{ path: 'games/own/gameflow.json5', data: new Uint8Array() }];
+        expect(look([20], others, { upload })).toEqual({ notes: [], script: undefined });
     });
 });
