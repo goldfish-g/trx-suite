@@ -28,7 +28,7 @@ async function convert(game: 2 | 3, levels: Uint8Array[], original = true) {
     const notes = await keepSpecialMoves(files, mod, game, original);
     const made = files.filter((file) => file.path.startsWith(`games/${mod}/injections/`));
     const flow = JSON.parse(decoder.decode(files.find((file) => file.path.endsWith('gameflow.json5'))!.data));
-    return { notes, lists: flow.levels.map(({ injections }: { injections?: string[] }) => injections), sets: made.map((file) => readTrxMoves(file.data)!.moves) };
+    return { notes, lists: flow.levels.map(({ injections }: { injections?: string[] }) => injections), sets: made.map((file) => readTrxMoves(file.data)!.moves), made: made.map((file) => new DataView(readTrxMoves(file.data)!.object.buffer)) };
 }
 
 const differ = (game: 2 | 3, set: Move[]) => set.flatMap((move, i) => (JSON.stringify(move) === JSON.stringify(trxMoves(game)[i]) ? [] : [i]));
@@ -37,10 +37,13 @@ describe('the special moves a builder gave Lara', () => {
     it('take the places TRX has for them (TRCustoms 3341, 3481)', async () => {
         const scene = { ...changed(trxMoves(2)[8]!, 355), commands: [[5, 59, 36]] };
         const plain = moves(2, [[3, trxMoves(2)[10]!], [8, trxMoves(2)[8]!]]);
-        const { notes, lists, sets } = await convert(2, [level(2, moves(2, [[3, trxMoves(2)[10]!], [8, scene]]), LARA_EXTRA[2]), level(2, plain, LARA_EXTRA[2])]);
+        const { notes, lists, sets, made } = await convert(2, [level(2, moves(2, [[3, trxMoves(2)[10]!], [8, scene]]), LARA_EXTRA[2]), level(2, plain, LARA_EXTRA[2])]);
         expect(notes).toEqual(['Kept the special moves the builder gave Lara in level1.tr2.']);
         expect(lists).toEqual([['lara_extra_level1.bin'], undefined]);
         expect(differ(2, sets[0]!)).toEqual([8]);
+        // Its record says that it brings the object, and no meshes for it.
+        const [record] = made;
+        expect([record!.getInt32(16, true), record!.getInt16(20, true)]).toEqual([LARA_EXTRA[2], 0]);
         expect(sets[0]![8]!).toMatchObject({ last: scene.last, state: 8, next: 0, nextFrame: 0, commands: scene.commands });
     });
 
