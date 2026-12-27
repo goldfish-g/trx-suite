@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { processFiles } from '../../../converter/client/src/converter/gamedata.ts';
 import { setupCustomGameflow } from '../../../converter/client/src/converter/gameflow.ts';
 import { readTrxMoves, type Move } from '../../../converter/client/src/converter/laramoves.ts';
-import { keepSpecialMoves, LARA_EXTRA, startMove } from '../../../converter/client/src/converter/specialmoves.ts';
+import { keepSpecialMoves, LARA_EXTRA } from '../../../converter/client/src/converter/specialmoves.ts';
 import type { MappedFile } from '../../../converter/client/src/converter/types.ts';
 import { LARA_SPECIAL_MOVES as TR2_SET } from '../../../converter/client/src/templates/base/lara_extra_tr2.ts';
 import { LARA_SPECIAL_MOVES as TR3_SET } from '../../../converter/client/src/templates/base/lara_extra_tr3.ts';
@@ -21,14 +21,14 @@ function moves(game: 2 | 3, own: [number, Move][]): Move[] {
     return [{ ...start!, changes: own.map(([goal], i) => ({ goal, ranges: [{ from: 0, to: 1, move: i + 1, frame: 0 }] })) }, ...own.map(([state, move]) => ({ ...move, state }))];
 }
 
-async function convert(game: 2 | 3, levels: Uint8Array[], original = true) {
+async function convert(game: 2 | 3, levels: (Uint8Array | null)[], original = true, start: number | null = null) {
     const names = levels.map((_, i) => `level${i + 1}.tr2`);
-    const files: MappedFile[] = levels.map((data, i) => ({ path: `games/${mod}/levels/${names[i]}`, data }));
-    files.push({ path: `games/${mod}/gameflow.json5`, data: encoder.encode(JSON.stringify({ injections: ['lara_extra.bin'], levels: names.map((path) => ({ path })) })) });
+    const files: MappedFile[] = levels.flatMap((data, i) => (data ? [{ path: `games/${mod}/levels/${names[i]}`, data }] : []));
+    files.push({ path: `games/${mod}/gameflow.json5`, data: encoder.encode(JSON.stringify({ injections: ['lara_extra.bin'], levels: names.map((path) => ({ path, sequence: [...(start === null ? [] : [{ type: 'set_lara_start_anim', anim: start }]), { type: 'loop_game' }] })) })) });
     const notes = await keepSpecialMoves(files, mod, game, original);
     const made = files.filter((file) => file.path.startsWith(`games/${mod}/injections/`));
     const flow = JSON.parse(decoder.decode(files.find((file) => file.path.endsWith('gameflow.json5'))!.data));
-    return { notes, lists: flow.levels.map(({ injections }: { injections?: string[] }) => injections), sets: made.map((file) => readTrxMoves(file.data)!.moves), made: made.map((file) => new DataView(readTrxMoves(file.data)!.object.buffer)) };
+    return { notes, lists: flow.levels.map(({ injections }: { injections?: string[] }) => injections), sets: made.map((file) => readTrxMoves(file.data)!.moves), starts: flow.levels.map(({ sequence }: { sequence: { anim?: number }[] }) => sequence.find(({ anim }) => anim !== undefined)?.anim), made: made.map((file) => new DataView(readTrxMoves(file.data)!.object.buffer)) };
 }
 
 const differ = (game: 2 | 3, set: Move[]) => set.flatMap((move, i) => (JSON.stringify(move) === JSON.stringify(trxMoves(game)[i]) ? [] : [i]));
@@ -70,10 +70,34 @@ describe('the special moves a builder gave Lara', () => {
 });
 
 describe('the move a level begins with', () => {
-    it('has another number in TRX (TRCustoms 2551)', () => {
-        expect([8, 9].map((move) => startMove(2, move))).toEqual([8, 15]);
-        expect(startMove(3, 8)).toBe(20);
-        expect(startMove(1, 3)).toBe(3);
+    const scene = (state: number) => ({ ...changed(trxMoves(2)[8]!, 355), state });
+
+    it('has another number in TRX, but for the scene (TRCustoms 2551, 3642)', async () => {
+        const house = level(2, moves(2, [[9, trxMoves(2)[15]!]]), LARA_EXTRA[2]);
+        // The second level is the original's, which does not come with the game.
+        expect((await convert(2, [house, null], true, 9)).starts).toEqual([15, 15]);
+        expect((await convert(3, [level(3, moves(3, [[8, trxMoves(3)[8]!]]), LARA_EXTRA[3]), null], true, 8)).starts).toEqual([8, 20]);
+        expect((await convert(2, [house], false, 15)).starts).toEqual([15]);
+    });
+
+    it('is the one the level goes to for that number, whatever it calls it (TRCustoms 3719)', async () => {
+        const own = moves(3, [[8, scene(8)]]).map((move, i) => (i === 1 ? { ...move, state: 2 } : move));
+        const { starts, sets } = await convert(3, [level(3, own, LARA_EXTRA[3])], true, 8);
+        expect(starts).toEqual([8]);
+        expect(differ(3, sets[0]!)).toEqual([8]);
+        expect(sets[0]![8]!).toMatchObject({ state: 8, last: scene(8).last });
+    });
+
+    it('is a scene where TRX has no place for its number', async () => {
+        const { starts, sets } = await convert(2, [level(2, moves(2, [[14, scene(14)]]), LARA_EXTRA[2])], true, 14);
+        expect(starts).toEqual([8]);
+        expect(differ(2, sets[0]!)).toEqual([8]);
+    });
+
+    it('is none where the level has nothing under that number (TRCustoms 3753)', async () => {
+        const { starts, notes } = await convert(3, [level(3, moves(3, [[3, trxMoves(3)[10]!]]), LARA_EXTRA[3])], true, 13);
+        expect(starts).toEqual([undefined]);
+        expect(notes).toEqual([]);
     });
 });
 
