@@ -34,6 +34,10 @@ players rely on.
 - In Why do you bother, Lara is a van that rolls along the road by itself. It stood
   still under a black sky. After the new conversion it rolls again, and the sky is
   yellow.
+- Films that come with old Tomb Raider II levels play where the file has another ending
+  than the level's script gives it: the intro of The Dragon Pearls, six films in The Lost
+  Stone. Monk Raider: Maria Origins starts with its film again. This needs the new
+  conversion too.
 - In the cutscenes of old Tomb Raider II and III levels Lara plays her part again. She was
   missing or stood still in Escape from the Base, Theft of the Dagger of Xian, Bartolis
   Resurrection and two others. The new conversion puts this right.
