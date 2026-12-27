@@ -27,6 +27,8 @@ players rely on.
 - Lara wears the clothes and makes the moves the builder gave her, and no longer
   vanishes in some levels.
 - Levels start with the settings their builder sent along. What you have set stays.
+- With black bars around the picture, the touch buttons now react where you see
+  them, and they use the whole screen.
 - On a full device Tombs Nexus makes room before it saves, and the game tells you
   when a save is not kept.
 - Saves no longer undo each other when you play on two devices or in two tabs.
