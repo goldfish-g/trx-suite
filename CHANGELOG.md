@@ -70,9 +70,10 @@ players rely on.
 - The boat at the start of The Legend Of Hawksmoor Demo is lit again. It was black, and
   objects in seven other old Tomb Raider III games came out too dark or too bright the
   same way. This needs the new conversion too.
-- Old Tomb Raider II levels start with the lighting contrast of the original game.
-  Bright walls were washed out before, and Lara's skin was pale yellow in some of
-  them. Graphics, Rendering, Lighting contrast still changes it.
+- Old Tomb Raider II levels start with the lighting contrast of the program they came
+  with. For the original game's, bright walls were washed out before, and Lara's skin
+  was pale yellow in some of them. Graphics, Rendering, Lighting contrast still
+  changes it.
 - Old Tomb Raider I levels without a script of their own start with their first level:
   Recovering the Scion, Rebirth and Amazon Jungle began with a cutscene or the end
   before, and most of them stopped there. The Call of Cthulhu starts too.
