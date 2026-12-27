@@ -143,8 +143,10 @@ menu, store sign-in and offline support.
   never the level. Saves are merged file by file against what the device
   and the cloud last agreed on: a slot changed on one device goes to the
   others, and a slot two devices both changed keeps the newer save. They
-  sync when the menus open, when a game starts (before the engine reads
-  them) and as the game saves. The account panel lists what the cloud
+  sync when the menus open and as the game saves; when a game starts, the
+  cloud's come before the engine reads them, and the device's own go once it
+  runs. What the cloud has comes first each time, so a slow line or a full
+  cloud holds up only what goes to it. The account panel lists what the cloud
   keeps of each game and level; taking one out deletes its profiles and
   saves from the cloud and from every device, and deleting a profile
   deletes it everywhere. Removing a custom level from a device leaves
@@ -155,7 +157,8 @@ menu, store sign-in and offline support.
   `ten/` in the account's folder), so a version of the app, the server or the
   launcher that knows only TRX's neither shows, counts nor deletes theirs.
   Their saves travel and are kept gzipped, which leaves about a tenth, and sync
-  after TRX's. The two share what an account may use (`CLOUD_QUOTA_MB`), of
+  after TRX's. One holds every level the player has been to, so the server
+  takes up to 64 MB unpacked. The two share what an account may use (`CLOUD_QUOTA_MB`), of
   which an eighth is kept for TRX's small saves. In a full cloud a new save
   stays on its device, and the player hears so once over the game and in the
   account panel. A game that starts ends the sync under way, which goes on
