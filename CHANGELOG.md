@@ -18,6 +18,8 @@ players rely on.
   their rain, snow and cold back.
 - Old Tomb Raider II levels keep the contrast of the program they came with, and
   show all their films.
+- Nine old Tomb Raider II games show the level names and play the music their
+  builder gave them, such as Lara's Final Adventure.
 - Lara wears the clothes and makes the moves the builder gave her, and no longer
   vanishes in some levels.
 - Levels start with the settings their builder sent along. What you have set stays.
