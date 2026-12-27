@@ -140,6 +140,9 @@ const TRX_STARTS_WITH: Readonly<Record<string, readonly unknown[]>> = {
     water_color: ['#72FFFF', '#80E0FF'],
 };
 
+/** What an earlier conversion had in a setting's place, before the converter knew the level's own program. */
+const STOOD_BEFORE: Readonly<Record<string, unknown>> = { lighting_contrast: 'low' };
+
 function parseSettings(text: string): Settings | null {
     try {
         const value: unknown = JSON.parse(text);
@@ -158,14 +161,17 @@ function sameSetting(a: unknown, b: unknown): boolean {
 
 /**
  * The starting settings a profile took when only their version was kept: the
- * present ones without some of those the converter learned since. Null when
- * they were others.
+ * present ones without some of those the converter learned since, or with what
+ * stood there before. Null when they were others.
  */
 function takenBefore(starting: Settings, version: string): Settings | null {
+    const earlier = Object.fromEntries(Object.entries(starting).map(([key, value]) => [key, STOOD_BEFORE[key] ?? value]));
     const learned = Object.keys(starting).filter((key) => key in TRX_STARTS_WITH);
-    for (let without = 1; without < 1 << learned.length; without++) {
-        const left = Object.fromEntries(Object.entries(starting).filter(([key]) => !(without & (1 << learned.indexOf(key)))));
-        if (settingsVersion(JSON.stringify(left, null, 2)) === version) return left;
+    for (const from of [starting, earlier]) {
+        for (let without = 0; without < 1 << learned.length; without++) {
+            const left = Object.fromEntries(Object.entries(from).filter(([key]) => !(without & (1 << learned.indexOf(key)))));
+            if (settingsVersion(JSON.stringify(left, null, 2)) === version) return left;
+        }
     }
     return null;
 }
