@@ -315,7 +315,7 @@ export function LevelDetails({ summary: given, recordId, cloudEntryKey, onClose 
                             {listed.source.kind === 'upload'
                                 ? `In your cloud: added from ${listed.source.name} on another device. Add the same files here to play it with its saves.`
                                 : cloudProfiles > 0
-                                  ? `In your cloud, with the saves of ${cloudProfiles === 1 ? 'one profile' : `${cloudProfiles} profiles`}. Download it and they come back with it.`
+                                  ? `In your cloud, with the saves of ${cloudProfiles === 1 ? 'one profile' : `${cloudProfiles} profiles`}.${held === undefined ? ' Download it and they come back with it.' : ''}`
                                   : 'In your cloud: you added it on another device.'}
                         </p>
                     ) : null}
