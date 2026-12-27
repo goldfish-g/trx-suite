@@ -161,7 +161,7 @@ export async function runTenSession({ profile, resume, canvas, signal, onStage, 
         await Promise.race([ended, firstFrame(started, signal)]);
         onStage({ kind: 'running' });
         stopClock = startPlayClock(playedLabel(own, mod));
-        stopEscape = passEscapeOn();
+        stopEscape = passEscapeOn(() => started._TENWebGetFrameCount());
         void askToKeepStorageAgain();
         loaded.cacheForNextStart();
         scaleTimer = setInterval(() => rememberScale(own.mod, Math.round(started._TENWebGetFrameStat(SCALE_STAT) * 100)), SCALE_EVERY_MS);

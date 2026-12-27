@@ -24,6 +24,8 @@ class Key extends Event {
 let page: Page;
 let heard: string[];
 let end: () => void;
+/** How many frames the engine draws in a second. */
+let rate: number;
 
 beforeEach(() => {
     vi.useFakeTimers();
@@ -34,7 +36,8 @@ beforeEach(() => {
     vi.stubGlobal('window', window);
     vi.stubGlobal('KeyboardEvent', Key);
     for (const type of ['keydown', 'keyup']) window.addEventListener(type, (event) => heard.push(`${type} ${(event as unknown as Key).key}`));
-    end = passEscapeOn();
+    rate = 60;
+    end = passEscapeOn(() => Math.floor((performance.now() * rate) / 1000));
     page.change({});
 });
 afterEach(() => {
@@ -47,6 +50,22 @@ it('passes on the press that freed the pointer', () => {
     page.change(null);
     expect(heard).toEqual(['keydown Escape']);
     vi.runAllTimers();
+    expect(heard).toEqual(['keydown Escape', 'keyup Escape']);
+});
+
+it('lasts until a slow engine has seen it', () => {
+    rate = 5;
+    page.change(null);
+    vi.advanceTimersByTime(500);
+    expect(heard).toEqual(['keydown Escape']);
+    vi.advanceTimersByTime(300);
+    expect(heard).toEqual(['keydown Escape', 'keyup Escape']);
+});
+
+it('ends even when the engine stands still', () => {
+    rate = 0;
+    page.change(null);
+    vi.advanceTimersByTime(1600);
     expect(heard).toEqual(['keydown Escape', 'keyup Escape']);
 });
 
