@@ -80,6 +80,11 @@ players rely on.
   before, and most of them stopped there. The Call of Cthulhu starts too.
 - Old Tomb Raider II levels keep their light. Some dark rooms grew brighter the
   longer Lara stayed in the level.
+- Levels made with TRX show only the films they bring. Many opened with the logos and
+  the intro of Tomb Raider or Tomb Raider II, which their builders never put in: A Night
+  Sneaking Into A Party, for example. Games that rebuild the whole original, such as
+  Restless Dream, still show its films. A film that is missing no longer stops a
+  conversion. This needs the new conversion too.
 
 ## 1.1.1 (2026-12-18)
 
