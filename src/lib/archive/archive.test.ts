@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { ArchiveError, DamagedArchiveError, readArchive } from '.';
 import { crc32 } from './crc32';
 
@@ -162,6 +162,14 @@ describe('readArchive', () => {
         expect(entries.map((entry) => entry.path)).toEqual(['ok.txt', 'odd.bin']);
         expect(await (await entries[0]!.read()).text()).toBe('fine');
         await expect(entries[1]!.read()).rejects.toThrow(/zip method 12/);
+    });
+
+    it('says that there was no room when a whole file could not be kept', async () => {
+        const [entry] = await readArchive(await makeZip([{ name: 'large.ten', data: 'a level '.repeat(50), deflate: true }]));
+        const kept = vi.spyOn(Response.prototype, 'blob').mockRejectedValue(new TypeError('Failed to fetch'));
+        await expect(entry!.read()).rejects.toMatchObject({ name: 'QuotaExceededError' });
+        kept.mockRestore();
+        expect((await entry!.read()).size).toBe(400);
     });
 
     it('refuses a file whose bytes do not match its checksum, as damaged', async () => {

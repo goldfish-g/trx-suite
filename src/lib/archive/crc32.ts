@@ -41,10 +41,10 @@ export function crc32(bytes: Uint8Array): number {
     return (update(0xffffffff, bytes) ^ 0xffffffff) >>> 0;
 }
 
-/** Reads a Blob through once, a piece at a time, so a large file never sits in memory whole. */
-export async function crc32OfBlob(blob: Blob): Promise<number> {
+/** Reads through once, a piece at a time, so a large file never sits in memory whole. */
+export async function crc32OfStream(stream: ReadableStream<Uint8Array>): Promise<number> {
     let c = 0xffffffff;
-    const reader = blob.stream().getReader();
+    const reader = stream.getReader();
     for (;;) {
         const { done, value } = await reader.read();
         if (done) break;
@@ -52,3 +52,5 @@ export async function crc32OfBlob(blob: Blob): Promise<number> {
     }
     return (c ^ 0xffffffff) >>> 0;
 }
+
+export const crc32OfBlob = (blob: Blob) => crc32OfStream(blob.stream());

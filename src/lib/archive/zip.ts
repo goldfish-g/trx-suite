@@ -3,7 +3,7 @@
 // archive of any size never has to fit in memory. Each file is checked
 // against the checksum the archive records for it as it is read.
 
-import { crc32OfBlob } from './crc32';
+import { crc32OfBlob, crc32OfStream } from './crc32';
 import { ArchiveError, DamagedArchiveError, type ArchiveEntry } from './entry';
 import { decodeLzma } from './lzma';
 
@@ -121,19 +121,22 @@ async function readHead(blob: Blob, entry: Located, bytes: number): Promise<Blob
     return new Blob(parts).slice(0, bytes);
 }
 
+/** Whether a file unpacks to what the archive says of it, with nothing kept of it. */
+const isWhole = async (blob: Blob, entry: Located) =>
+    entry.method === METHOD_DEFLATED && (await crc32OfStream(inflated(await packed(blob, entry))).catch(() => null)) === entry.crc;
+
 async function readEntry(blob: Blob, entry: Located): Promise<Blob> {
-    let data: Blob;
+    let wrong = 'cannot be unpacked';
     try {
-        data = await unpack(blob, entry);
+        const data = await unpack(blob, entry);
+        if (data.size === entry.size && (await crc32OfBlob(data)) === entry.crc) return data;
+        wrong = 'does not match its checksum';
     } catch (error) {
-        // Bytes that do not inflate, or decode as LZMA, are damaged ones.
         if (error instanceof DamagedArchiveError) throw error;
-        throw new DamagedArchiveError(`The zip archive is damaged: ${entry.path} cannot be unpacked.`);
     }
-    if (data.size !== entry.size || (await crc32OfBlob(data)) !== entry.crc) {
-        throw new DamagedArchiveError(`The zip archive is damaged: ${entry.path} does not match its checksum.`);
-    }
-    return data;
+    // The browser puts large files on the disk. One that is whole after all found no room there.
+    if (await isWhole(blob, entry)) throw new DOMException(`There is no room to unpack ${entry.path}.`, 'QuotaExceededError');
+    throw new DamagedArchiveError(`The zip archive is damaged: ${entry.path} ${wrong}.`);
 }
 
 /** Why an entry cannot be read, or null when it can. */
