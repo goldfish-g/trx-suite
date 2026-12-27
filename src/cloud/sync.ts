@@ -160,10 +160,13 @@ async function syncSaves(
         bytes.set(file.path, file.bytes);
     }
     const stored = await getBase(profile.id, mod);
+    let theirs: CloudSaves = remote ?? { rev: 0, updatedAt: '', files: {} };
+    // A cloud behind what was agreed on lost its data, or got an older copy back:
+    // what it lacks was not deleted, and goes up again.
+    const whole = stored?.account === account && theirs.rev >= stored.rev;
     // A storage with nothing in it at all was lost, not emptied by the player:
     // the cloud's saves come back instead of going too.
-    const base = stored?.account === account && (files.length > 0 || !(await isStorageNew(root))) ? stored.files : {};
-    let theirs: CloudSaves = remote ?? { rev: 0, updatedAt: '', files: {} };
+    const base = whole && (files.length > 0 || !(await isStorageNew(root))) ? stored.files : {};
 
     for (let attempt = 0; attempt < 3; attempt++) {
         const merged = mergeSaves(local, theirs.files, base);
