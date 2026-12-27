@@ -19,6 +19,7 @@ import type { CustomLevelDetails, CustomLevelSummary } from '../../shared/api.ts
 import type { CloudFile, CloudIndex, CloudLevel, CloudLevelSource, CloudProfile, CloudProfileMeta, CloudSaves, PutLevelRequest } from '../../shared/cloud.ts';
 import { refreshAccount, useAccount } from '../account/store';
 import { loadEngineVersions } from '../engine/versions';
+import { gameFor } from '../gamedata/copies';
 import { getGameData, listGameData, listLevelInfo } from '../gamedata/store';
 import type { GameDataRecord } from '../gamedata/types';
 import { onCloudSyncRequest } from '../lib/changes';
@@ -352,11 +353,11 @@ async function sendLevels(index: CloudIndex): Promise<boolean> {
 /** Makes the cloud's profiles on this device, for the games and levels it has. */
 async function bringProfiles(index: CloudIndex, account: string): Promise<void> {
     const local = new Set((await listProfiles()).map((profile) => profile.id));
-    const ready = (await listGameData()).filter((record) => record.status === 'ready');
+    const library = await listGameData();
     const versions = await loadEngineVersions().catch(() => [] as string[]);
     for (const remote of index.profiles) {
         if (local.has(remote.id)) continue;
-        const record = ready.filter((candidate) => candidate.mod === remote.title).at(-1);
+        const record = gameFor(remote.title, library);
         if (record === undefined) continue;
         await putProfile({
             id: remote.id,
