@@ -20,7 +20,7 @@ export function TextSheet({ children, ...sheet }: Props) {
     };
     return (
         <Sheet {...sheet} onAction={scroll} wide>
-            <div ref={content}>{children}</div>
+            <div className="sheet__section" ref={content}>{children}</div>
         </Sheet>
     );
 }

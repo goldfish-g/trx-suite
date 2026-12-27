@@ -196,12 +196,12 @@ function route(layer: Layer, action: MenuAction, repeat: boolean): boolean {
     return true;
 }
 
-/** Whether the top layer keeps a focus and has none right now. */
+/** Whether the top layer keeps a focus and has none right now, though there is something to focus. */
 function needsFocus(): boolean {
     const layer = layers[layers.length - 1];
     if (layer === undefined || layer.keepFocus === false) return false;
     const root = layer.root();
-    return root !== null && !(document.activeElement instanceof HTMLElement && root.contains(document.activeElement));
+    return root !== null && focusables(root).length > 0 && !(document.activeElement instanceof HTMLElement && root.contains(document.activeElement));
 }
 
 /** Focuses the layer's first control, when a gamepad or keyboard arrives and nothing has focus. */

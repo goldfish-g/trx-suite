@@ -37,12 +37,15 @@ export function decodeText(bytes: ArrayBuffer): string {
     }
 }
 
+/** What is only there to use the page with. */
+const LEFT_OUT = 'script, style, noscript, template, nav, button, select, body > a[href^="#"]';
+
 const BLOCKS = 'address, article, blockquote, div, dl, dt, figure, footer, h1, h2, h3, h4, h5, h6, header, hr, li, main, nav, p, pre, section, table, tr, ul, ol';
 
 /** What a page says, without what it looks like. */
 export function textOfPage(html: string): string {
     const page = new DOMParser().parseFromString(html, 'text/html');
-    for (const element of page.querySelectorAll('script, style, noscript, template')) element.remove();
+    for (const element of page.querySelectorAll(LEFT_OUT)) element.remove();
     const walker = page.createTreeWalker(page.body, NodeFilter.SHOW_TEXT);
     for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
         if (node.parentElement?.closest('pre') == null) node.textContent = node.textContent!.replace(/\s+/g, ' ');
