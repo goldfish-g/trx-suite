@@ -5,6 +5,15 @@ where `1.0.0` shows as `1.0`. A patch (1.0.1) fixes something, a minor
 version (1.1) adds something, and a major version (2.0) changes something
 players rely on.
 
+## Next
+
+- 54 old Tomb Raider II levels show as far as their builders saw them: the
+  castle across the lake in Tomb Raider II Silver, the snowy hills at the end
+  of The Lost Stone, the mountains behind the wall in Sabatu's Tomb Raider 2.
+  They came with a version of the original game that shows 100 blocks and more,
+  and here everything beyond 30 was black. The new conversion puts this right.
+  A view distance the player has set stays as it is.
+
 ## 1.2 (2026-12-25)
 
 - The games run on TRX 1.13, which the TRX team released on 24 December 2026.
