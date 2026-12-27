@@ -20,7 +20,10 @@ import { HttpError, badRequest } from './errors.ts';
 export interface CloudLimits {
     /** What the saves of one account may take up, in bytes, those of every kind of game together. */
     quotaBytes: number;
+    /** One save, as it is sent and kept. */
     fileBytes: number;
+    /** One of TombEngine's before it is packed: it holds every level the player has been to. */
+    tenFileBytes: number;
     profiles: number;
     levels: number;
     /** Files in one game's saves of a profile. */
@@ -34,6 +37,7 @@ export interface CloudLimits {
 export const DEFAULT_CLOUD_LIMITS: CloudLimits = {
     quotaBytes: 256 * 1024 * 1024,
     fileBytes: 16 * 1024 * 1024,
+    tenFileBytes: 64 * 1024 * 1024,
     profiles: 1000,
     levels: 5000,
     filesPerSaves: 400,
@@ -269,7 +273,7 @@ export class CloudStore {
     /** Unpacks a file sent gzipped, no further than the cloud takes. */
     private async unpacked(sent: Uint8Array): Promise<Uint8Array> {
         try {
-            return await unpack(sent, { maxOutputLength: this.limits.fileBytes });
+            return await unpack(sent, { maxOutputLength: this.limits.tenFileBytes });
         } catch (error) {
             if ((error as NodeJS.ErrnoException).code === 'ERR_BUFFER_TOO_LARGE') throw tooLarge();
             throw badRequest('The file could not be unpacked; it may have been cut short on the way.', 'hash_mismatch');
@@ -283,9 +287,9 @@ export class CloudStore {
      */
     async putFile(account: CloudAccount, hash: string, sent: Uint8Array, gzipped = false): Promise<void> {
         const contents = gzipped ? await this.unpacked(sent) : sent;
-        if (contents.byteLength > this.limits.fileBytes) throw tooLarge();
         if (sha256(contents) !== hash) throw badRequest('The file does not match its hash; it may have been cut short on the way.', 'hash_mismatch');
         const bytes = account.kind !== 'ten' ? contents : gzipped ? sent : await pack(contents);
+        if (bytes.byteLength > this.limits.fileBytes) throw tooLarge();
         return this.serial(account, async () => {
             const path = this.filePath(account, hash);
             if ((await this.fileSize(account, hash)) !== null) {

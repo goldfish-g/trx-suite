@@ -295,8 +295,8 @@ describe('the cloud', () => {
         const ten = { ...profile(id, { name: 'The Jade Coin', title, mod: title, engineVersion: '2.0.2-5' }), engineKind: 'ten', engine: undefined };
         const tenLevel = { mod: title, engineKind: 'ten', name: 'The Jade Coin', layout: 'custom', source: { kind: 'trcustoms', levelId: 3939, fileId: 9000, version: 1 }, summary: { id: 3939, name: 'The Jade Coin', game: 'ten' } };
         const send = (method: 'PUT' | 'DELETE' | 'GET', url: string, payload?: object) => app.inject({ method, url, payload, cookies: natla });
-        const sendFile = (hash: string, payload: Buffer, headers: Record<string, string> = {}) =>
-            app.inject({ method: 'PUT', url: `/api/cloud/ten/files/${hash}`, headers: { 'content-type': 'application/octet-stream', ...headers }, payload, cookies: natla });
+        const sendFile = (hash: string, payload: Buffer, headers: Record<string, string> = {}, cookies = natla) =>
+            app.inject({ method: 'PUT', url: `/api/cloud/ten/files/${hash}`, headers: { 'content-type': 'application/octet-stream', ...headers }, payload, cookies });
         const cloud = async (url: string) => (await send('GET', url)).json<CloudIndex>();
         const save = Buffer.alloc(300 * 1024, 'a savegame of TombEngine');
 
@@ -347,8 +347,16 @@ describe('the cloud', () => {
             const hash = hashOf(Buffer.from('x'));
             expect((await sendFile(hash, Buffer.from('not gzipped'), { 'content-encoding': 'gzip' })).statusCode).toBe(400);
             expect((await sendFile(hash, gzipSync(save), { 'content-encoding': 'gzip' })).statusCode).toBe(400);
-            const huge = Buffer.alloc(17 * 1024 * 1024);
+            const huge = Buffer.alloc(65 * 1024 * 1024);
             expect((await sendFile(hashOf(huge), gzipSync(huge), { 'content-encoding': 'gzip' })).statusCode).toBe(413);
+        });
+
+        it('takes the large saves of a long game, which hold every level so far', async () => {
+            const larson = sessionCookies([account('steam', [], { id: '76561198000000005', name: 'Larson' })]);
+            const long = Buffer.alloc(30 * 1024 * 1024, 7);
+            expect((await sendFile(hashOf(long), gzipSync(long), { 'content-encoding': 'gzip' }, larson)).statusCode).toBe(204);
+            const noise = randomBytes(17 * 1024 * 1024);
+            expect((await sendFile(hashOf(noise), gzipSync(noise), { 'content-encoding': 'gzip' }, larson)).statusCode).toBe(413);
         });
 
         it('shares the quota, and leaves some of it to the other games', async () => {
