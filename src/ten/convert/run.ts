@@ -16,10 +16,9 @@ export interface TenConversion {
     onProgress(progress: TenProgress): void;
 }
 
-export interface TenPackage {
+export interface TenPackage extends Pick<ConvertedGame, 'notes' | 'documents' | 'traits'> {
     sizeBytes: number;
     fileCount: number;
-    notes: string[];
 }
 
 /** What a film's bytes count for in the progress when it is encoded anew, which takes far longer than another file of its size. */
@@ -31,7 +30,7 @@ export async function convertInto({ archive, convertGame, store, turn, onProgres
     let done = 0;
     let total = 0;
     const work = new Map<string, number>();
-    const { files, notes } = await convertGame(archive, {
+    const { files, notes, documents, traits } = await convertGame(archive, {
         onVideoProgress: (path, fraction) => onProgress({ done: done + (work.get(path) ?? 0) * Math.min(1, fraction), total }),
     });
     for (const file of files) {
@@ -49,5 +48,5 @@ export async function convertInto({ archive, convertGame, store, turn, onProgres
         done += workOf(file);
         onProgress({ done, total });
     }
-    return { sizeBytes, fileCount: files.length, notes };
+    return { sizeBytes, fileCount: files.length, notes, documents, traits };
 }

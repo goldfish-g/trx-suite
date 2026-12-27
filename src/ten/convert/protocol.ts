@@ -1,5 +1,7 @@
 // What the page and the worker that converts TombEngine games tell each other.
 
+import type { TenPackage } from './run';
+
 /** In bytes of the archive, of which a film's count for more (run.ts). */
 export interface TenProgress {
     done: number;
@@ -19,5 +21,5 @@ export type TenReply =
     | ({ kind: 'progress' } & TenProgress)
     /** Another file is about to be converted; waits for `go`. */
     | { kind: 'next' }
-    | { kind: 'done'; sizeBytes: number; fileCount: number; notes: string[] }
+    | ({ kind: 'done' } & TenPackage)
     | { kind: 'failed'; why: TenFailure; message: string };

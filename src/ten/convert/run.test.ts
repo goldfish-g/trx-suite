@@ -5,6 +5,9 @@ import { convertInto, type TenConversion } from './run';
 
 const file = (path: string, content: string, read?: () => Promise<Blob>): GameFile => ({ path, size: content.length, read: read ?? (async () => new Blob([content])) });
 
+/** What the converter says of a game besides its files. */
+const said = { notes: ['a note'], documents: ['Documents/README.txt'], traits: { levels: ['1.7.0'], shaders: false, videos: [], documents: true } };
+
 /** Runs a conversion whose converter gives these files, and tells what was kept and said. */
 function conversion(files: PackagedFile[], overrides: Partial<TenConversion> = {}) {
     const kept = new Map<string, string>();
@@ -14,7 +17,7 @@ function conversion(files: PackagedFile[], overrides: Partial<TenConversion> = {
         archive: [],
         convertGame: async (_archive, given) => {
             hooks = given;
-            return { files, notes: ['a note'] };
+            return { files, ...said };
         },
         store: async (path, blob) => void kept.set(path, await blob.text()),
         turn: async () => {},
@@ -27,7 +30,7 @@ function conversion(files: PackagedFile[], overrides: Partial<TenConversion> = {
 describe('convertInto', () => {
     it('keeps every file, and counts by the sizes they had', async () => {
         const { done, kept, progress } = conversion([file('Scripts/Gameflow.lua', 'flow'), file('Data/a.ten', 'level', async () => new Blob(['a larger level']))]);
-        expect(await done).toEqual({ sizeBytes: 18, fileCount: 2, notes: ['a note'] });
+        expect(await done).toEqual({ sizeBytes: 18, fileCount: 2, ...said });
         expect([...kept]).toEqual([['Scripts/Gameflow.lua', 'flow'], ['Data/a.ten', 'a larger level']]);
         expect(progress).toEqual([{ done: 4, total: 9 }, { done: 9, total: 9 }]);
     });

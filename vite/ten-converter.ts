@@ -9,11 +9,15 @@ import { resolve } from 'node:path';
 import type { Plugin } from 'vite';
 
 const ID = 'ten-converter';
+const CHANGES_ID = 'ten-converter/changes';
 
 const ABSENT = `
 export class UnplayableGameError extends Error {}
 export async function convertGame() { throw new Error('This build has no converter for TombEngine.'); }
 `;
+
+/** The page's lists use it, so it comes without the rest. */
+const changes = (root: string | null) => (root === null ? 'export const gainsFrom = () => false;' : `export { gainsFrom } from '${root}/src/changes.ts';`);
 
 /** Its large parts load only when a game needs them: most need neither the shader compiler nor the video codec. */
 const present = (root: string) => `
@@ -33,12 +37,15 @@ const parts = {
 export const convertGame = (archive, hooks) => convert(archive, { ...parts, ...hooks });
 `;
 
+/** Without the parts for shaders and films, for the server's checker, which passes those over. */
+const bare = (root: string) => `export { convertGame, UnplayableGameError } from '${root}/src/game.ts';`;
+
 export function tenConverterRoot(appRoot: string): string | null {
     const root = resolve(appRoot, process.env.TEN_CONVERTER?.trim() || 'ten-converter');
     return existsSync(`${root}/package.json`) ? root : null;
 }
 
-/** The converter's version, raised by hand with each change to what it makes: games converted by another are offered anew. */
+/** The converter's version, raised by hand with each change to what it makes. */
 export function tenConverterVersion(root: string | null): string | null {
     if (root === null) return null;
     const { version } = JSON.parse(readFileSync(`${root}/package.json`, 'utf8')) as { version?: string };
@@ -46,11 +53,15 @@ export function tenConverterVersion(root: string | null): string | null {
     return version;
 }
 
-export function tenConverter(root: string | null): Plugin {
+export function tenConverter(root: string | null, { withParts = true } = {}): Plugin {
+    const converter = root === null ? ABSENT : withParts ? present(root) : bare(root);
     return {
         name: 'trx-suite:ten-converter',
         enforce: 'pre',
-        resolveId: (source) => (source === ID ? `\0${ID}` : null),
-        load: (id) => (id === `\0${ID}` ? (root === null ? ABSENT : present(root)) : null),
+        resolveId: (source) => (source === ID || source === CHANGES_ID ? `\0${source}` : null),
+        load(id) {
+            if (id === `\0${CHANGES_ID}`) return changes(root);
+            return id === `\0${ID}` ? converter : null;
+        },
     };
 }

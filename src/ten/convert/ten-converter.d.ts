@@ -2,6 +2,8 @@
 // it here (vite/ten-converter.ts), or a stand-in that converts nothing.
 
 declare module 'ten-converter' {
+    import type { GameTraits } from 'ten-converter/changes';
+
     /** A file by its path in the archive, read only when asked: games reach two gigabytes. */
     export interface GameFile {
         path: string;
@@ -14,6 +16,8 @@ declare module 'ten-converter' {
     export interface PackagedFile extends GameFile {
         /** A film converted when it is read: its packets put in another container, or encoded anew. */
         converted?: { action: string };
+        /** A level of this older TombEngine, converted when it is read, which may find it unplayable. */
+        migratedFrom?: string;
     }
 
     export interface ConvertedGame {
@@ -21,6 +25,10 @@ declare module 'ten-converter' {
         files: PackagedFile[];
         /** What the converter changed, for the console. */
         notes: string[];
+        /** The author's readme and other documents among the files, by path, the readme first. */
+        documents: string[];
+        /** What to keep with the game, for gainsFrom. */
+        traits: GameTraits;
     }
 
     export interface ConvertHooks {
@@ -33,4 +41,17 @@ declare module 'ten-converter' {
 
     /** The converter's verdict that the game cannot play; the message says why, for the player. */
     export class UnplayableGameError extends Error {}
+}
+
+/** The part of it that says which games a new version makes better, without the converter itself. */
+declare module 'ten-converter/changes' {
+    export interface GameTraits {
+        levels: string[];
+        shaders: boolean;
+        videos: string[];
+        documents: boolean;
+    }
+
+    /** Whether converting a game again would make it better. One nothing is known of counts for every change. */
+    export function gainsFrom(convertedWith: string | undefined, game: GameTraits | undefined): boolean;
 }

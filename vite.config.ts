@@ -52,6 +52,6 @@ export default defineConfig({
     // it would make the dev server reload the page mid-import.
     optimizeDeps: { include: ['fflate'] },
     build: { target: 'es2022' },
-    // .work holds local scratch files, never tests of the project.
-    test: { exclude: ['**/node_modules/**', '**/dist/**', '.work/**'] },
+    // .work holds local scratch files, never tests of the project. ten-converter runs its own.
+    test: { exclude: ['**/node_modules/**', '**/dist/**', '.work/**', 'ten-converter/**'] },
 });

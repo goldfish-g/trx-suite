@@ -6,6 +6,7 @@ import type { ArchiveEntry } from '../../lib/archive';
 import { ArchiveError, DamagedArchiveError } from '../../lib/archive';
 import { whenNoGame } from '../../lib/gameOpen';
 import type { TenProgress, TenReply, TenRequest } from './protocol';
+import type { TenPackage } from './run';
 
 /**
  * The version of TombEngine's converter this build has, or null when it was
@@ -21,10 +22,7 @@ export interface TenConvertOptions {
     onProgress(progress: TenProgress): void;
 }
 
-export interface TenConverted {
-    sizeBytes: number;
-    fileCount: number;
-}
+export type TenConverted = Omit<TenPackage, 'notes'>;
 
 function failure({ why, message }: Extract<TenReply, { kind: 'failed' }>): Error {
     switch (why) {
@@ -61,7 +59,7 @@ export async function convertTenGame(archive: Blob | readonly ArchiveEntry[], { 
                         break;
                     case 'done':
                         if (data.notes.length > 0) console.info(`[convert] ${place}:\n${data.notes.join('\n')}`);
-                        resolve({ sizeBytes: data.sizeBytes, fileCount: data.fileCount });
+                        resolve({ sizeBytes: data.sizeBytes, fileCount: data.fileCount, documents: data.documents, traits: data.traits });
                         break;
                     case 'failed':
                         reject(failure(data));

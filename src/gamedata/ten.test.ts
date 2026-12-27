@@ -2,7 +2,7 @@
 // kept, what a failure or a stop leaves, and what a new conversion replaces.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { TenConvertOptions } from '../ten/convert';
+import type { TenConverted, TenConvertOptions } from '../ten/convert';
 import { fakeDb, fakeLibrary, type FakeLibrary } from '../lib/db.fake';
 
 let trx: FakeLibrary;
@@ -10,8 +10,10 @@ let ten: FakeLibrary;
 vi.mock('../lib/db', () => fakeDb(() => trx, () => ten));
 vi.mock('../stats/report', () => ({ reportInstall: () => {} }));
 
+const TRAITS = { levels: ['1.7.0'], shaders: false, videos: [], documents: false };
+
 /** What the stand-in does with an archive: keeps files, or fails. */
-let convert: (archive: Blob, options: TenConvertOptions) => Promise<{ sizeBytes: number; fileCount: number }>;
+let convert: (archive: Blob, options: TenConvertOptions) => Promise<TenConverted>;
 let version = '1';
 vi.mock('../ten/convert', () => ({
     get TEN_CONVERTER_VERSION() {
@@ -35,7 +37,7 @@ const settled = async () => {
 const keeping = (...paths: string[]) => async (_archive: Blob, { place }: TenConvertOptions) => {
     const { putGameDataFile } = await import('./store');
     for (const path of paths) await putGameDataFile({ gamedataId: place, path, blob: new Blob(['x']) });
-    return { sizeBytes: paths.length, fileCount: paths.length };
+    return { sizeBytes: paths.length, fileCount: paths.length, documents: [], traits: TRAITS };
 };
 /** Keeps one file and then fails, or waits for what never comes. */
 const keepingThen = (then: (options: TenConvertOptions) => Promise<never>) => async (archive: Blob, options: TenConvertOptions) => {
@@ -80,7 +82,7 @@ describe('installing a TombEngine game', () => {
         const { id } = await install();
         await settled();
         expect(given).toBe(ARCHIVE);
-        expect(record()).toMatchObject({ engineKind: 'ten', status: 'ready', sizeBytes: 1, fileCount: 1, convertedWith: '1', filesIn: `${id}/a` });
+        expect(record()).toMatchObject({ engineKind: 'ten', status: 'ready', sizeBytes: 1, fileCount: 1, convertedWith: '1', filesIn: `${id}/a`, documents: [], traits: TRAITS });
         expect(files()).toEqual([`${id}/a Data/a.ten`]);
         expect(ten.stores.partials!.size + ten.stores.partialParts!.size).toBe(0);
         expect(Object.values(trx.stores).every((store) => store.size === 0)).toBe(true);
@@ -106,13 +108,13 @@ describe('installing a TombEngine game', () => {
         expect(files()).toEqual([]);
     });
 
-    it('does not tell the server, whose checks are for TRX, that one cannot play', async () => {
+    it('tells the server that one cannot play, which checks it itself', async () => {
         const { UnplayableError } = await import('../custom/convert');
         convert = () => Promise.reject(new UnplayableError('It needs a newer TombEngine.'));
         await install();
         await settled();
         expect(record()).toMatchObject({ status: 'failed', error: 'It needs a newer TombEngine.' });
-        expect(requests).toEqual(['/api/trcustoms/files/1']);
+        expect(requests).toEqual(['/api/trcustoms/files/1', '/api/trcustoms/levels/3939/unplayable']);
     });
 
     it('downloads a damaged archive once more', async () => {

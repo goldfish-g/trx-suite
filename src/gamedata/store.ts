@@ -2,7 +2,7 @@ import { isTrx } from '../games/kinds';
 import { announceLibraryChange } from '../lib/changes';
 import { dbOf, getDb, getTenDb } from '../lib/db';
 import { discardPartial } from '../lib/download';
-import type { GameDataFile, GameDataRecord, LevelInfoRecord, TrxGameData } from './types';
+import type { GameDataFile, GameDataRecord, LevelInfoRecord, TenGameData, TrxGameData } from './types';
 
 /** What a store of TombEngine's library holds. If that one does not open, TRX's games still list. */
 export async function ofTen<T>(read: (db: Awaited<ReturnType<typeof getTenDb>>) => Promise<T[]>): Promise<T[]> {
@@ -45,7 +45,7 @@ export async function putGameData(record: GameDataRecord): Promise<void> {
 }
 
 /** What may change in a record, whichever kind it is of. */
-type GameDataPatch = Partial<Omit<TrxGameData, 'id' | 'engineKind' | 'layout'>> & { filesIn?: string };
+type GameDataPatch = Partial<Omit<TrxGameData, 'id' | 'engineKind' | 'layout'> & Pick<TenGameData, 'filesIn' | 'documents' | 'traits'>>;
 
 export async function updateGameData(id: string, patch: GameDataPatch): Promise<void> {
     const db = await dbOf(id);

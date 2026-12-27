@@ -188,13 +188,15 @@ async function bringInTen(record: TenGameData, input: ImportInput, signal: Abort
     const place = filePlaces(id).find((candidate) => candidate !== filesIn)!;
     // What a try that was cut short left there.
     await deleteGameDataFiles(place);
-    const { sizeBytes, fileCount } = await convertTenGame(archive, { place, signal, onProgress: ({ done, total }) => converting(done, total) });
+    const { sizeBytes, fileCount, documents, traits } = await convertTenGame(archive, { place, signal, onProgress: ({ done, total }) => converting(done, total) });
     await updateGameData(id, {
         status: 'ready',
         error: undefined,
         sizeBytes,
         fileCount,
         filesIn: place,
+        documents,
+        traits,
         convertedWith: TEN_CONVERTER_VERSION ?? undefined,
         replacing: undefined,
         reimportError: undefined,
@@ -303,7 +305,7 @@ async function run(record: GameDataRecord, input: ImportInput, signal: AbortSign
         if (signal.aborted) return;
         console.error(`[imports] ${record.name}:`, error);
         // So the lists can tell others before they download it too: the server checks levels for TRX.
-        if (error instanceof UnplayableError && record.engineKind !== 'ten' && record.source.kind === 'trcustoms') {
+        if (error instanceof UnplayableError && record.source.kind === 'trcustoms') {
             void reportUnplayable(record.source.levelId, record.source.fileId).catch(() => {});
         }
         // Fetching a level that played again: it stays as it was while its files do.

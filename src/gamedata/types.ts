@@ -1,5 +1,6 @@
 import type { CustomLevelDetails } from '../../shared/api.ts';
 import type { EngineNumber } from '../games/catalog';
+import type { GameTraits } from 'ten-converter/changes';
 
 /** Where a set of game data came from. */
 export type GameDataSource =
@@ -74,6 +75,10 @@ export interface TenGameData extends GameDataCommon {
      * once it is whole, so there are two places by turns (gamedata/ten.ts).
      */
     filesIn?: string;
+    /** The author's readme and other documents among its files, by path, the readme first. */
+    documents?: string[];
+    /** What its converter found in it, which tells whether a newer one makes it better. */
+    traits?: GameTraits;
 }
 
 export type GameDataRecord = TrxGameData | TenGameData;

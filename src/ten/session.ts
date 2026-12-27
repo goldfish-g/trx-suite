@@ -8,6 +8,7 @@ import type { RetryNotice } from '../lib/download';
 import { markProfilePlayed, noteStorageMod, profileStoragePath, updateProfile } from '../profiles/store';
 import type { TenProfile } from '../profiles/types';
 import { playedLabel, startPlayClock } from '../stats/report';
+import { isDocument } from './documents';
 import { loadTenEngine } from './engine';
 import { TenGameFiles } from './files';
 import { openTenStorage, type TenStorage } from './storage';
@@ -61,7 +62,8 @@ function rememberScale(mod: string, percent: number): void {
 /** Plays a profile, and resolves once the player has left the game. */
 export async function runTenSession({ profile, resume, canvas, signal, onStage, onRetry }: TenSessionOptions): Promise<void> {
     const own = await getGameData(profile.gamedataId);
-    const kept = own?.engineKind === 'ten' && own.status === 'ready' && own.filesIn !== undefined ? await listGameDataFiles(own.filesIn) : [];
+    const stored = own?.engineKind === 'ten' && own.status === 'ready' && own.filesIn !== undefined ? await listGameDataFiles(own.filesIn) : [];
+    const kept = stored.filter((file) => !isDocument(file.path));
     if (own === undefined || kept.length === 0) throw new Error('The game data for this profile is not ready. Check the library.');
 
     onStage({ kind: 'engine', received: 0, total: null });
