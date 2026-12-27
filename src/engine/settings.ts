@@ -6,6 +6,7 @@
 // keyboard (or a mouse), or a finger, which alone brings the touch controls.
 
 import type { InputDevice } from '../input/controller';
+import { TRX_SETTINGS } from './trxsettings';
 import type { EngineFs } from './types';
 
 /** What the game's input settings say: its input.backend and input.enable_touch_controls. */
@@ -106,9 +107,9 @@ export function withStartInput(text: string | null, input: StartInput, language:
 // sound. Playing the builder's archive, the engine would find them on its
 // first run. Here they go over the player's settings once for each version
 // of them, so a profile made before the level brought them gets them too.
-// Whatever the player has changed stays, also when a new conversion of the
-// level brings other ones: only a setting still at the value it started with
-// takes the new one.
+// Whatever the player has changed stays, then and when a new conversion of
+// the level brings other ones: only a setting still at the value it started
+// with, the level's or TRX's own, takes the new one.
 
 /** A short, stable name for a version of a game's starting settings. */
 export function settingsVersion(text: string): string {
@@ -203,9 +204,10 @@ function forAnyScreen(starting: string): string {
  * The settings file with a game's starting settings laid over it, or null
  * to leave it as it is: a file or starting settings that do not parse. With
  * no file yet, it starts with the language the game would have picked. What
- * the player has set themselves stays.
+ * the player has set themselves stays: what is neither from the level nor
+ * what TRX usually starts with.
  */
-export function withStartingSettings(text: string | null, starting: string, language: string | null, taken: TakenSettings | null = null): string | null {
+export function withStartingSettings(text: string | null, starting: string, language: string | null, taken: TakenSettings | null = null, usual: Settings = {}): string | null {
     const laid = parseSettings(starting);
     const current = text === null ? (language === null ? {} : { language }) : parseSettings(text);
     if (laid === null || current === null) return null;
@@ -220,13 +222,14 @@ export function withStartingSettings(text: string | null, starting: string, lang
     }
     const isPlayers = (key: string, value: unknown): boolean => {
         if (!(key in current)) return false;
+        // Never fewer places to save in than there were: what is in them would be gone from the list.
+        if (key === 'maximum_save_slots' && Number(current[key]) > Number(value)) return true;
         if (before !== null && key in before) return sameSetting(before[key], value) || !sameSetting(before[key], current[key]);
         const own = TRX_STARTS_WITH[key];
         if (own !== undefined) return !own.some((start) => sameSetting(start, current[key]));
-        // What TRX starts with is not known here. The level's first settings
-        // go over it; after ones that are not known either, it may be the
-        // player's.
-        return taken !== null && before === null;
+        // After earlier ones that are not known, it may be the player's.
+        if (taken !== null && before === null) return true;
+        return key in usual && !sameSetting(usual[key], current[key]);
     };
     return JSON.stringify({ ...current, ...Object.fromEntries(Object.entries(laid).filter(([key, value]) => !isPlayers(key, value))) }, null, 2);
 }
@@ -276,7 +279,7 @@ export function prepareStartSettings(fs: EngineFs, options: StartSettings): void
         if (taken !== version) {
             // A profile that kept only the version may still have the level it is of.
             const kept = taken === settingsVersion(brought) ? brought : read(takenPath);
-            const laid = withStartingSettings(text, starting, language, taken === null ? null : { version: taken, text: kept, screen: read(options.deviceSettingsPath) ?? brought });
+            const laid = withStartingSettings(text, starting, language, taken === null ? null : { version: taken, text: kept, screen: read(options.deviceSettingsPath) ?? brought }, TRX_SETTINGS[options.engine]);
             if (laid !== null) {
                 text = laid;
                 mark = version;

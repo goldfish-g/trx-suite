@@ -115,6 +115,14 @@ describe('the settings a game came with', () => {
         expect(free.read('device_settings.json5')).toBeUndefined();
     });
 
+    // Ten archives have zeros after the last bracket, The Lost Domain (3831) for one.
+    it('are read up to the first zero byte, as in TRX', async () => {
+        const own = JSON.stringify({ water_color: '#0FCDFF', aspect_mode: '16:10', bar_scale: 0.8 }, null, 2);
+        const { read } = await convert(wholeTRX().map((file) => (file.path.endsWith('TR3X.json5') ? { ...file, data: encoder.encode(`${own}\0\0\0`) } : file)), 'custom-zeros');
+        expect(JSON.parse(read('starting_settings.json5')!)).toMatchObject({ water_color: '#0FCDFF', bar_scale: 0.8 });
+        expect(JSON.parse(read('device_settings.json5')!)).toEqual({ aspect_mode: '16:10' });
+    });
+
     it("come from Tomb1Main's commented file, under the names TRX knows them by now", () => {
         const text = '{\n    // Enables the cutscenes.\n    "enable_cine": false,\n    "enable_braid": false,\n    "fov_value": 65,\n}';
         expect(startingSettings(text)).toEqual({ enable_cutscenes: false, braid_status: 'off', fov_value: 65 });

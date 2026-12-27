@@ -97,15 +97,15 @@ describe('the settings a game came with', () => {
     });
 
     it('go over the settings of a profile made before the level brought them, once', () => {
-        const fs = memoryFs({ [GAME]: STARTING, [CFG]: WRITTEN.replace('"brightness": 1.0', '"texture_filter": "bilinear"') });
+        const fs = memoryFs({ [GAME]: STARTING, [CFG]: WRITTEN.replace('"brightness": 1.0', '"music_volume": 1.0') });
         prepare(fs, 'keyboard');
         const first = JSON.parse(fs.files.get(CFG)!);
-        expect(first).toMatchObject({ language: 'de', texture_filter: 'point', vertex_snap_mode: '320x240', keyboard_layout: 0 });
+        expect(first).toMatchObject({ language: 'de', texture_filter: 'point', vertex_snap_mode: '320x240', music_volume: 0.3, keyboard_layout: 0 });
 
-        // The player turns the filter back on; their choice stays.
-        fs.files.set(CFG, fs.files.get(CFG)!.replace('"point"', '"bilinear"'));
+        // The player turns the music up again; their choice stays.
+        fs.files.set(CFG, JSON.stringify({ ...first, music_volume: 1 }));
         prepare(fs, 'keyboard');
-        expect(JSON.parse(fs.files.get(CFG)!).texture_filter).toBe('bilinear');
+        expect(JSON.parse(fs.files.get(CFG)!).music_volume).toBe(1);
     });
 
     const change = (fs: ReturnType<typeof memoryFs>, path: string, values: Record<string, unknown>) =>
@@ -181,6 +181,27 @@ describe('the settings a game came with', () => {
         }
         // Low from a player who had it from no conversion is theirs.
         expect(start({ water_color: '#4DFFFF' }, 'low', false)).toBe('low');
+    });
+
+    // Ten levels brought none until 1.2, as their files end in zero bytes.
+    it('leave what the player changed when they come for the first time, and all places to save in', () => {
+        const AUTHORS = { fps: 30, music_volume: 0.5, text_scale: 1.4, maximum_save_slots: 20 };
+        const TRX_WROTE = { fps: 60, music_volume: 1, text_scale: 1, maximum_save_slots: 24 };
+        const start = (cfg: Record<string, unknown>, before: Record<string, unknown> | null) => {
+            const fs = memoryFs({ [CFG]: JSON.stringify(cfg, null, 2), ...(before === null ? {} : { [GAME]: JSON.stringify(before, null, 2) }) });
+            // The level as it was, played once.
+            prepare(fs);
+            fs.files.set(GAME, JSON.stringify(AUTHORS, null, 2));
+            prepare(fs);
+            return played(fs);
+        };
+        for (const before of [null, { lighting_curve: 'flat' }]) {
+            expect(start(TRX_WROTE, before)).toMatchObject({ ...AUTHORS, maximum_save_slots: 24 });
+            expect(start({ ...TRX_WROTE, music_volume: 0.3 }, before)).toMatchObject({ ...AUTHORS, music_volume: 0.3, maximum_save_slots: 24 });
+        }
+        const fresh = memoryFs({ [GAME]: JSON.stringify(AUTHORS, null, 2) });
+        prepare(fresh);
+        expect(played(fresh)).toMatchObject(AUTHORS);
     });
 
     describe("no longer bring what fits the builder's screen alone (TRCustoms 3987)", () => {
