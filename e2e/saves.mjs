@@ -13,7 +13,7 @@ await run('saves', { args: ['--ignore-certificate-errors'] }, async ({ context, 
     await page.keyboard.type(text, { delay: 30 });
     await page.keyboard.press('Enter', { delay: 150 });
   };
-  const says = (text) => line.filter({ hasText: text }).waitFor({ timeout: 20000 }).then(() => true, () => false);
+  const says = (text, timeout = 20000) => line.filter({ hasText: text }).waitFor({ timeout }).then(() => true, () => false);
   const session = await context.newCDPSession(page);
   const limit = async (quotaSize) => {
     await session.send('Storage.overrideQuotaForOrigin', { origin: new URL(BASE).origin, quotaSize });
@@ -41,7 +41,8 @@ await run('saves', { args: ['--ignore-certificate-errors'] }, async ({ context, 
   check(true, 'the line goes by itself');
 
   await limit(undefined);
-  check(await says('Save kept.'), 'with room again it is kept, and told');
+  // It tries again after 10 seconds, then after 20 and 40 (engine/keeping.ts).
+  check(await says('Save kept.', 60000), 'with room again it is kept, and told');
   await shot('2-kept');
   await line.waitFor({ state: 'detached', timeout: 8000 });
   await command('save 2');
