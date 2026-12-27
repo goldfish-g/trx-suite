@@ -105,7 +105,8 @@ export function PlayScreen() {
         // Until when the player has to read that a save is not kept.
         let readUntil = 0;
         const leaveOnceRead = async () => {
-            await new Promise((resolve) => setTimeout(resolve, readUntil - Date.now()));
+            // Never less than 0: a browser takes the time as 32 bits, which can make a negative one days long.
+            await new Promise((resolve) => setTimeout(resolve, Math.max(0, readUntil - Date.now())));
             leave();
         };
         const fail = (message: string) => {
