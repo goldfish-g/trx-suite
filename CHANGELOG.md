@@ -89,6 +89,9 @@ players rely on.
   Jungle, Poseidon's Sanctum and its Reboot, Jungle, and TR3 Test levels. They hold
   objects the original game only draws, such as a second Willard and a circular
   blade. The mark goes away by itself.
+- In twenty old Tomb Raider II and III games Lara has the moves their builders gave her
+  again: in TR3OD: Escape from Paris, for example, she kicks doors open. This needs the
+  new conversion too.
 
 ## 1.1.1 (2026-12-18)
 
