@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { mkdir, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { STEAM } from '../../shared/games.ts';
@@ -264,6 +264,17 @@ describe('what the server sees for itself', () => {
         expect(bots(after) - bots(before)).toBe(2);
         const games = (summary: StatsResponse) => summary.bytes.find((kind) => kind.key === 'games')?.n ?? 0;
         expect(games(after) - games(before)).toBe(1000);
+    });
+
+    it("counts the saves in the cloud, TombEngine's with them", async () => {
+        const steam = join(fixture.root, 'cloud', 'steam');
+        const saves = { 'one/files/a': 10, 'one/ten/files/b': 5, 'two/ten/files/c': 7 };
+        for (const [path, size] of Object.entries(saves)) {
+            await mkdir(dirname(join(steam, path)), { recursive: true });
+            await writeFile(join(steam, path), Buffer.alloc(size));
+        }
+        clock += 3_600_000;
+        expect((await summary()).cloud).toEqual({ accounts: 2, files: 3, bytes: 22 });
     });
 });
 
