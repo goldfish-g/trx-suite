@@ -262,6 +262,12 @@ async function syncSaves(
         const expected = merged.removeLocal.length === 0 && merged.download.every((path) => stored?.missing?.[path] !== undefined);
         if (way === 'send' && !expected) return 'deferred';
 
+        let failure: unknown;
+        /** The end of the sync: a save that did not come for the server's trouble is told of only now. */
+        const settled = (outcome: SavesOutcome): SavesOutcome => {
+            if (failure !== undefined) throw failure;
+            return outcome;
+        };
         const changesHere = way !== 'send' && (merged.download.length > 0 || merged.removeLocal.length > 0);
         if (changesHere) {
             const coming = Object.entries(missing).sort(comesBefore);
@@ -272,7 +278,12 @@ async function syncSaves(
             await writeSaveFiles(root, [], merged.removeLocal, local);
             try {
                 for (const [path, file] of coming) {
-                    const content = await fetchSave(kind, file, signal, tell);
+                    const content = await fetchSave(kind, file, signal, tell).catch((error: unknown) => {
+                        // A server that answers may still have the others, and take what goes up.
+                        if (!(error instanceof CloudError)) throw error;
+                        failure ??= error;
+                        return null;
+                    });
                     if (content === null) {
                         console.warn(`[cloud] ${path} did not arrive whole; the one here stays until the next sync`);
                         continue;
@@ -293,8 +304,8 @@ async function syncSaves(
             await agreeOn(theirs.rev, theirs.files);
         }
         // The device has all the cloud has, but for what is missing. What it has beyond that is a change of its own, still to go up.
-        if (!merged.upload) return 'synced';
-        if (way === 'fetch') return 'deferred';
+        if (!merged.upload) return settled('synced');
+        if (way === 'fetch') return settled('deferred');
 
         const known = new Set(Object.values(theirs.files).map((file) => file.hash));
         for (const [path, file] of Object.entries(merged.result)) {
@@ -306,7 +317,6 @@ async function syncSaves(
         try {
             const agreed = await putCloudSaves(kind, profile.id, mod, { baseRev: theirs.rev, files: merged.result }, signal);
             await agreeOn(agreed.rev, merged.result);
-            return 'synced';
         } catch (error) {
             if (!(error instanceof SavesConflictError)) throw error;
             if (way === 'send') return 'deferred';
@@ -315,7 +325,9 @@ async function syncSaves(
                 base = withOther(theirs.files, Object.keys(missing), base);
             }
             theirs = error.saves;
+            continue;
         }
+        return settled('synced');
     }
     return 'deferred';
 }

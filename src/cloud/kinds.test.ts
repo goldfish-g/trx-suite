@@ -200,11 +200,17 @@ describe('the cloud sync', () => {
         const there = (cloud: ReturnType<typeof fakeCloud>) => slots(cloud.places.ten!.profiles.get('ten-jade-0001')!.saves[JADE]).sort();
         const all = [0, 1, 2].map((slot) => `saves/savegame.${slot}`);
         let full: boolean;
+        let stumbles: boolean;
 
         /** Both know the first save; the cloud has a second, and the device a third. */
         async function apart() {
-            full = false;
-            const cloud = fakeCloud({ fail: (path, method) => (full && method === 'PUT' && path.includes('/saves/') ? [413, 'cloud_full'] : undefined) });
+            full = stumbles = false;
+            const cloud = fakeCloud({
+                fail: (path, method) => {
+                    if (full && method === 'PUT' && path.includes('/saves/')) return [413, 'cloud_full'];
+                    return stumbles && method === 'GET' && path.includes('/files/') ? [500, 'internal'] : undefined;
+                },
+            });
             const app = await device(cloud);
             await app.syncCloudNow();
             const { profiles, files } = cloud.places.ten!;
@@ -247,6 +253,18 @@ describe('the cloud sync', () => {
             await syncCloudNow();
             expect(there(cloud)).toEqual(all);
             expect(useCloud.getState().status).toBe('synced');
+        });
+
+        it('sends its own although the server stumbles over theirs, says so, and brings theirs the next time', async () => {
+            const { cloud, syncCloudNow } = await apart();
+            stumbles = true;
+            await syncCloudNow();
+            expect(here()).toEqual([all[0], all[2]]);
+            expect(there(cloud)).toEqual(all);
+            expect(console.warn).toHaveBeenCalledWith(expect.stringContaining('did not sync'), expect.objectContaining({ status: 500 }));
+            stumbles = false;
+            await syncCloudNow();
+            expect(here()).toEqual(all);
         });
     });
 
