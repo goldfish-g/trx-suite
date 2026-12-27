@@ -15,12 +15,14 @@ const zeros = (n: number): number[] => new Array<number>(n).fill(0);
 const START = 4, COMPLETE = 6, END = 9, NO_WEAPONS = 14, NO_AMMO = 22, GIVE = 18;
 const [PISTOLS, SHOTGUN, SHELLS, FLARE] = [1000, 1001, 1008, 1014];
 
+/** Text as the script holds it, a byte for a letter, and as many texts as asked for. */
+const block = (names: string[], count = names.length): number[] => {
+    const texts = Array.from({ length: count }, (_, i) => [...(names[i] ?? '')].map((letter) => letter.charCodeAt(0)).concat(0));
+    return [...s16(...texts.map((_, i) => texts.slice(0, i).flat().length)), ...s16(texts.flat().length), ...texts.flat()];
+};
+
 /** A script with these levels, their titles, what each entry says before it starts a level, and which one it starts where that is not its own. */
 function script(levels: string[], says: Record<number, number[]> = {}, titles = levels, starts: Record<number, number> = {}): Uint8Array {
-    const block = (names: string[]): number[] => {
-        const texts = names.map((name) => [...encoder.encode(name), 0]);
-        return [...s16(...texts.map((_, i) => texts.slice(0, i).flat().length)), ...s16(texts.flat().length), ...texts.flat()];
-    };
     // The first sequence is the title's.
     const sequences = [s16(END), ...levels.map((_, i) => s16(...(says[i] ?? []), START, starts[i] ?? i, COMPLETE, END))];
     return Uint8Array.from([
@@ -164,6 +166,58 @@ describe('an entry that starts another level than its own', () => {
     it('leaves a level alone that stands in the flow twice and is played twice', async () => {
         expect((await played(['home.tr2', 'one.tr2', 'two.tr2', 'one.tr2'], { 1: TRACK(5), 3: TRACK(9) }, {}, ['one.tr2', 'two.tr2'])).map((entry: unknown[]) => entry.slice(1, 3)))
             .toEqual([[5, 'Title 1'], [-1, 'Title 2'], [9, 'Title 3']]);
+    });
+});
+
+describe('the names of keys, puzzle pieces and pickups', () => {
+    const LEVELS = ['home.tr2', 'one.tr2', 'two.tr2'];
+    // The lists of names in the script's order, each with a name for every level.
+    const LISTS = ['puzzle_1', 'puzzle_2', 'puzzle_3', 'puzzle_4', 'pickup_1', 'pickup_2', 'key_1', 'key_2', 'key_3', 'key_4'];
+    const tail = (names: Record<string, string[]>, levels: number): number[] =>
+        [...s16(2), ...block(['Inventory', 'Option']), ...block([], 41), ...LISTS.flatMap((list) => block(names[list] ?? [], levels))];
+
+    /** What the strings files of a game say of its levels, in short. They all say the same. */
+    async function named(names: Record<string, string[]>, { game = 2, titles = LEVELS, levels = LEVELS, starts = {}, brings = LEVELS, cut = 0 } = {}) {
+        const end = tail(names, levels.length);
+        const files = await setupCustomGameflow([
+            { path: `games/${mod}/tombpc.dat`, data: Uint8Array.from([...script(levels, {}, titles, starts), ...end.slice(0, end.length - cut)]) },
+            ...brings.map((name) => ({ path: `games/${mod}/levels/${name}`, data: level(game) })),
+        ], mod, game, false);
+        const strings = files.filter(({ path }) => /\/strings[^/]*\.json5$/.test(path)).map(({ data }) => JSON.stringify(JSON.parse(new TextDecoder().decode(data)).levels));
+        expect(strings.length).toBeGreaterThan(1);
+        expect(new Set(strings).size).toBe(1);
+        const said = JSON.parse(strings[0]) as { title: string; objects?: Record<string, { name: string }> }[];
+        return said.map(({ title, objects }) => [title, ...Object.entries(objects ?? {}).map(([thing, { name }]) => `${thing.replace('_item', '')}: ${name}`)]);
+    }
+
+    it('are the author\'s, level by level and in every language', async () => {
+        const names = { key_1: ['K1', 'Guardhouse Key', 'Rusty Key'], puzzle_3: ['P3', 'P3', 'Infada Stone '], pickup_2: ['', 'Gong Hammer'] };
+        const said = [['home.tr2'], ['one.tr2', 'pickup_2: Gong Hammer', 'key_1: Guardhouse Key'], ['two.tr2', 'puzzle_3: Infada Stone', 'key_1: Rusty Key']];
+        expect(await named(names)).toEqual(said);
+        expect(await named(names, { game: 3 })).toEqual(said);
+        expect(await named(names, { brings: ['two.tr2'] })).toEqual([said[2]]);
+    });
+
+    it('go by the number of the level played, like its title', async () => {
+        const levels = ['home.tr2', 'one.tr2', 'none.tr2', 'three.tr2'];
+        expect(await named({ key_4: ['a key', 'b key', 'c key', 'd key'] }, { levels, titles: levels, starts: { 1: 3 }, brings: ['three.tr2'] })).toEqual([['three.tr2', 'key_4: d key']]);
+    });
+
+    it('have the accents the old fonts drew over a letter, and so have the titles', async () => {
+        const titles = ['L\')epave assi)eg)ee', 'Attaque $a l\'usine (w/ Secrets)', 'Sierra Espu)na (NEW)'];
+        const names = { key_1: ['Cl)e de l\'entrep(ot', 'Eiserner Schl~ussel', 'Monk\xb4s Drum'], key_2: ['Key (east)', '(etage', 'Lara\'s :) Key'], key_3: ['\xe9t\xe9', '5$ (', '$ Key'] };
+        expect(await named(names, { titles })).toEqual([
+            ['L\'épave assiégée', 'key_1: Clé de l\'entrepôt', 'key_2: Key (east)', 'key_3: été'],
+            ['Attaque à l\'usine (w/ Secrets)', 'key_1: Eiserner Schlüssel', 'key_2: êtage', 'key_3: 5$ ('],
+            ['Sierra Espuńa (NEW)', 'key_1: Monk\'s Drum', 'key_2: Lara\'s :) Key', 'key_3: Key'],
+        ]);
+    });
+
+    it('stay TRX\'s own where the script has none, or is cut short', async () => {
+        const names = { key_1: ['k1', ' P4 ', '\x02\x1f'], puzzle_1: ['P1', 'P5', 'P10'] };
+        expect(await named(names)).toEqual([['home.tr2'], ['one.tr2', 'puzzle_1: P5'], ['two.tr2', 'puzzle_1: P10']]);
+        expect(await named(names, { cut: 1 })).toEqual([['home.tr2'], ['one.tr2'], ['two.tr2']]);
+        expect(await named({}, { cut: 1000 })).toEqual([['home.tr2'], ['one.tr2'], ['two.tr2']]);
     });
 });
 
