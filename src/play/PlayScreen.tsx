@@ -25,7 +25,7 @@ interface Repair {
     run(): void;
 }
 
-type ScreenState = SessionStage | { kind: 'loading' } | { kind: 'error'; heading?: string; message: string; repair?: Repair };
+type ScreenState = SessionStage | { kind: 'loading' } | { kind: 'error'; heading?: string; message: string; repair?: Repair; /** Trying again cannot help. */ final?: boolean };
 
 /**
  * What to tell the player about a game whose stored files read back damaged,
@@ -171,7 +171,8 @@ export function PlayScreen() {
                 return;
             }
             if (!(error instanceof Error)) return fail(String(error));
-            if (error instanceof EngineStoppedError || error instanceof UnplayableError) return fail(error.message);
+            if (error instanceof EngineStoppedError) return fail(error.message);
+            if (error instanceof UnplayableError) return setState({ kind: 'error', message: error.message, final: true });
             // The kind of error and the step tell more than a browser's message alone.
             fail(`${error.message} (${error.name}, at "${describeStage(step).heading}")`);
         });
@@ -280,7 +281,7 @@ export function Overlay({ state, notice, rootRef }: { state: ScreenState; notice
                         <PromptBar className="play__prompts">
                             {state.repair !== undefined ? (
                                 <Prompt action="confirm" label={state.repair.label} variant="primary" global onPress={state.repair.run} />
-                            ) : (
+                            ) : state.final === true ? null : (
                                 <Prompt action="confirm" label="Try again" variant="primary" global onPress={() => location.reload()} />
                             )}
                             <Prompt action="back" label="Back to the menu" global onPress={leave} />
