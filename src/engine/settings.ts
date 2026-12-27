@@ -105,8 +105,10 @@ export function withStartInput(text: string | null, input: StartInput, language:
 // games/<mod>/starting_settings.json5): how it draws, its bars and menus, its
 // sound. Playing the builder's archive, the engine would find them on its
 // first run. Here they go over the player's settings once for each version
-// of them, so a profile made before the level brought them gets them too,
-// and whatever the player changes afterwards stays.
+// of them, so a profile made before the level brought them gets them too.
+// Whatever the player has changed stays, also when a new conversion of the
+// level brings other ones: only a setting still at the value it started with
+// takes the new one.
 
 /** A short, stable name for a version of a game's starting settings. */
 export function settingsVersion(text: string): string {
@@ -118,23 +120,87 @@ export function settingsVersion(text: string): string {
     return (hash >>> 0).toString(16).padStart(8, '0');
 }
 
+type Settings = Record<string, unknown>;
+
 /**
- * The settings file with a game's starting settings laid over it, or null
- * to leave it as it is: a file or starting settings that do not parse. With
- * no file yet, it starts with the language the game would have picked.
+ * What TRX itself starts with in the settings a level made for an original
+ * program can bring. The converter learned them one after the other, so they
+ * reach levels already played, whose settings file has every setting in it.
  */
-export function withStartingSettings(text: string | null, starting: string, language: string | null): string | null {
-    let laid: unknown;
-    let current: unknown;
+const TRX_STARTS_WITH: Readonly<Record<string, readonly unknown[]>> = {
+    enable_ps1_rain: [false],
+    enable_rain_splashes: [true],
+    fog_end: [30],
+    fog_start: [22],
+    fov: [80],
+    gamma: [2.5],
+    lighting_contrast: ['medium'],
+    lighting_curve: ['saturate'],
+    loading_screens: ['disabled'],
+    water_color: ['#72FFFF', '#80E0FF'],
+};
+
+function parseSettings(text: string): Settings | null {
     try {
-        laid = JSON.parse(starting);
-        current = text === null ? (language === null ? {} : { language }) : JSON.parse(text);
+        const value: unknown = JSON.parse(text);
+        return typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as Settings) : null;
     } catch {
         return null;
     }
-    const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
-    if (!isObject(laid) || !isObject(current)) return null;
-    return JSON.stringify({ ...current, ...laid }, null, 2);
+}
+
+/** Whether two values are the same setting: the game writes numbers and colours its own way. */
+function sameSetting(a: unknown, b: unknown): boolean {
+    if (typeof a === 'number' && typeof b === 'number') return Math.abs(a - b) < 1e-4;
+    if (typeof a === 'string' && typeof b === 'string') return a.toLowerCase() === b.toLowerCase();
+    return JSON.stringify(a) === JSON.stringify(b);
+}
+
+/**
+ * The starting settings a profile took when only their version was kept: the
+ * present ones without some of those the converter learned since. Null when
+ * they were others.
+ */
+function takenBefore(starting: Settings, version: string): Settings | null {
+    const learned = Object.keys(starting).filter((key) => key in TRX_STARTS_WITH);
+    for (let without = 1; without < 1 << learned.length; without++) {
+        const left = Object.fromEntries(Object.entries(starting).filter(([key]) => !(without & (1 << learned.indexOf(key)))));
+        if (settingsVersion(JSON.stringify(left, null, 2)) === version) return left;
+    }
+    return null;
+}
+
+/** The starting settings a profile took last: their version, and their text where it was kept. */
+export interface TakenSettings {
+    version: string;
+    text: string | null;
+}
+
+/**
+ * The settings file with a game's starting settings laid over it, or null
+ * to leave it as it is: a file or starting settings that do not parse. With
+ * no file yet, it starts with the language the game would have picked. What
+ * the player has set themselves stays.
+ */
+export function withStartingSettings(text: string | null, starting: string, language: string | null, taken: TakenSettings | null = null): string | null {
+    const laid = parseSettings(starting);
+    const current = text === null ? (language === null ? {} : { language }) : parseSettings(text);
+    if (laid === null || current === null) return null;
+    let before: Settings | null = null;
+    if (taken !== null) {
+        before = taken.text !== null && settingsVersion(taken.text) === taken.version ? parseSettings(taken.text) : takenBefore(laid, taken.version);
+    }
+    const isPlayers = (key: string, value: unknown): boolean => {
+        if (!(key in current)) return false;
+        if (before !== null && key in before) return sameSetting(before[key], value) || !sameSetting(before[key], current[key]);
+        const own = TRX_STARTS_WITH[key];
+        if (own !== undefined) return !own.some((start) => sameSetting(start, current[key]));
+        // What TRX starts with is not known here. The level's first settings
+        // go over it; after ones that are not known either, it may be the
+        // player's.
+        return taken !== null && before === null;
+    };
+    return JSON.stringify({ ...current, ...Object.fromEntries(Object.entries(laid).filter(([key, value]) => !isPlayers(key, value))) }, null, 2);
 }
 
 export interface StartSettings {
@@ -168,6 +234,7 @@ export function prepareStartSettings(fs: EngineFs, options: StartSettings): void
 
     // Which version of the game's starting settings this profile last took.
     const markPath = `${options.storagePath}/cfg/starting_settings.version`;
+    const takenPath = `${options.storagePath}/cfg/starting_settings.taken.json5`;
     let mark: string | null = null;
     const starting = options.startingSettingsPath !== undefined && fs.analyzePath(options.startingSettingsPath).exists
         ? decoder.decode(fs.readFile(options.startingSettingsPath))
@@ -175,9 +242,10 @@ export function prepareStartSettings(fs: EngineFs, options: StartSettings): void
     let changed = false;
     if (starting !== null) {
         const version = settingsVersion(starting);
-        const taken = fs.analyzePath(markPath).exists ? decoder.decode(fs.readFile(markPath)).trim() : null;
+        const read = (file: string) => (fs.analyzePath(file).exists ? decoder.decode(fs.readFile(file)) : null);
+        const taken = read(markPath)?.trim() ?? null;
         if (taken !== version) {
-            const laid = withStartingSettings(text, starting, language);
+            const laid = withStartingSettings(text, starting, language, taken === null ? null : { version: taken, text: read(takenPath) });
             if (laid !== null) {
                 text = laid;
                 mark = version;
@@ -190,5 +258,8 @@ export function prepareStartSettings(fs: EngineFs, options: StartSettings): void
     if (next === null && !changed) return;
     fs.mkdirTree(`${options.storagePath}/cfg`);
     fs.writeFile(path, new TextEncoder().encode(next ?? text!));
-    if (mark !== null) fs.writeFile(markPath, new TextEncoder().encode(mark));
+    if (mark !== null) {
+        fs.writeFile(takenPath, new TextEncoder().encode(starting!));
+        fs.writeFile(markPath, new TextEncoder().encode(mark));
+    }
 }

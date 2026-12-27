@@ -62,8 +62,7 @@ players rely on.
   evening sky of Missile Panic in Kuru. This needs the new conversion too.
 - Old Tomb Raider III levels start with the light of the original PC game, half as
   bright as before. The light TRX starts Tomb Raider III with, the PlayStation's,
-  is still there: Graphics, Rendering, Lighting model, Saturate. A light chosen in
-  such a level before the new conversion is set back once.
+  is still there: Graphics, Rendering, Lighting model, Saturate.
 - It rains and snows again in old Tomb Raider III levels, wherever it did in the
   game they were made for: rain in Hindenburg 2, snow in Ice Heart 1. The cold, floors
   that electrocute, rapids, and the colour of the water are back with it. This needs
@@ -73,8 +72,7 @@ players rely on.
   same way. This needs the new conversion too.
 - Old Tomb Raider II levels start with the lighting contrast of the original game.
   Bright walls were washed out before, and Lara's skin was pale yellow in some of
-  them. Graphics, Rendering, Lighting contrast still changes it. A contrast chosen in
-  such a level before the new conversion is set back once.
+  them. Graphics, Rendering, Lighting contrast still changes it.
 - Old Tomb Raider I levels without a script of their own start with their first level:
   Recovering the Scion, Rebirth and Amazon Jungle began with a cutscene or the end
   before, and most of them stopped there. The Call of Cthulhu starts too.
@@ -98,6 +96,21 @@ players rely on.
   Sneaking Into A Party, for example. Games that rebuild the whole original, such as
   Restless Dream, still show its films. A film that is missing no longer stops a
   conversion. This needs the new conversion too.
+- Five Tomb Raider III games that were marked as not playable now play: The Lost
+  Jungle, Poseidon's Sanctum and its Reboot, Jungle, and TR3 Test levels. They hold
+  objects the original game only draws, such as a second Willard and a circular
+  blade. The mark goes away by itself.
+- In twenty old Tomb Raider II and III games Lara has the moves their builders gave her
+  again: in TR3OD: Escape from Paris, for example, she kicks doors open. This needs the
+  new conversion too.
+- Old levels start with the settings their builder sent along, as they did for whoever
+  unpacked the download on a PC. In Tomb Raider III that is the brightness: Templars
+  Secret was far too dark. In Tomb Raider II it is the colour of the water, a picture
+  while a level loads, as in Shattered Memories, and Lara's barefoot steps in The
+  Backtombs. In Tomb Raider I it is the colour of the water, how far one sees, as in
+  Lost Ruins of Atlantis, and the field of view. This needs the new conversion too.
+- What a player has set in a level stays when a new conversion brings other settings to
+  start with. All of the builder's settings went over the player's before.
 
 ## 1.1.1 (2026-12-18)
 
