@@ -38,8 +38,9 @@ interface Place {
     profiles: Map<string, Record<string, unknown> & { saves: Record<string, CloudSaves> }>;
     levels: Map<string, Record<string, unknown>>;
     files: Map<string, Uint8Array<ArrayBuffer>>;
+    removedLevels: Record<string, string>;
 }
-const emptyPlace = (): Place => ({ profiles: new Map(), levels: new Map(), files: new Map() });
+const emptyPlace = (): Place => ({ profiles: new Map(), levels: new Map(), files: new Map(), removedLevels: {} });
 
 /** A cloud with a place for each kind; without ten, one from before there were two. fail answers a request in its stead. */
 function fakeCloud({ withTen = true, fail = () => undefined }: { withTen?: boolean; fail?: (path: string, method: string, body: Record<string, unknown>) => [number, string] | undefined } = {}) {
@@ -76,7 +77,7 @@ function fakeCloud({ withTen = true, fail = () => undefined }: { withTen?: boole
             return answer(kept);
         }
         const usage = { bytes: 1, limitBytes: 100 };
-        return answer({ account: STEAM, settings: {}, profiles: [...place.profiles.values()], levels: [...place.levels.values()], removedProfiles: {}, removedLevels: {}, usage });
+        return answer({ account: STEAM, settings: {}, profiles: [...place.profiles.values()], levels: [...place.levels.values()], removedProfiles: {}, removedLevels: place.removedLevels, usage });
     };
     return { fetch, places, requests };
 }
@@ -379,6 +380,25 @@ describe('the cloud sync', () => {
         expect(await pullSavesForSession('ten-jade-0001', JADE)).toBe(true);
         expect(storages[`/profiles/ten-jade-0001/${JADE}`]).toHaveLength(1);
         expect(ten.stores.profiles!.get('ten-jade-0001')).toMatchObject({ saved: true });
+    });
+
+    it('lists a level again that is played after it was taken out of the cloud', async () => {
+        const cloud = fakeCloud();
+        const { levels, profiles, removedLevels } = cloud.places.ten!;
+        removedLevels[JADE] = '2026-12-20T10:00:00.000Z';
+        ten.stores.profiles!.clear();
+        const { pullSavesForSession, syncCloudNow } = await device(cloud);
+        await syncCloudNow();
+        expect(levels.size).toBe(0);
+        // A new profile, which the cloud has from the start of the game on.
+        ten.stores.profiles!.set('ten-jade-0002', jade({ id: 'ten-jade-0002' }));
+        await pullSavesForSession('ten-jade-0002', JADE);
+        expect(profiles.size).toBe(1);
+        await syncCloudNow();
+        expect([...levels.keys()]).toEqual([JADE]);
+        cloud.requests.length = 0;
+        await syncCloudNow();
+        expect(cloud.requests).not.toContain('ten PUT levels');
     });
 
     it('carries on past an entry the server turns down, and says so at the end', async () => {

@@ -432,22 +432,23 @@ async function sendProfiles(kind: EngineKind, index: CloudIndex, account: string
         if (title === undefined) continue;
         const meta = metaOf(profile, title);
         let there = remote.get(profile.id);
-        if (there === undefined || behind(meta, there)) {
-            try {
-                // A custom level played here is one to keep listing, even if it was taken out before.
-                if (there === undefined && record !== undefined && !levels.has(title)) {
-                    const level = levelOf(record, info.get(record.id));
-                    if (level !== null) {
-                        await putCloudLevel({ ...level, restore: true }, run.signal);
-                        levels.add(title);
-                    }
+        try {
+            // A custom level played here is one to keep listing, even if it was taken out before.
+            if (record !== undefined && !levels.has(record.mod)) {
+                const level = levelOf(record, info.get(record.id));
+                if (level !== null) {
+                    await putCloudLevel({ ...level, restore: true }, run.signal);
+                    levels.add(record.mod);
+                    changed = true;
                 }
-                there = await putCloudProfile(meta, run.signal);
-            } catch (error) {
-                if ((error instanceof CloudError && error.status === 410) || turnedDown(error, run)) continue;
-                throw error;
             }
-            changed = true;
+            if (there === undefined || behind(meta, there)) {
+                there = await putCloudProfile(meta, run.signal);
+                changed = true;
+            }
+        } catch (error) {
+            if ((error instanceof CloudError && error.status === 410) || turnedDown(error, run)) continue;
+            throw error;
         }
         const patch: Partial<Pick<ProfileRecord, 'cloud' | 'title' | 'name' | 'updatedAt' | 'lastPlayedAt'>> = {};
         if (profile.cloud?.account !== account) patch.cloud = { account };
