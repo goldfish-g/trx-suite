@@ -61,8 +61,8 @@ async function openLibrary(): Promise<IDBPDatabase<ShellDb>> {
     try {
         return await openStores();
     } catch (error) {
-        // How Chromium puts it when the files behind a database are out of reach.
-        if (!(error instanceof DOMException && error.name === 'UnknownError')) throw error;
+        // How Chromium puts it when the files behind a database are out of reach, or there is no room to open them.
+        if (!(error instanceof DOMException && (error.name === 'UnknownError' || error.name === 'QuotaExceededError'))) throw error;
         noteStorageHurt();
         await storageMendedAtLast();
         return openStores();
