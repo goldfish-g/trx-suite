@@ -24,7 +24,7 @@ export async function reuniteProfiles(): Promise<void> {
         const title = profile.title ?? profile.mod;
         const record = gameFor(title, records);
         if (record === undefined) continue;
-        await tx.objectStore('profiles').put({ ...profile, gamedataId: record.id, title });
+        await tx.objectStore('profiles').put({ ...profile, gamedataId: record.id, title, leaving: undefined });
         changed = true;
     }
     await tx.done;

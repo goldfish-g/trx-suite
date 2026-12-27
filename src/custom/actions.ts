@@ -12,7 +12,7 @@ import type { GameDataRecord } from '../gamedata/types';
 import { customMod, type EngineNumber } from '../games/catalog';
 import { engineFromHeader } from '../games/detect';
 import { loadEngineVersions } from '../engine/versions';
-import { createProfile, deleteProfile, listProfiles } from '../profiles/store';
+import { createProfile, deleteProfile, listProfiles, updateProfile } from '../profiles/store';
 import type { ProfileRecord } from '../profiles/types';
 import { describeDetection, playProfile, type PickedFiles } from '../menu/actions';
 import { fetchLevelDetails } from './api';
@@ -211,12 +211,12 @@ export async function playCustomLevel(record: GameDataRecord): Promise<void> {
 /**
  * Removes a custom level from this device with its saves here. With inCloud,
  * the player was told that the cloud keeps them: a profile with saves the
- * cloud has not got, played offline, stays. The next sync sends them, and
- * the profile shows again with the level.
+ * cloud has not got, played offline, stays until the next sync sent them.
  */
 export async function removeCustomLevel(record: GameDataRecord, inCloud = false): Promise<void> {
     for (const profile of await profilesOfLevel(record)) {
         if (!inCloud || (await areSavesInCloud(profile))) await deleteProfile(profile.id);
+        else await updateProfile(profile.id, { leaving: true });
     }
     await removeGameData(record.id);
 }

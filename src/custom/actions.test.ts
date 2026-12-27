@@ -2,7 +2,7 @@ import { beforeEach, expect, it, vi } from 'vitest';
 import { areSavesInCloud } from '../cloud/sync';
 import { removeGameData } from '../gamedata/imports';
 import type { GameDataRecord } from '../gamedata/types';
-import { deleteProfile } from '../profiles/store';
+import { deleteProfile, updateProfile } from '../profiles/store';
 import { removeCustomLevel } from './actions';
 
 vi.mock('../cloud/sync', () => ({ areSavesInCloud: vi.fn(async (profile: { id: string }) => profile.id !== 'offline') }));
@@ -11,6 +11,7 @@ vi.mock('../gamedata/store', () => ({}));
 vi.mock('../menu/actions', () => ({}));
 vi.mock('../profiles/store', () => ({
     deleteProfile: vi.fn(),
+    updateProfile: vi.fn(),
     listProfiles: async () => ['synced', 'offline', 'other'].map((id) => ({ id, gamedataId: id === 'other' ? 'other' : 'level' })),
 }));
 
@@ -24,8 +25,9 @@ it('removes a level with its saves', async () => {
     expect(removeGameData).toHaveBeenCalledWith('level');
 });
 
-it('keeps the saves the cloud has not got, when the player was told it keeps them', async () => {
+it('keeps the saves the cloud has not got until it has them, when the player was told it keeps them', async () => {
     await removeCustomLevel(level, true);
     expect(vi.mocked(deleteProfile).mock.calls).toEqual([['synced']]);
+    expect(vi.mocked(updateProfile).mock.calls).toEqual([['offline', { leaving: true }]]);
     expect(removeGameData).toHaveBeenCalledWith('level');
 });

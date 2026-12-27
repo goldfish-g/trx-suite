@@ -22,4 +22,6 @@ export interface ProfileRecord {
     updatedAt?: string;
     /** Set once the profile is in a cloud, which it then syncs with. */
     cloud?: ProfileCloudLink;
+    /** Its custom level was removed here, and it goes too once the cloud has its saves. */
+    leaving?: boolean;
 }
