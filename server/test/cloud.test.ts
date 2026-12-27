@@ -1,11 +1,18 @@
 // @vitest-environment node
 import { createHash } from 'node:crypto';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { rename, rm, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import type { ApiError } from '../../shared/api.ts';
 import type { CloudIndex, CloudLevel, CloudProfile, CloudSaves, PutLevelRequest, PutProfileRequest, SavesConflict } from '../../shared/cloud.ts';
 import { STEAM } from '../../shared/games.ts';
 import { account, makeApp, makeFixture, sessionCookies, type Fixture } from './helpers.ts';
+
+vi.mock('node:fs/promises', async (original) => {
+    const real = await original<typeof import('node:fs/promises')>();
+    return { ...real, writeFile: vi.fn(real.writeFile), rename: vi.fn(real.rename) };
+});
 
 let fixture: Fixture;
 let app: FastifyInstance;
@@ -58,6 +65,19 @@ async function index(cookies: Record<string, string>): Promise<CloudIndex> {
 }
 
 describe('the cloud', () => {
+    it('has a file on the disk before it takes the place of another, so that a power cut leaves no half of it', async () => {
+        const cookies = sessionCookies([account('steam', [], { id: '76561198000000009' })]);
+        vi.mocked(writeFile).mockClear();
+        vi.mocked(rename).mockClear();
+        expect((await putFile(cookies, Buffer.from('a save'))).statusCode).toBe(204);
+        const put = await app.inject({ method: 'PUT', url: '/api/cloud/profiles/p-flush-1', payload: profile('p-flush-1'), cookies });
+        expect(put.statusCode).toBe(200);
+        const flushed = vi.mocked(writeFile).mock.calls.filter(([, , options]) => (options as { flush?: boolean } | undefined)?.flush).map(([path]) => path);
+        const placed = vi.mocked(rename).mock.calls.map(([from]) => from);
+        expect(placed).toHaveLength(2);
+        expect(flushed).toEqual(placed);
+    });
+
     it('is only for players signed in with Steam', async () => {
         const response = await app.inject({ url: '/api/cloud' });
         expect(response.statusCode).toBe(401);
@@ -103,6 +123,25 @@ describe('the cloud', () => {
         }
         const badId = await app.inject({ method: 'PUT', url: '/api/cloud/profiles/a%2Fb', payload: profile('a/b'), cookies: lara });
         expect(badId.statusCode).toBe(400);
+    });
+
+    it('goes on taking the other saves of a game when the disk lost one', async () => {
+        const id = '44444444-4444-4444-8444-444444444444';
+        const player = '76561198000000008';
+        const cookies = sessionCookies([account('steam', [], { id: player })]);
+        await app.inject({ method: 'PUT', url: `/api/cloud/profiles/${id}`, payload: profile(id), cookies });
+        const put = async (baseRev: number, saves: Buffer[]) => {
+            const files = Object.fromEntries(saves.map((save, slot) => [`saves/tr1/save_tr1_0${slot}.dat`, { hash: hashOf(save), size: save.length, mtime: 1000 }]));
+            return (await app.inject({ method: 'PUT', url: `/api/cloud/saves/${id}/tr1`, payload: { baseRev, files }, cookies })).statusCode;
+        };
+        const [lost, next, never] = [Buffer.from('lost'), Buffer.from('next'), Buffer.from('never sent')];
+        await putFile(cookies, lost);
+        expect(await put(0, [lost])).toBe(200);
+        await rm(join(fixture.root, 'cloud', 'steam', player, 'files', hashOf(lost)));
+        await putFile(cookies, next);
+        expect(await put(1, [lost, next])).toBe(200);
+        expect(await put(2, [lost, next, never])).toBe(400);
+        expect(await put(2, [next, lost])).toBe(400);
     });
 
     it('keeps save files by revision and refuses changes built on old ones', async () => {
