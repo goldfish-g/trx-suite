@@ -90,21 +90,16 @@ describe('looking for room', () => {
     });
 });
 
-describe('the reserve', () => {
-    it('is set aside once, and gives its room back', async () => {
-        device.free = 100 * MB;
-        await reserve.keepReserve();
-        await reserve.keepReserve();
-        expect(device.free).toBe(68 * MB);
+describe('the reserve of a test build', () => {
+    it('gives its room back', async () => {
+        device.files.set('reserve', 32 * MB);
         expect(await reserve.giveUpReserve()).toBe(true);
-        expect(device.free).toBe(100 * MB);
+        expect(device.free).toBe(32 * MB);
         expect(await reserve.giveUpReserve()).toBe(false);
     });
 
-    it.each([20, 38, 95])('takes nothing of %s MB, which a device had better keep', async (free) => {
-        device.free = free * MB;
-        await reserve.keepReserve();
-        expect(device.free).toBe(free * MB);
+    it('was never there for anyone else', async () => {
         expect(await reserve.giveUpReserve()).toBe(false);
+        expect(device.files.size).toBe(0);
     });
 });

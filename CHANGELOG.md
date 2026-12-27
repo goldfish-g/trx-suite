@@ -85,9 +85,8 @@ players rely on.
   kept all the same. They were lost before, without a word.
 - In Chrome and Edge, a save refused on a completely full device could cost every game
   and save the next time the browser started. Tombs Nexus now waits for room first; the
-  menu says so, and goes on by itself. While there is plenty of room it sets 32 MB aside,
-  so that a game can still be removed later. Chrome itself may still clear a large
-  library when the device is full; saves in the cloud come back.
+  menu says so, and goes on by itself. Chrome itself may still clear a large library when
+  the device is full; saves in the cloud come back.
 - When the browser lost a game's saves, starting it while the cloud did not answer could
   delete them from the cloud too. They stay there now, and come back.
 - In Firefox, a game starts again when there is no room to keep the engine's files.

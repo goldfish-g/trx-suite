@@ -6,10 +6,8 @@
 
 export interface FillerRequest {
     file: string;
-    /** How long to make it; 0 empties it. */
+    /** How much to write, which is taken back at once; 0 only empties it. */
     bytes: number;
-    /** Whether it stays that long, or is only to show that there is room. */
-    keep: boolean;
 }
 
 export interface FillerAnswer {
@@ -44,12 +42,11 @@ function isFull(error: unknown): boolean {
     return error instanceof NoRoomError || (error instanceof DOMException && error.name !== 'SecurityError');
 }
 
-async function handle({ file: name, bytes, keep }: FillerRequest): Promise<FillerAnswer> {
+async function handle({ file: name, bytes }: FillerRequest): Promise<FillerAnswer> {
     const root = await navigator.storage.getDirectory();
     const handle = await root.getFileHandle(name, { create: bytes > 0 });
     const file = await (handle as unknown as { createSyncAccessHandle(): Promise<FileInPlace> }).createSyncAccessHandle();
     const before = file.getSize();
-    let whole = false;
     try {
         // Noise, for a device that would keep zeros in no room at all.
         const piece = new Uint8Array(bytes > 0 ? PIECE_BYTES : 0);
@@ -60,13 +57,9 @@ async function handle({ file: name, bytes, keep }: FillerRequest): Promise<Fille
             if (written < PIECE_BYTES || file.getSize() < at + PIECE_BYTES) throw new NoRoomError(`room for ${at / PIECE_BYTES} MB of ${bytes / PIECE_BYTES}`);
         }
         file.flush();
-        whole = true;
     } finally {
-        // Part of a reserve would only take the last room there is.
-        if (!keep || !whole) {
-            file.truncate(0);
-            file.flush();
-        }
+        file.truncate(0);
+        file.flush();
         file.close();
     }
     return { bytes: bytes > 0 ? bytes : before };

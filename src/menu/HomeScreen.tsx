@@ -14,8 +14,7 @@ import { flybyCandidates, rememberFlyby } from '../flyby/pick';
 import { findDamagedGameData } from '../gamedata/damaged';
 import { resumeInterruptedImports, retryImport, useImports } from '../gamedata/imports';
 import { pushLayer } from '../input/controller';
-import { isChromium, useStorageFull } from '../lib/mend';
-import { keepReserve } from '../lib/reserve';
+import { useStorageFull } from '../lib/mend';
 import { refreshLibrary, useLibrary } from '../library/store';
 import { applyUpdate, useInstall } from '../pwa/install';
 import { cameFromGame } from '../play/pages';
@@ -50,7 +49,6 @@ type SheetState =
     | null;
 
 const SELECTED_KEY = 'trx-suite:selected';
-const RESERVE_AFTER_MS = 15_000;
 
 function initialSelection(): number {
     try {
@@ -107,17 +105,6 @@ export function HomeScreen() {
         startCloudSync();
         document.title = SITE_TITLE;
     }, []);
-
-    // Once there is a game to lose, and the menu has settled (mend.ts). Not beside
-    // a download: on a device short of room, looking for some takes the last of it
-    // for a moment, and what is written then is refused.
-    const hasGames = gamedata.some((record) => record.status === 'ready');
-    const importing = Object.keys(progress).length > 0;
-    useEffect(() => {
-        if (!hasGames || importing || !isChromium()) return;
-        const timer = setTimeout(() => void keepReserve(), RESERVE_AFTER_MS);
-        return () => clearTimeout(timer);
-    }, [hasGames, importing]);
 
     // The theme of the game flying by, and the menu's sound effects.
     useEffect(() => startMenuAudio(), []);

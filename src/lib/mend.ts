@@ -11,9 +11,8 @@
 //
 // So no database opens until there is room, and before anything else is
 // written the journal is replaced: a few megabytes, written and deleted
-// again, make Chromium begin a new one. The app itself may hold what fills
-// the device, and could not be opened to remove a game; the reserve
-// (reserve.ts) makes the room for that.
+// again, make Chromium begin a new one. That room must come from outside the
+// app, which cannot be opened to remove a game before.
 
 import { create } from 'zustand';
 import { giveUpReserve, isThereRoom } from './reserve';
