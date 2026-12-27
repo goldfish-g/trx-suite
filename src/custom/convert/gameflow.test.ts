@@ -15,14 +15,14 @@ const zeros = (n: number): number[] => new Array<number>(n).fill(0);
 const START = 4, COMPLETE = 6, END = 9, NO_WEAPONS = 14, NO_AMMO = 22, GIVE = 18;
 const [PISTOLS, SHOTGUN, SHELLS, FLARE] = [1000, 1001, 1008, 1014];
 
-/** A script with these levels, their titles, and what each says before it starts. */
-function script(levels: string[], says: Record<number, number[]> = {}, titles = levels): Uint8Array {
+/** A script with these levels, their titles, what each entry says before it starts a level, and which one it starts where that is not its own. */
+function script(levels: string[], says: Record<number, number[]> = {}, titles = levels, starts: Record<number, number> = {}): Uint8Array {
     const block = (names: string[]): number[] => {
         const texts = names.map((name) => [...encoder.encode(name), 0]);
         return [...s16(...texts.map((_, i) => texts.slice(0, i).flat().length)), ...s16(texts.flat().length), ...texts.flat()];
     };
     // The first sequence is the title's.
-    const sequences = [s16(END), ...levels.map((_, i) => s16(...(says[i] ?? []), START, i, COMPLETE, END))];
+    const sequences = [s16(END), ...levels.map((_, i) => s16(...(says[i] ?? []), START, starts[i] ?? i, COMPLETE, END))];
     return Uint8Array.from([
         ...s32(3), ...zeros(256), ...s16(124), ...zeros(64), ...s16(levels.length), ...zeros(58), // options
         ...block(titles), ...block([]), ...block([]), ...block([]), ...block(levels.map((name) => `data\\${name.toUpperCase()}`)), ...block([]),
@@ -85,6 +85,9 @@ describe('what Lara has at the start', () => {
         const levels = ['home.tr2', 'one.tr2', 'two.tr2', 'three.tr2'];
         expect(await flow(2, levels, { 2: [NO_WEAPONS] }, ['two.tr2'])).toEqual([['remove_weapons']]);
         expect(await flow(3, levels, { 3: [GIVE, 1018] }, ['three.tr2'])).toEqual([['1 large_medipack']]);
+        expect(await flow(2, levels, {}, ['two.tr2', 'three.tr2'])).toEqual([[], []]);
+        expect(await flow(3, levels, {}, ['home.tr2', 'three.tr2'])).toEqual([[], []]);
+        expect(await flow(2, levels, { 2: [NO_AMMO] }, ['two.tr2'])).toEqual([['remove_ammo']]);
     });
 
     it('is what the builder set in TR2Main.json, where the program heeds it', async () => {
@@ -94,6 +97,73 @@ describe('what Lara has at the start', () => {
         const start = async (dll: MappedFile) => (await flow(2, LEVELS, { 1: [NO_WEAPONS] }, LEVELS, [exe, dll, json]))[1];
         expect(await start(program('flares_at_start'))).toEqual(['remove_weapons', '3 small_medipack', '1 large_medipack', '24 flare']);
         expect(await start(program())).toEqual(['remove_weapons', '1 shotgun_ammo', ...MEDICINE]);
+    });
+});
+
+describe('an entry that starts another level than its own', () => {
+    const MUSIC = 10, TRACK = (n: number): number[] => [MUSIC, n];
+    /** The levels as TRX has them: file, music, title, and what is done in them besides playing. */
+    async function played(levels: string[], says: Record<number, number[]>, starts: Record<number, number>, brings: string[]) {
+        const files = await setupCustomGameflow([
+            { path: `games/${mod}/tombpc.dat`, data: script(levels, says, levels.map((_, i) => `Title ${i}`), starts) },
+            ...brings.map((name) => ({ path: `games/${mod}/levels/${name}`, data: level(3) })),
+        ], mod, 3, false);
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const read = (name: string): any => JSON.parse(new TextDecoder().decode(files.find((file) => file.path === `games/${mod}/${name}`)!.data));
+        const titles = read('strings.json5').levels;
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        return read('gameflow.json5').levels.map((entry: any, i: number) => [
+            entry.path, entry.music_track, titles[i].title,
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            ...entry.sequence.filter((event: any) => !/^(play_music|level_stats)$/.test(event.type)).map((event: any) => event.object_id ?? event.type),
+        ]);
+    }
+    const LEVELS = ['home.tr2', 'one.tr2', 'two.tr2', 'three.tr2'];
+    const PLAY = 'loop_game', ON = 'level_complete';
+
+    it('is the one "New Game" plays, not the one left over behind it', async () => {
+        expect(await played(LEVELS, { 1: [...TRACK(5), GIVE, 17], 3: [...TRACK(9), GIVE, 18] }, { 1: 3 }, ['three.tr2']))
+            .toEqual([['three.tr2', 5, 'Title 3', 'small_medipack_item', PLAY, ON]]);
+    });
+
+    it('goes on to the entry of the number behind the level played, not to the next entry', async () => {
+        const says = { 1: TRACK(5), 2: TRACK(6), 3: TRACK(7), 4: TRACK(8) };
+        expect((await played([...LEVELS, 'four.tr2'], says, { 1: 3, 2: 4 }, ['three.tr2', 'four.tr2'])).map((entry: unknown[]) => entry.slice(0, 3)))
+            .toEqual([['three.tr2', 5, 'Title 3'], ['four.tr2', 8, 'Title 4']]);
+        expect((await played([...LEVELS, 'four.tr2'], says, { 2: 3, 3: 4 }, ['one.tr2', 'three.tr2', 'four.tr2'])).map((entry: unknown[]) => entry.slice(0, 3)))
+            .toEqual([['one.tr2', 5, 'Title 1'], ['three.tr2', 6, 'Title 3'], ['four.tr2', 8, 'Title 4']]);
+    });
+
+    it('does not count when it starts a level again that was played before', async () => {
+        expect((await played(LEVELS, { 1: TRACK(5), 3: TRACK(9) }, { 3: 1 }, ['one.tr2', 'two.tr2'])).map((entry: unknown[]) => entry.slice(0, 3)))
+            .toEqual([['one.tr2', 5, 'Title 1'], ['two.tr2', -1, 'Title 2']]);
+    });
+
+    // A save knows its level by the place in the list. So the second copy, which
+    // an earlier conversion played, stays there as it was, behind the end.
+    it('plays a level that stands in the list twice once, and keeps the second copy', async () => {
+        const levels = ['home.tr2', 'one.tr2', 'none.tr2', 'one.tr2'];
+        expect(await played(levels, { 1: [...TRACK(5), GIVE, 1018], 3: TRACK(9) }, { 1: 3 }, ['one.tr2'])).toEqual([
+            ['one.tr2', 5, 'Title 3', 'large_medipack_item', PLAY, 'exit_to_title'],
+            ['one.tr2', 5, 'Title 3', 'large_medipack_item', PLAY, ON],
+        ]);
+    });
+
+    it('leaves the list alone where another level follows the second copy', async () => {
+        const levels = ['home.tr2', 'one.tr2', 'none.tr2', 'one.tr2', 'two.tr2'];
+        expect((await played(levels, { 1: TRACK(5), 3: TRACK(9), 4: TRACK(10) }, { 1: 3 }, ['one.tr2', 'two.tr2'])).map((entry: unknown[]) => entry.slice(1, 3)))
+            .toEqual([[-1, 'Title 1'], [5, 'Title 3'], [10, 'Title 4']]);
+    });
+
+    it('leaves the list alone where "New Game" does not come to every level of the archive', async () => {
+        const levels = ['home.tr2', 'one.tr2', 'two.tr2', 'one.tr2', 'none.tr2', 'two.tr2'];
+        expect((await played(levels, { 1: TRACK(7), 3: TRACK(9), 5: TRACK(10) }, { 1: 3, 2: 5 }, ['one.tr2', 'two.tr2'])).map((entry: unknown[]) => entry.slice(1, 3)))
+            .toEqual([[-1, 'Title 1'], [-1, 'Title 2'], [7, 'Title 3'], [10, 'Title 5']]);
+    });
+
+    it('leaves a level alone that stands in the flow twice and is played twice', async () => {
+        expect((await played(['home.tr2', 'one.tr2', 'two.tr2', 'one.tr2'], { 1: TRACK(5), 3: TRACK(9) }, {}, ['one.tr2', 'two.tr2'])).map((entry: unknown[]) => entry.slice(1, 3)))
+            .toEqual([[5, 'Title 1'], [-1, 'Title 2'], [9, 'Title 3']]);
     });
 });
 
