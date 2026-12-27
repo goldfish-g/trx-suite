@@ -19,6 +19,8 @@ const device = {
     probes: 0,
     /** Whether something else takes the room before the journal gets it. */
     gone: false,
+    /** Whether the browser cannot open its databases, room or not. */
+    broken: false,
     giveUp() {
         const given = device.reserve;
         device.free += given;
@@ -38,7 +40,7 @@ async function page() {
 
 beforeEach(() => {
     vi.useFakeTimers();
-    Object.assign(device, { free: 0, reserve: 0, journals: 0, probes: 0, gone: false });
+    Object.assign(device, { free: 0, reserve: 0, journals: 0, probes: 0, gone: false, broken: false });
     marks = new Map();
     locked = Promise.resolve();
     vi.stubGlobal('localStorage', {
@@ -61,17 +63,21 @@ beforeEach(() => {
     const later = (act: () => void) => void setTimeout(act, 1);
     vi.stubGlobal('indexedDB', {
         open: () => {
-            const request = { result: { close() {}, transaction: () => transaction() }, onsuccess: () => {} };
+            const error = new DOMException('Internal error opening backing store.', 'UnknownError');
+            const request = { error, result: { close() {}, transaction: () => transaction() }, onsuccess: () => {}, onerror: () => {} };
             const transaction = () => {
                 const tx = { objectStore: () => ({ put() {} }), oncomplete: () => {}, onabort: () => {}, error: new DOMException('Internal error.', 'UnknownError') };
                 later(() => {
-                    if (device.gone) return tx.onabort();
+                    if (device.gone) {
+                        device.free = 0;
+                        return tx.onabort();
+                    }
                     device.journals++;
                     tx.oncomplete();
                 });
                 return tx;
             };
-            later(() => request.onsuccess());
+            later(() => (device.broken ? request.onerror() : request.onsuccess()));
             return request;
         },
         deleteDatabase: () => {},
@@ -134,8 +140,20 @@ describe('storage after a full device', () => {
         const library = storageMendedAtLast();
         expect(await settled(library, 100)).toBe('waiting');
         expect(useStorageFull.getState().full).toBe(true);
-        device.gone = false;
+        Object.assign(device, { free: 100 * MB, gone: false });
         expect(await settled(library, 10_000)).toBe('done');
+    });
+
+    it('does not speak of room when the browser cannot open its databases for another reason', async () => {
+        const { noteStorageHurt, storageMendedAtLast, useStorageFull } = await page();
+        noteStorageHurt();
+        const library = storageMendedAtLast();
+        expect(await settled(library, 100)).toBe('waiting');
+        expect(useStorageFull.getState().full).toBe(true);
+        Object.assign(device, { free: 100 * MB, broken: true });
+        await vi.advanceTimersByTimeAsync(10_000);
+        await expect(library).rejects.toThrow('Internal error opening backing store.');
+        expect(useStorageFull.getState().full).toBe(false);
     });
 
     it('looks for room less and less often', async () => {

@@ -105,15 +105,12 @@ export function storageMended(): Promise<void> {
 /** The same for the library, which nothing shows without: waits until there is room, and says so meanwhile. */
 export async function storageMendedAtLast(): Promise<void> {
     for (let wait = LOOK_AGAIN_MS; ; wait = Math.min(2 * wait, LOOK_AGAIN_MAX_MS)) {
-        try {
-            await storageMended();
-            if (useStorageFull.getState().full) useStorageFull.setState({ full: false });
-            return;
-        } catch (error) {
-            // A worker's page hears of it instead.
-            if (!isNoRoom(error) || typeof document === 'undefined') throw error;
-        }
-        useStorageFull.setState({ full: true });
+        const error = await storageMended().then(() => null, (reason: unknown) => reason);
+        // A worker's page hears of it instead.
+        const full = isNoRoom(error) && typeof document !== 'undefined';
+        if (useStorageFull.getState().full !== full) useStorageFull.setState({ full });
+        if (error === null) return;
+        if (!full) throw error;
         await comeBackOr(wait);
     }
 }
@@ -143,8 +140,10 @@ async function mend(): Promise<void> {
     try {
         await replaceJournal();
     } catch (error) {
-        // The room went to something else meanwhile. Nothing may open yet.
         console.warn('[storage] the journal could not be replaced:', error);
+        // With room for it, the browser cannot open its databases at all, and says why.
+        if (await isThereRoom(ROOM_BYTES)) throw error;
+        // The room went to something else meanwhile. Nothing may open yet.
         throw new DeviceFullError();
     }
     noteStorageMended();
