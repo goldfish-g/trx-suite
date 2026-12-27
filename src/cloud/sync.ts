@@ -139,6 +139,21 @@ async function forgetBaseOfLostStorage(profileId: string, mod: string): Promise<
 type SavesOutcome = 'synced' | 'deferred';
 
 /**
+ * A save the cloud lists, or null when what comes is not that save: it was
+ * cut short on the way, which Firefox does not always tell, or it is damaged
+ * or gone on the server.
+ */
+async function fetchSave(file: CloudFile, signal?: AbortSignal): Promise<Uint8Array | null> {
+    try {
+        const bytes = await fetchCloudFile(file.hash, signal);
+        return (await sha256Hex(bytes)) === file.hash ? bytes : null;
+    } catch (error) {
+        if (error instanceof CloudError && error.status === 404) return null;
+        throw error;
+    }
+}
+
+/**
  * Merges a profile's saves for one game with the cloud's. With writeLocal
  * off, as while the game runs, it only sends this device's changes, and
  * leaves anything the cloud changed for later.
@@ -171,7 +186,10 @@ async function syncSaves(
     for (let attempt = 0; attempt < 3; attempt++) {
         const merged = mergeSaves(local, theirs.files, base);
         const changesHere = merged.download.length > 0 || merged.removeLocal.length > 0;
-        if (!writeLocal && changesHere) return 'deferred';
+        // Only what did not arrive before the game may still be missing while it runs.
+        const expected = merged.removeLocal.length === 0 && merged.download.every((path) => stored?.missing?.[path] !== undefined);
+        if (!writeLocal && !expected) return 'deferred';
+        const missing = Object.fromEntries(merged.download.map((path) => [path, merged.result[path]!]));
 
         let agreed = theirs;
         if (merged.upload) {
@@ -192,18 +210,25 @@ async function syncSaves(
             }
         }
 
-        if (changesHere) {
+        if (writeLocal && changesHere) {
             const writes: SaveFileData[] = [];
-            for (const path of merged.download) {
-                const file = merged.result[path]!;
-                writes.push({ path, bytes: await fetchCloudFile(file.hash, signal), mtime: file.mtime });
+            for (const [path, file] of Object.entries(missing)) {
+                const content = await fetchSave(file, signal);
+                if (content !== null) writes.push({ path, bytes: content, mtime: file.mtime });
+                else console.warn(`[cloud] ${path} did not arrive whole; the one here stays until the next sync`);
             }
             // Past here the device changes; a game about to read these saves waits for it.
             signal?.throwIfAborted();
             await writeSaveFiles(root, writes, merged.removeLocal);
+            for (const { path } of writes) delete missing[path];
             if (!profile.storageMods.includes(mod)) await noteStorageMod(profile.id, mod);
         }
-        await putBase({ key: `${profile.id}/${mod}`, profileId: profile.id, mod, account, rev: agreed.rev, files: merged.result });
+        const agreedFiles = { ...merged.result };
+        for (const path of Object.keys(missing)) {
+            if (base[path] === undefined) delete agreedFiles[path];
+            else agreedFiles[path] = base[path];
+        }
+        await putBase({ key: `${profile.id}/${mod}`, profileId: profile.id, mod, account, rev: agreed.rev, files: agreedFiles, missing });
         return 'synced';
     }
     return 'deferred';
@@ -468,7 +493,7 @@ export async function areSavesInCloud(profile: ProfileRecord): Promise<boolean> 
     for (const mod of profile.storageMods) {
         const base = await getBase(profile.id, mod);
         for (const { path, bytes } of await readSaveFiles(profileStoragePath(profile.id, mod))) {
-            if (base?.account !== account || base.files[path]?.hash !== (await sha256Hex(bytes))) return false;
+            if (base?.account !== account || base.missing?.[path] !== undefined || base.files[path]?.hash !== (await sha256Hex(bytes))) return false;
         }
     }
     return true;
@@ -686,7 +711,7 @@ export async function pushSavesForSession(profileId: string, mods: readonly stri
         const base = await getBase(profile.id, mod);
         if (base?.account !== account) continue;
         try {
-            await syncSaves(account, profile, mod, { rev: base.rev, updatedAt: '', files: base.files }, false);
+            await syncSaves(account, profile, mod, { rev: base.rev, updatedAt: '', files: { ...base.files, ...base.missing } }, false);
         } catch (error) {
             console.warn('[cloud] sending the saves failed; the menus try again:', error);
         }

@@ -1,5 +1,7 @@
 // @vitest-environment node
 import { createHash } from 'node:crypto';
+import { rm } from 'node:fs/promises';
+import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import type { ApiError } from '../../shared/api.ts';
@@ -103,6 +105,25 @@ describe('the cloud', () => {
         }
         const badId = await app.inject({ method: 'PUT', url: '/api/cloud/profiles/a%2Fb', payload: profile('a/b'), cookies: lara });
         expect(badId.statusCode).toBe(400);
+    });
+
+    it('goes on taking the other saves of a game when the disk lost one', async () => {
+        const id = '44444444-4444-4444-8444-444444444444';
+        const player = '76561198000000008';
+        const cookies = sessionCookies([account('steam', [], { id: player })]);
+        await app.inject({ method: 'PUT', url: `/api/cloud/profiles/${id}`, payload: profile(id), cookies });
+        const put = async (baseRev: number, saves: Buffer[]) => {
+            const files = Object.fromEntries(saves.map((save, slot) => [`saves/tr1/save_tr1_0${slot}.dat`, { hash: hashOf(save), size: save.length, mtime: 1000 }]));
+            return (await app.inject({ method: 'PUT', url: `/api/cloud/saves/${id}/tr1`, payload: { baseRev, files }, cookies })).statusCode;
+        };
+        const [lost, next, never] = [Buffer.from('lost'), Buffer.from('next'), Buffer.from('never sent')];
+        await putFile(cookies, lost);
+        expect(await put(0, [lost])).toBe(200);
+        await rm(join(fixture.root, 'cloud', 'steam', player, 'files', hashOf(lost)));
+        await putFile(cookies, next);
+        expect(await put(1, [lost, next])).toBe(200);
+        expect(await put(2, [lost, next, never])).toBe(400);
+        expect(await put(2, [next, lost])).toBe(400);
     });
 
     it('keeps save files by revision and refuses changes built on old ones', async () => {
