@@ -5,7 +5,14 @@ where `1.0.0` shows as `1.0`. A patch (1.0.1) fixes something, a minor
 version (1.1) adds something, and a major version (2.0) changes something
 players rely on.
 
-## 1.2 (DATE)
+## Next
+
+- Old levels that begin with a scene Lara plays show the whole scene again, as their
+  builder made it: the dinner in Winston in Trouble AGAIN, the start of Shattered
+  Memories, the scenes between the levels of A Very Classic Christmas. Choose
+  Re-download on the level's page.
+
+## 1.2 (2026-12-27)
 
 - The games run on TRX 1.13, and The Last Revelation gains the most:
   [what is new in TRX 1.13](https://github.com/LostArtefacts/TRX/releases/tag/trx-1.13).
