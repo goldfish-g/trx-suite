@@ -44,20 +44,22 @@ export interface Keeping {
 
 /** How long to wait before each further try. */
 const TRIES_MS = [300, 1200, 3000];
-/** How long until the next round of tries for a save the player heard is not kept. */
+/** How long until the next round of tries for a save the player heard is not kept, longer each time. */
 const LATER_MS = 10_000;
+const LATER_MAX_MS = 60_000;
 /** How long the storage may take to answer. */
 const ANSWER_MS = 5000;
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
-async function writeOut(idbfs: Idbfs, mount: Mount): Promise<void> {
+/** What the storage answers, or an error when it does not. */
+async function answerOf<T>(asked: Promise<T>): Promise<T> {
     let limit: ReturnType<typeof setTimeout> | undefined;
     const silence = new Promise<never>((_, reject) => {
         limit = setTimeout(() => reject(new Error('The browser storage did not answer.')), ANSWER_MS);
     });
     try {
-        await Promise.race([writeStorage(idbfs, mount), silence]);
+        return await Promise.race([asked, silence]);
     } finally {
         clearTimeout(limit);
     }
@@ -71,6 +73,7 @@ export function createKeeping(options: KeepingOptions): Keeping {
     /** Whether something was refused for want of room since the last time all went well. */
     let full = false;
     let later: ReturnType<typeof setTimeout> | undefined;
+    let laterMs = LATER_MS;
     let last: Promise<boolean> = Promise.resolve(true);
     /** Whether the last flush asked for has yet to begin, and will take in what is written until then. */
     let queued = false;
@@ -78,8 +81,8 @@ export function createKeeping(options: KeepingOptions): Keeping {
     const attempt = async () => {
         const going = new Map(waiting);
         const idbfs = options.idbfs();
-        for (const mount of options.mounts()) await writeOut(idbfs, mount);
-        if (!(await options.profileThere())) throw new Error("The browser has cleared this site's storage.");
+        for (const mount of options.mounts()) await answerOf(writeStorage(idbfs, mount));
+        if (!(await answerOf(options.profileThere()))) throw new Error("The browser has cleared this site's storage.");
         full = false;
         // One made meanwhile waits for the flush it asked for.
         for (const [path, save] of going) if (waiting.get(path) === save) waiting.delete(path);
@@ -95,7 +98,7 @@ export function createKeeping(options: KeepingOptions): Keeping {
                 console.warn('[storage] saving failed:', error);
                 full ||= isStorageFull(error);
                 if (tries === TRIES_MS.length) return error;
-                if (isStorageFull(error) && !(await options.makeRoom().catch(() => false)) && tries > 0) return error;
+                if (isStorageFull(error) && !(await answerOf(options.makeRoom()).catch(() => false)) && tries > 0) return error;
                 await sleep(TRIES_MS[tries]!);
             }
         }
@@ -113,6 +116,7 @@ export function createKeeping(options: KeepingOptions): Keeping {
                     badNews = false;
                     options.onSaveNews('kept');
                 }
+                laterMs = LATER_MS;
                 options.onWritten();
                 return true;
             }
@@ -122,8 +126,10 @@ export function createKeeping(options: KeepingOptions): Keeping {
                 for (const save of untold) save.told = true;
                 badNews = true;
                 options.onSaveNews(full ? 'full' : 'lost');
+                laterMs = LATER_MS;
             }
-            later = setTimeout(() => void flush(), LATER_MS);
+            later = setTimeout(() => void flush(), laterMs);
+            laterMs = Math.min(2 * laterMs, LATER_MAX_MS);
             return false;
         });
         return last;

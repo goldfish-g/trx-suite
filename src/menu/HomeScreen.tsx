@@ -14,6 +14,8 @@ import { flybyCandidates, rememberFlyby } from '../flyby/pick';
 import { findDamagedGameData } from '../gamedata/damaged';
 import { resumeInterruptedImports, retryImport, useImports } from '../gamedata/imports';
 import { pushLayer } from '../input/controller';
+import { isChromium, useStorageFull } from '../lib/mend';
+import { keepReserve } from '../lib/reserve';
 import { refreshLibrary, useLibrary } from '../library/store';
 import { applyUpdate, useInstall } from '../pwa/install';
 import { cameFromGame } from '../play/pages';
@@ -48,6 +50,7 @@ type SheetState =
     | null;
 
 const SELECTED_KEY = 'trx-suite:selected';
+const RESERVE_AFTER_MS = 15_000;
 
 function initialSelection(): number {
     try {
@@ -82,6 +85,7 @@ export function HomeScreen() {
     const catalog = useAccount((state) => state.catalog);
     const progress = useImports((state) => state.progress);
     const updateReady = useInstall((state) => state.updateReady);
+    const full = useStorageFull((state) => state.full);
     useTopbarFit(topbarRef, updateReady ? 'update' : '');
 
     const statuses = useMemo(
@@ -103,6 +107,14 @@ export function HomeScreen() {
         startCloudSync();
         document.title = SITE_TITLE;
     }, []);
+
+    // Once there is a game to lose, and the menu has settled (mend.ts).
+    const hasGames = gamedata.some((record) => record.status === 'ready');
+    useEffect(() => {
+        if (!hasGames || !isChromium()) return;
+        const timer = setTimeout(() => void keepReserve(), RESERVE_AFTER_MS);
+        return () => clearTimeout(timer);
+    }, [hasGames]);
 
     // The theme of the game flying by, and the menu's sound effects.
     useEffect(() => startMenuAudio(), []);
@@ -245,6 +257,7 @@ export function HomeScreen() {
     }, [selected]);
 
     const open = (index: number) => {
+        if (useStorageFull.getState().full) return;
         const item = RING_ITEMS[index]!;
         setSheet(item.game === null ? { kind: 'custom' } : { kind: 'game', key: item.key });
     };
@@ -485,13 +498,16 @@ export function HomeScreen() {
                 <h1 className="spotlight__title">
                     <GameText text={item.title} />
                 </h1>
-                <Spotlight
-                    status={status}
-                    busy={busy}
-                    problem={problem}
-                    onPrimary={() => void act(selected)}
-                    onDetails={item.game !== null ? () => open(selected) : undefined}
-                />
+                {/* What is here, and what to do with it, shows once the library opens. */}
+                {full ? null : (
+                    <Spotlight
+                        status={status}
+                        busy={busy}
+                        problem={problem}
+                        onPrimary={() => void act(selected)}
+                        onDetails={item.game !== null ? () => open(selected) : undefined}
+                    />
+                )}
             </section>
 
             {/* The ring for screen readers and keyboards without arrows. */}

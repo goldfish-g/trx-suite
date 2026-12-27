@@ -79,7 +79,9 @@ players rely on.
 - When the browser drops its connection to the storage, the saves made after it are
   kept all the same. They were lost before, without a word.
 - In Chrome and Edge, a device that was completely full could cost every game and save
-  the next time the browser started. They stay now.
+  the next time the browser started. They stay now. While there is no room even to
+  open them, the menu says so, and goes on by itself. Tombs Nexus keeps 32 MB in
+  reserve there, so that a game can still be removed to make room.
 - In Firefox, a game starts again when there is no room to keep the engine's files.
 
 ## 1.1.1 (2026-12-18)

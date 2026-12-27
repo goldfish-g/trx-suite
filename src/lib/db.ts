@@ -3,7 +3,7 @@ import type { CloudSavesBase } from '../cloud/types';
 import type { GameDataFile, GameDataRecord, LevelInfoRecord } from '../gamedata/types';
 import type { ProfileRecord } from '../profiles/types';
 import type { PartialDownload, PartialDownloadPart, StoredFile } from './download';
-import { noteStorageHurt, storageMended } from './mend';
+import { noteStorageHurt, storageMendedAtLast } from './mend';
 
 interface ShellDb extends DBSchema {
     profiles: {
@@ -57,7 +57,19 @@ export function getDb(): Promise<IDBPDatabase<ShellDb>> {
 }
 
 async function openLibrary(): Promise<IDBPDatabase<ShellDb>> {
-    await storageMended();
+    await storageMendedAtLast();
+    try {
+        return await openStores();
+    } catch (error) {
+        // How Chromium puts it when the files behind a database are out of reach.
+        if (!(error instanceof DOMException && error.name === 'UnknownError')) throw error;
+        noteStorageHurt();
+        await storageMendedAtLast();
+        return openStores();
+    }
+}
+
+async function openStores(): Promise<IDBPDatabase<ShellDb>> {
     const db = await openDB<ShellDb>('trx-shell-library', 4, {
         upgrade(db, oldVersion) {
             if (oldVersion < 1) {

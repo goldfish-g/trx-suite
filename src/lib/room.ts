@@ -4,7 +4,8 @@
 
 import { getDb } from './db';
 import { discardPartial } from './download';
-import { isChromium } from './mend';
+import { isChromium, storageMended } from './mend';
+import { giveUpReserve } from './reserve';
 
 /** Asks the browser not to clear the site's storage by itself when the device runs full. */
 export async function askToKeepStorage(): Promise<void> {
@@ -27,11 +28,13 @@ export async function askToKeepStorageAgain(): Promise<void> {
 /**
  * Drops something nobody is using that can be downloaded again: engine builds
  * other than the one playing, then downloads that stopped halfway, which then
- * start over. The build playing stays: the browser frees a file only once
+ * start over, then the reserve. The build playing stays: the browser frees a file only once
  * nothing holds it, so dropping it would help no save before the game ends.
  * False once nothing is left.
  */
 export async function makeRoom(engineVersion: string): Promise<boolean> {
+    // The library waits for room itself; whoever asks for some cannot.
+    await storageMended();
     const db = await getDb();
     const playing = new URL(`/engines/${engineVersion}/`, location.href).href;
     const builds = (await db.getAllKeys('stored')).filter((key) => !key.startsWith(playing));
@@ -40,5 +43,5 @@ export async function makeRoom(engineVersion: string): Promise<boolean> {
     for (const key of halves) await discardPartial(key);
     const dropped = [...builds, ...halves];
     if (dropped.length > 0) console.info('[storage] making room for a save, dropped:', dropped.join(', '));
-    return dropped.length > 0;
+    return dropped.length > 0 || (await giveUpReserve());
 }

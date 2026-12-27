@@ -6,7 +6,7 @@
 // come into the game next time it starts.
 
 import { CLOUD_SAVE_PATH } from '../../shared/cloud.ts';
-import { noteStorageHurt, storageMended } from '../lib/mend';
+import { isNoRoom, noteStorageHurt, storageMended } from '../lib/mend';
 
 const DB_VERSION = 21;
 const STORE = 'FILE_DATA';
@@ -61,8 +61,7 @@ function done(tx: IDBTransaction): Promise<void> {
 
 /** Whether a change was refused because the device, or what this site may use of it, is full. */
 export function isStorageFull(error: unknown): boolean {
-    if (error instanceof RefusedError) return true;
-    return error instanceof DOMException && (error.name === 'QuotaExceededError' || error.message.includes('NO_SPACE'));
+    return error instanceof RefusedError || isNoRoom(error);
 }
 
 /** Opens a storage as IDBFS does, making it as IDBFS would when it is new. */
@@ -77,8 +76,8 @@ async function open(root: string): Promise<IDBDatabase> {
         };
         req.onsuccess = () => resolve(req.result);
         req.onerror = () => {
-            noteStorageHurt();
             reject(req.error);
+            noteStorageHurt();
         };
         // Another page with an older version would hold it; IDBFS never changes its version.
         req.onblocked = () => reject(new Error('The saves are open elsewhere.'));
