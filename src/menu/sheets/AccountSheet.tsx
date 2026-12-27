@@ -189,6 +189,9 @@ function CloudSection() {
     const { status, index, lastSyncAt, error } = useCloud();
     const online = useAccount((state) => state.online);
     const titles = useMemo(() => (index === null ? [] : cloudTitles(index)), [index]);
+    const line = cloudStatusLine(status, lastSyncAt, error);
+    const trouble = status === 'error' || status === 'full';
+    const used = index === null ? null : `${formatBytes(index.usage.bytes)} of ${formatBytes(index.usage.limitBytes)} used`;
 
     return (
         <section className="sheet__section">
@@ -200,10 +203,8 @@ function CloudSection() {
                 Your profiles and their saves, and the custom levels you add, are kept with this Steam account. Sign in on another device and
                 your profiles come back once their game is there; your custom levels wait under Custom levels → Library to download again.
             </p>
-            <p className={`list__meta ${status === 'error' || status === 'full' ? 'notice--error' : ''}`}>
-                {cloudStatusLine(status, lastSyncAt, error)}
-                {index !== null ? ` · ${formatBytes(index.usage.bytes)} of ${formatBytes(index.usage.limitBytes)} used` : ''}
-            </p>
+            {trouble ? <p className="notice notice--error">{line}</p> : null}
+            <p className="list__meta">{[trouble ? null : line, used].filter((part) => part !== null).join(' · ')}</p>
             <div className="sheet__actions">
                 <button className="button" disabled={!online || status === 'syncing'} onClick={() => void syncCloudNow()}>
                     <GameText text="Sync now" />
