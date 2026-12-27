@@ -17,7 +17,8 @@ function openInPlace(name: string) {
         write(data: Uint8Array, { at }: { at: number }) {
             const fits = Math.min(data.length, device.free);
             resize(at + fits);
-            return fits;
+            // As Chromium answers when there is no room at all.
+            return fits === 0 ? data.length : fits;
         },
         flush() {},
         close() {},

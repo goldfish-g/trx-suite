@@ -17,6 +17,8 @@ const device = {
     reserve: 0,
     journals: 0,
     probes: 0,
+    /** Whether something else takes the room before the journal gets it. */
+    gone: false,
     giveUp() {
         const given = device.reserve;
         device.free += given;
@@ -36,7 +38,7 @@ async function page() {
 
 beforeEach(() => {
     vi.useFakeTimers();
-    Object.assign(device, { free: 0, reserve: 0, journals: 0, probes: 0 });
+    Object.assign(device, { free: 0, reserve: 0, journals: 0, probes: 0, gone: false });
     marks = new Map();
     locked = Promise.resolve();
     vi.stubGlobal('localStorage', {
@@ -61,8 +63,9 @@ beforeEach(() => {
         open: () => {
             const request = { result: { close() {}, transaction: () => transaction() }, onsuccess: () => {} };
             const transaction = () => {
-                const tx = { objectStore: () => ({ put() {} }), oncomplete: () => {} };
+                const tx = { objectStore: () => ({ put() {} }), oncomplete: () => {}, onabort: () => {}, error: new DOMException('Internal error.', 'UnknownError') };
                 later(() => {
+                    if (device.gone) return tx.onabort();
                     device.journals++;
                     tx.oncomplete();
                 });
@@ -122,6 +125,17 @@ describe('storage after a full device', () => {
         noteStorageHurt();
         expect(await settled(storageMended(), 100)).toBe('done');
         expect(device.reserve).toBe(32 * MB);
+    });
+
+    it('waits on when the room is gone again before the journal is replaced', async () => {
+        const { noteStorageHurt, storageMendedAtLast, useStorageFull } = await page();
+        Object.assign(device, { free: 100 * MB, gone: true });
+        noteStorageHurt();
+        const library = storageMendedAtLast();
+        expect(await settled(library, 100)).toBe('waiting');
+        expect(useStorageFull.getState().full).toBe(true);
+        device.gone = false;
+        expect(await settled(library, 10_000)).toBe('done');
     });
 
     it('looks for room less and less often', async () => {

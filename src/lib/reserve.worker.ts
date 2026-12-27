@@ -55,7 +55,9 @@ async function handle({ file: name, bytes, keep }: FillerRequest): Promise<Fille
         const piece = new Uint8Array(bytes > 0 ? PIECE_BYTES : 0);
         for (let at = 0; at < bytes; at += PIECE_BYTES) {
             for (let part = 0; part < PIECE_BYTES; part += NOISE_BYTES) crypto.getRandomValues(piece.subarray(part, part + NOISE_BYTES));
-            if (file.write(piece, { at }) < PIECE_BYTES) throw new NoRoomError(`room for ${at / PIECE_BYTES} MB of ${bytes / PIECE_BYTES}`);
+            const written = file.write(piece, { at });
+            // Without a byte left, Chromium says it wrote everything, and the file stays as short as it was.
+            if (written < PIECE_BYTES || file.getSize() < at + PIECE_BYTES) throw new NoRoomError(`room for ${at / PIECE_BYTES} MB of ${bytes / PIECE_BYTES}`);
         }
         file.flush();
         whole = true;

@@ -140,7 +140,13 @@ async function mend(): Promise<void> {
     if (!(await isThereRoom(ROOM_BYTES)) && !((await giveUpReserve()) && (await isThereRoom(ROOM_BYTES)))) {
         throw new DeviceFullError();
     }
-    await replaceJournal();
+    try {
+        await replaceJournal();
+    } catch (error) {
+        // The room went to something else meanwhile. Nothing may open yet.
+        console.warn('[storage] the journal could not be replaced:', error);
+        throw new DeviceFullError();
+    }
     noteStorageMended();
     console.info('[storage] there is room again, and the databases have a new journal');
 }
