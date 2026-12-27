@@ -85,6 +85,10 @@ players rely on.
   Sneaking Into A Party, for example. Games that rebuild the whole original, such as
   Restless Dream, still show its films. A film that is missing no longer stops a
   conversion. This needs the new conversion too.
+- Five Tomb Raider III games that were marked as not playable now play: The Lost
+  Jungle, Poseidon's Sanctum and its Reboot, Jungle, and TR3 Test levels. They hold
+  objects the original game only draws, such as a second Willard and a circular
+  blade. The mark goes away by itself.
 
 ## 1.1.1 (2026-12-18)
 
