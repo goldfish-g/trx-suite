@@ -19,7 +19,7 @@ export interface AdapterHooks {
     /** The storage at this path is read in, and the game reads its settings from it next. */
     storageRead?(path: string): void;
     /** What the game saved is in the browser's storage now. */
-    onFlushed?(): void;
+    onFlushed?(saved: boolean): void;
     /** Drops something the app can download again, for a save there is no room for. False once nothing is left. */
     makeRoom?(): Promise<boolean>;
     /** A save the player made is not on the device, or is after all. */
@@ -56,7 +56,7 @@ export function createAdapters(hooks: AdapterHooks): SessionAdapters {
         mounts: () => loaded().map((storage) => storage.mount),
         profileThere: async () => (await getProfile(hooks.profileId)) !== undefined,
         makeRoom: hooks.makeRoom ?? (async () => false),
-        onWritten: () => hooks.onFlushed?.(),
+        onWritten: (saved) => hooks.onFlushed?.(saved),
         onSaveNews: (news) => hooks.onSaveNews?.(news),
     });
     const flushNow = async () => loaded().length === 0 || keeping.flush();

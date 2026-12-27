@@ -23,6 +23,8 @@ function setup() {
         /** What the library says of the profile. */
         profile: async (): Promise<boolean> => true,
         written: 0,
+        /** Whether what was written out last had a save in it. */
+        saved: false,
         writes: 0,
         askedForRoom: 0,
     };
@@ -48,7 +50,10 @@ function setup() {
             if (--state.room === 0) state.refuse = null;
             return true;
         },
-        onWritten: () => state.written++,
+        onWritten: (saved) => {
+            state.written++;
+            state.saved = saved;
+        },
         onSaveNews: (item) => news.push(item),
     });
     /** The game writes a file and asks for it to be kept, as TRX does for saves and settings alike. */
@@ -79,10 +84,13 @@ describe('keeping a save', () => {
         write(SAVE);
         await vi.advanceTimersByTimeAsync(20);
         expect(device.has(`${ROOT}/${SAVE}`)).toBe(true);
-        expect(state).toMatchObject({ written: 1, writes: 1 });
+        expect(state).toMatchObject({ written: 1, writes: 1, saved: true });
         await vi.advanceTimersByTimeAsync(60_000);
         expect(news).toEqual([]);
         expect(state.writes).toBe(1);
+        write('cfg/settings.json5');
+        await vi.advanceTimersByTimeAsync(20);
+        expect(state).toMatchObject({ written: 2, saved: false });
     });
 
     it('tries again at once when the database is out of reach', async () => {

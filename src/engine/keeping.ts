@@ -32,8 +32,8 @@ export interface KeepingOptions {
     profileThere(): Promise<boolean>;
     /** Drops something that can be downloaded again. False once there is nothing left. */
     makeRoom(): Promise<boolean>;
-    /** Everything written so far is on the device. */
-    onWritten(): void;
+    /** Everything written so far is on the device, with or without a save among it. */
+    onWritten(saved: boolean): void;
     onSaveNews(news: SaveNews): void;
 }
 
@@ -126,6 +126,7 @@ export function createKeeping(options: KeepingOptions): Keeping {
         last = last.then(async () => {
             queued = false;
             clearTimeout(later);
+            const saved = waiting.size > 0;
             const error = await tryAll();
             if (error === null) {
                 if (badNews && waiting.size === 0) {
@@ -133,7 +134,7 @@ export function createKeeping(options: KeepingOptions): Keeping {
                     options.onSaveNews('kept');
                 }
                 laterMs = LOOK_AGAIN_MS;
-                options.onWritten();
+                options.onWritten(saved);
                 return true;
             }
             console.error('[storage] not saved:', error);
