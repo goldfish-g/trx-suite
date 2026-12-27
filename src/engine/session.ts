@@ -20,6 +20,7 @@ import { loadEngine } from './load';
 import { prepareStartSettings } from './settings';
 import { EngineStoppedError } from './stopped';
 import type { TrxEngine } from './types';
+import { followViewport } from './viewport';
 
 /** How many of the engine's last lines of output a session keeps, to tell why it stopped. */
 const KEPT_LINES = 40;
@@ -240,12 +241,10 @@ export async function runSession(options: SessionOptions): Promise<number> {
     };
 
     const started = engine;
-    const onResize = () => started.syncViewport();
     const onHide = () => {
         if (document.visibilityState === 'hidden') void saveAndPush();
     };
-    window.addEventListener('resize', onResize);
-    window.visualViewport?.addEventListener('resize', onResize);
+    const unfollow = followViewport(started);
     document.addEventListener('visibilitychange', onHide);
     try {
         // Every game is there for the engine to offer, but only the one
@@ -264,8 +263,7 @@ export async function runSession(options: SessionOptions): Promise<number> {
         if (!gamePassed) throw new EngineStoppedError(code, lines);
         return code;
     } finally {
-        window.removeEventListener('resize', onResize);
-        window.visualViewport?.removeEventListener('resize', onResize);
+        unfollow();
         document.removeEventListener('visibilitychange', onHide);
         stopClock?.();
         const kept = await flushNow();
