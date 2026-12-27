@@ -9,6 +9,7 @@ import { registerServiceWorker } from './pwa/install';
 import { keepScreenOn } from './pwa/wakeLock';
 import { reportVisit } from './stats/report';
 import { trackPixelRatio } from './ui/pixels';
+import { StorageFull } from './ui/StorageFull';
 import { applyTheme } from './ui/theme';
 import './styles.css';
 
@@ -80,6 +81,7 @@ createRoot(document.getElementById('root')!).render(
                 ) : (
                     <>
                         <NavigationBridge />
+                        <StorageFull />
                         <Routes>
                             <Route path="/" element={<HomeScreen />} />
                             <Route path="/play/:profileId" element={<GameHost />} />

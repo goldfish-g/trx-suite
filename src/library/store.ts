@@ -39,8 +39,10 @@ export function refreshLibrary(): Promise<void> {
             const levelInfo = Object.fromEntries(info.map((entry) => [entry.gamedataId, entry]));
             useLibrary.setState({ loaded: true, profiles, gamedata, levelInfo });
         } while (again);
+    })().finally(() => {
+        // The next one reads it again, whether this one could or not.
         refreshing = null;
-    })();
+    });
     return refreshing;
 }
 

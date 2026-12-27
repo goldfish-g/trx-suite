@@ -1,9 +1,9 @@
 // The shell's answers to what the engine asks of the page.
 
-import { profileStoragePath } from '../profiles/store';
+import type { Idbfs, Mount } from '../cloud/idbfs';
+import { getProfile, profileStoragePath } from '../profiles/store';
+import { createKeeping, type SaveNews } from './keeping';
 import type { TrxAdapters, TrxEngine } from './types';
-
-const FLUSH_DELAY_MS = 200;
 
 export interface AdapterHooks {
     profileId: string;
@@ -20,12 +20,16 @@ export interface AdapterHooks {
     storageRead?(path: string): void;
     /** What the game saved is in the browser's storage now. */
     onFlushed?(): void;
+    /** Drops something the app can download again, for a save there is no room for. False once nothing is left. */
+    makeRoom?(): Promise<boolean>;
+    /** A save the player made is not on the device, or is after all. */
+    onSaveNews?(news: SaveNews): void;
 }
 
 export interface SessionAdapters {
     adapters: TrxAdapters;
-    /** Writes what is pending to persistent storage now. */
-    flushNow(): Promise<void>;
+    /** Writes what is pending to persistent storage now. Resolves with whether it is there. */
+    flushNow(): Promise<boolean>;
     /** The mods whose storage the engine has read in. */
     loadedMods(): string[];
 }
@@ -34,25 +38,18 @@ export interface SessionAdapters {
 interface Storage {
     path: string;
     /** The mounted file system, as IDBFS knows it. */
-    mount: unknown;
+    mount: Mount;
     /** Whether the database's files have been read in yet. */
     loaded: boolean;
 }
 
-interface Idbfs {
-    syncfs(mount: unknown, populate: boolean, callback: (error: unknown) => void): void;
-}
-
 /**
- * Copies one storage's files between the engine and its database. Writing
- * out makes the database match the directory, deleting what the directory
- * lacks, so a storage must be read in before it is ever written out: FS.syncfs,
- * which does every mount at once, would wipe a storage mounted but not read.
+ * Brings a storage's files into the engine. Each is brought in on its own, and
+ * before it is ever written out, which makes the database match the directory:
+ * FS.syncfs, which does every mount at once, would wipe one mounted but not read.
  */
-function syncStorage(engine: TrxEngine, storage: Storage, populate: boolean): Promise<void> {
-    return new Promise((resolve, reject) =>
-        (engine.idbfs as Idbfs).syncfs(storage.mount, populate, (error) => (error ? reject(error) : resolve())),
-    );
+function readStorage(idbfs: Idbfs, mount: Mount): Promise<void> {
+    return new Promise((resolve, reject) => idbfs.syncfs(mount, true, (error) => (error ? reject(error) : resolve())));
 }
 
 function parentOf(path: string): string {
@@ -61,25 +58,17 @@ function parentOf(path: string): string {
 
 export function createAdapters(hooks: AdapterHooks): SessionAdapters {
     const storages = new Map<string, Storage>();
-    let flushTimer: ReturnType<typeof setTimeout> | null = null;
-    let flushing: Promise<void> = Promise.resolve();
-
-    const flushNow = () => {
-        if (flushTimer !== null) {
-            clearTimeout(flushTimer);
-            flushTimer = null;
-        }
-        const loaded = [...storages.values()].filter((storage) => storage.loaded);
-        if (loaded.length === 0) return flushing;
-        flushing = flushing
-            .then(async () => {
-                const engine = hooks.getEngine();
-                for (const storage of loaded) await syncStorage(engine, storage, false);
-                hooks.onFlushed?.();
-            })
-            .catch((error: unknown) => console.error('[storage] saving failed:', error));
-        return flushing;
-    };
+    const idbfs = () => hooks.getEngine().idbfs as Idbfs;
+    const loaded = () => [...storages.values()].filter((storage) => storage.loaded);
+    const keeping = createKeeping({
+        idbfs,
+        mounts: () => loaded().map((storage) => storage.mount),
+        profileThere: async () => (await getProfile(hooks.profileId)) !== undefined,
+        makeRoom: hooks.makeRoom ?? (async () => false),
+        onWritten: () => hooks.onFlushed?.(),
+        onSaveNews: (news) => hooks.onSaveNews?.(news),
+    });
+    const flushNow = async () => loaded().length === 0 || keeping.flush();
 
     const adapters: TrxAdapters = {
         startGate: () => new Promise((resolve) => hooks.onGateOpen(resolve)),
@@ -93,7 +82,7 @@ export function createAdapters(hooks: AdapterHooks): SessionAdapters {
             if (!storages.has(path)) {
                 engine.fs.mkdirTree(path);
                 const root = engine.fs.mount(engine.idbfs, {}, path);
-                storages.set(path, { path, mount: root.mount, loaded: false });
+                storages.set(path, { path, mount: root.mount as Mount, loaded: false });
             }
             engine.fs.mkdirTree(parentOf(mountPath));
             if (!engine.fs.analyzePath(mountPath).exists) {
@@ -110,22 +99,22 @@ export function createAdapters(hooks: AdapterHooks): SessionAdapters {
             await flushNow();
             for (const storage of storages.values()) {
                 if (storage.loaded) continue;
-                await syncStorage(engine, storage, true);
+                await readStorage(idbfs(), storage.mount);
                 storage.loaded = true;
                 // Reading in replaces what the directory holds, so the
                 // directories the engine writes into come after it.
                 engine.fs.mkdirTree(`${storage.path}/saves`);
                 engine.fs.mkdirTree(`${storage.path}/cfg`);
+                keeping.noteRead(storage.mount);
                 hooks.storageRead?.(storage.path);
             }
         },
 
         flushPersistence: () => {
-            if (flushTimer !== null) return;
-            flushTimer = setTimeout(() => void flushNow(), FLUSH_DELAY_MS);
+            keeping.noteWritten();
+            void flushNow();
         },
     };
-    const loadedMods = () =>
-        [...storages.values()].filter((storage) => storage.loaded).map((storage) => storage.path.slice(storage.path.lastIndexOf('/') + 1));
+    const loadedMods = () => loaded().map((storage) => storage.path.slice(storage.path.lastIndexOf('/') + 1));
     return { adapters, flushNow, loadedMods };
 }
