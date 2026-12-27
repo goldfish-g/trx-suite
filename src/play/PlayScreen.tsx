@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import { useParams, useSearchParams } from 'react-router-dom';
+import { UnplayableError } from '../custom/convert';
 import { checkBrowserSupport, runSession, type SessionStage } from '../engine/session';
 import type { SaveNews } from '../engine/keeping';
 import { EngineStoppedError } from '../engine/stopped';
@@ -170,7 +171,7 @@ export function PlayScreen() {
                 return;
             }
             if (!(error instanceof Error)) return fail(String(error));
-            if (error instanceof EngineStoppedError) return fail(error.message);
+            if (error instanceof EngineStoppedError || error instanceof UnplayableError) return fail(error.message);
             // The kind of error and the step tell more than a browser's message alone.
             fail(`${error.message} (${error.name}, at "${describeStage(step).heading}")`);
         });
