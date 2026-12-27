@@ -212,6 +212,7 @@ export async function runSession(options: SessionOptions): Promise<number> {
                     engine: engineNumber,
                     stringsDirs: ['/cfg', ...[...mods].map((name) => `/games/${name}`)],
                     startingSettingsPath: `/games/${storageMod}/starting_settings.json5`,
+                    deviceSettingsPath: `/games/${storageMod}/device_settings.json5`,
                     device: useInputDevice.getState().device,
                     languages: navigator.languages ?? [navigator.language],
                 });
