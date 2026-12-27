@@ -1,13 +1,18 @@
 // @vitest-environment node
 import { createHash } from 'node:crypto';
-import { rm } from 'node:fs/promises';
+import { rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import type { ApiError } from '../../shared/api.ts';
 import type { CloudIndex, CloudLevel, CloudProfile, CloudSaves, PutLevelRequest, PutProfileRequest, SavesConflict } from '../../shared/cloud.ts';
 import { STEAM } from '../../shared/games.ts';
 import { account, makeApp, makeFixture, sessionCookies, type Fixture } from './helpers.ts';
+
+vi.mock('node:fs/promises', async (original) => {
+    const real = await original<typeof import('node:fs/promises')>();
+    return { ...real, writeFile: vi.fn(real.writeFile), rename: vi.fn(real.rename) };
+});
 
 let fixture: Fixture;
 let app: FastifyInstance;
@@ -60,6 +65,19 @@ async function index(cookies: Record<string, string>): Promise<CloudIndex> {
 }
 
 describe('the cloud', () => {
+    it('has a file on the disk before it takes the place of another, so that a power cut leaves no half of it', async () => {
+        const cookies = sessionCookies([account('steam', [], { id: '76561198000000009' })]);
+        vi.mocked(writeFile).mockClear();
+        vi.mocked(rename).mockClear();
+        expect((await putFile(cookies, Buffer.from('a save'))).statusCode).toBe(204);
+        const put = await app.inject({ method: 'PUT', url: '/api/cloud/profiles/p-flush-1', payload: profile('p-flush-1'), cookies });
+        expect(put.statusCode).toBe(200);
+        const flushed = vi.mocked(writeFile).mock.calls.filter(([, , options]) => (options as { flush?: boolean } | undefined)?.flush).map(([path]) => path);
+        const placed = vi.mocked(rename).mock.calls.map(([from]) => from);
+        expect(placed).toHaveLength(2);
+        expect(flushed).toEqual(placed);
+    });
+
     it('is only for players signed in with Steam', async () => {
         const response = await app.inject({ url: '/api/cloud' });
         expect(response.statusCode).toBe(401);
