@@ -250,7 +250,7 @@ export function PlayScreen() {
     );
 }
 
-function Overlay({ state, notice, rootRef }: { state: ScreenState; notice: string | null; rootRef: RefObject<HTMLDivElement | null> }) {
+export function Overlay({ state, notice, rootRef }: { state: ScreenState; notice: string | null; rootRef: RefObject<HTMLDivElement | null> }) {
     const full = useStorageFull((storage) => storage.full);
     switch (state.kind) {
         case 'running':
@@ -260,6 +260,7 @@ function Overlay({ state, notice, rootRef }: { state: ScreenState; notice: strin
                 <div className="play__overlay play__gate" ref={rootRef} onClick={() => start(state.pass)}>
                     <div className="play__panel">
                         <GameText text="Ready" className="play__gate-title" />
+                        {state.newerInCloud && <p className="play__error">Newer saves are still in the cloud.</p>}
                         <PromptBar className="play__prompts">
                             <Prompt action="confirm" label="Start" variant="primary" global onPress={() => start(state.pass)} />
                             <Prompt action="back" label="Back to the menu" global onPress={leave} />
@@ -326,7 +327,7 @@ function describeStage(state: SessionStage | { kind: 'loading' }): {
         case 'running':
             return { heading: 'Playing', fraction: null };
         case 'cloud':
-            return { heading: 'Bringing in your saves', fraction: null, detail: 'From the cloud' };
+            return { heading: 'Bringing in your saves', fraction: state.fraction ?? null, detail: 'From the cloud' };
         case 'files':
             return {
                 heading: 'Loading the game',

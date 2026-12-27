@@ -108,7 +108,16 @@ export async function putCloudFile(kind: EngineKind, hash: string, bytes: Uint8A
     });
 }
 
-export async function fetchCloudFile(kind: EngineKind, hash: string, signal?: AbortSignal): Promise<Uint8Array> {
+/** onData hears each time more of the file has come in. */
+export async function fetchCloudFile(kind: EngineKind, hash: string, signal?: AbortSignal, onData?: () => void): Promise<Uint8Array> {
     const response = await call(`${CLOUD_PATHS[kind]}/files/${hash}`, { signal });
-    return new Uint8Array(await response.arrayBuffer());
+    const reader = response.body!.getReader();
+    const pieces: Uint8Array<ArrayBuffer>[] = [];
+    for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        onData?.();
+        pieces.push(value);
+    }
+    return new Uint8Array(await new Blob(pieces).arrayBuffer());
 }

@@ -249,6 +249,138 @@ describe('the cloud sync', () => {
         });
     });
 
+    describe.each([
+        ['TRX', 'trx', 'lara-0001', 'tr2', (slot: number) => `saves/tr2/save_tr2_0${slot}.dat`],
+        ['TombEngine', 'ten', 'ten-jade-0001', JADE, (slot: number) => `saves/savegame.${slot}`],
+    ])('over a slow line, before a game of %s', (_, kind, id, mod, pathOf) => {
+        const root = `/profiles/${id}/${mod}`;
+        const here = () => Object.fromEntries(storages[root]!.map(({ path, bytes }) => [path, new TextDecoder().decode(bytes)]));
+        /** Long beside what a busy machine takes for a file that comes at once. */
+        const SILENCE = 400;
+        const texts = { [pathOf(1)]: 'older', [pathOf(2)]: 'newest', [pathOf(3)]: 'newer' };
+
+        /** The cloud has three saves this device lacks. A file's pieces come as `line` lets them: the time before each, never for null. */
+        async function behind(line: (text: string) => (number | null)[], beside: Record<string, string> = {}) {
+            const own = [{ ...saveFile('mine'), path: pathOf(0) }];
+            storages[root] = own;
+            const cloud = fakeCloud();
+            await (await device(cloud)).syncCloudNow();
+            const place = cloud.places[kind]!;
+            const saves = place.profiles.get(id)!.saves;
+            const files = { ...saves[mod]!.files };
+            const byHash = new Map<string, string>();
+            for (const [path, text] of Object.entries({ ...texts, ...beside })) {
+                const hash = createHash('sha256').update(text).digest('hex');
+                byHash.set(hash, text);
+                files[path] = { hash, size: text.length, mtime: { older: 10, newer: 20, newest: 30 }[text] ?? 1 };
+            }
+            saves[mod] = { rev: saves[mod]!.rev + 1, updatedAt: 'later', files };
+            const asked: string[] = [];
+            const { fetch } = cloud;
+            cloud.fetch = async (path, init = {}) => {
+                const text = byHash.get(path.split('/').at(-1)!);
+                if (text === undefined || (init.method ?? 'GET') !== 'GET') return fetch(path, init);
+                init.signal?.throwIfAborted();
+                asked.push(text);
+                const waits = line(text);
+                let piece = 0;
+                const size = Math.ceil(text.length / waits.length);
+                return new Response(
+                    new ReadableStream({
+                        start: (controller) => init.signal?.addEventListener('abort', () => controller.error(init.signal!.reason)),
+                        async pull(controller) {
+                            const wait = waits[piece];
+                            if (wait === undefined) return controller.close();
+                            if (wait === null) return new Promise<void>((resolve) => init.signal?.addEventListener('abort', () => resolve()));
+                            await new Promise((resolve) => setTimeout(resolve, wait));
+                            if (init.signal?.aborted !== true) controller.enqueue(new TextEncoder().encode(text.slice(piece * size, ++piece * size)));
+                        },
+                    }),
+                );
+            };
+            return { cloud, asked, ...(await device(cloud)) };
+        }
+
+        it('waits as long as something comes in, and says how much has', async () => {
+            // Each file takes longer than the wait for a sign of life.
+            const { pullSavesForSession } = await behind((text) => Array<number>(text.length).fill(100));
+            const heard: number[] = [];
+            expect(await pullSavesForSession(id, mod, (fraction) => heard.push(fraction), SILENCE)).toBe(false);
+            expect(here()).toEqual({ [pathOf(0)]: 'mine', ...texts });
+            expect(heard).toEqual([6 / 16, 11 / 16, 1]);
+        });
+
+        it('keeps what has come when the line stops, the newest first, and says that more is there', async () => {
+            const { pullSavesForSession, asked } = await behind((text) => (text === 'newer' ? [1, null] : [1]));
+            expect(await pullSavesForSession(id, mod, undefined, SILENCE)).toBe(true);
+            expect(asked).toEqual(['newest', 'newer']);
+            expect(here()).toEqual({ [pathOf(0)]: 'mine', [pathOf(2)]: 'newest' });
+        });
+
+        it('deletes nothing in the cloud when the game then saves, and brings the rest the next time', async () => {
+            let stops = true;
+            const { cloud, pullSavesForSession, pushSavesForSession } = await behind((text) => (stops && text !== 'newest' ? [null] : [1]));
+            await pullSavesForSession(id, mod, undefined, SILENCE);
+            storages[root]!.push({ ...saveFile('played on', 0), path: pathOf(4) });
+            await pushSavesForSession(id, [mod]);
+            const there = () => slots(cloud.places[kind]!.profiles.get(id)!.saves[mod]).sort();
+            expect(there()).toEqual([0, 1, 2, 3, 4].map(pathOf));
+            stops = false;
+            expect(await pullSavesForSession(id, mod, undefined, SILENCE)).toBe(false);
+            expect(here()).toEqual({ [pathOf(0)]: 'mine', [pathOf(4)]: 'played on', ...texts });
+            expect(there()).toEqual([0, 1, 2, 3, 4].map(pathOf));
+        });
+
+        it('knows of the newer saves without a line, too', async () => {
+            const { pullSavesForSession } = await behind(() => [null]);
+            await pullSavesForSession(id, mod, undefined, SILENCE);
+            vi.stubGlobal('navigator', { onLine: false });
+            expect(await pullSavesForSession(id, mod, undefined, SILENCE)).toBe(true);
+        });
+
+        it.runIf(kind === 'ten')('brings the engine’s own file first, and says nothing when only that is missing', async () => {
+            const GLOBAL = 'saves/savegame.global';
+            const { cloud, pullSavesForSession, asked } = await behind((text) => (text === 'global' ? [1, null] : [1]), { [GLOBAL]: 'global' });
+            expect(await pullSavesForSession(id, mod, undefined, SILENCE)).toBe(true);
+            expect(asked).toEqual(['global']);
+            const saves = cloud.places[kind]!.profiles.get(id)!.saves[mod]!;
+            for (const path of Object.keys(texts)) delete saves.files[path];
+            expect(await pullSavesForSession(id, mod, undefined, SILENCE)).toBe(false);
+        });
+
+        it('keeps what the menu had brought in when a game starts', async () => {
+            let reached!: () => void;
+            const second = new Promise<void>((resolve) => (reached = resolve));
+            const { syncCloudNow, stopCloudSync } = await behind((text) => {
+                if (text !== 'newer') return [1];
+                reached();
+                return [null];
+            });
+            void syncCloudNow();
+            await second;
+            await stopCloudSync();
+            expect(here()).toEqual({ [pathOf(0)]: 'mine', [pathOf(2)]: 'newest' });
+        });
+    });
+
+    it('marks a TombEngine profile as one with saves though the line stopped after the first', async () => {
+        const cloud = fakeCloud();
+        storages[`/profiles/ten-jade-0001/${JADE}`]!.push(saveFile('second', 1));
+        await (await device(cloud)).syncCloudNow();
+        ten = fakeLibrary({ gamedata: [jadeGame], profiles: [jade({ cloud: { account: ACCOUNT } })] });
+        storages = {};
+        const { fetch } = cloud;
+        let files = 0;
+        cloud.fetch = async (path, init) => {
+            if (path.startsWith('/api/cloud/ten/files/') && ++files === 2) throw new TypeError('Failed to fetch');
+            return fetch(path, init);
+        };
+        const { pullSavesForSession } = await device(cloud);
+        expect(await pullSavesForSession('ten-jade-0001', JADE)).toBe(true);
+        expect(storages[`/profiles/ten-jade-0001/${JADE}`]).toHaveLength(1);
+        expect(ten.stores.profiles!.get('ten-jade-0001')).toMatchObject({ saved: true });
+    });
+
     it('carries on past an entry the server turns down, and says so at the end', async () => {
         library = fakeLibrary({ gamedata: [game('tr2'), game('tr3')], profiles: [profile('lara-0001', 'tr2'), profile('lara-0002', 'tr3')] });
         const cloud = fakeCloud({ fail: (_path, _method, body) => (body.id === 'lara-0001' ? [400, 'bad_request'] : undefined) });

@@ -148,7 +148,7 @@ export async function runTenSession({ profile, resume, canvas, signal, onStage, 
     try {
         await noteStorageMod(profile.id, mod);
         onStage({ kind: 'cloud' });
-        await pullSavesForSession(profile.id, mod);
+        const newerInCloud = await pullSavesForSession(profile.id, mod, (fraction) => onStage({ kind: 'cloud', fraction }));
         signal.throwIfAborted();
         onStage({ kind: 'starting' });
         storage = await openTenStorage(started, {
@@ -165,8 +165,8 @@ export async function runTenSession({ profile, resume, canvas, signal, onStage, 
         await files.placeStart(signal, (done, total) => onStage({ kind: 'files', done, total }));
         await updateProfile(profile.id, { engineVersion: loaded.version });
         await markProfilePlayed(profile.id);
-        if (resume === undefined) {
-            await Promise.race([ended, new Promise<void>((resolve) => onStage({ kind: 'gate', pass: resolve }))]);
+        if (resume === undefined || newerInCloud) {
+            await Promise.race([ended, new Promise<void>((resolve) => onStage({ kind: 'gate', newerInCloud, pass: resolve }))]);
         }
         signal.throwIfAborted();
         onStage({ kind: 'starting' });

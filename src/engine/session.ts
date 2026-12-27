@@ -27,10 +27,11 @@ const KEPT_LINES = 40;
 export type SessionStage =
     | { kind: 'engine'; received: number; total: number | null }
     | { kind: 'starting' }
-    /** Bringing in the profile's saves from the cloud. */
-    | { kind: 'cloud' }
+    /** Bringing in the profile's saves from the cloud, and how much of them is here. */
+    | { kind: 'cloud'; fraction?: number }
     | { kind: 'files'; done: number; total: number }
-    | { kind: 'gate'; pass: () => void }
+    /** Waiting for the player to start, who may have newer saves in the cloud than here. */
+    | { kind: 'gate'; newerInCloud: boolean; pass: () => void }
     | { kind: 'running' };
 
 export interface SessionOptions {
@@ -153,6 +154,7 @@ export async function runSession(options: SessionOptions): Promise<number> {
 
     onStage({ kind: 'starting' });
     let engine: TrxEngine | null = null;
+    let newerInCloud = false;
     const pushing = createPushing(profile.id, () => loadedMods(), {
         onPush: () => void lara.check(),
         onFull: () => onSaveNews('cloudFull'),
@@ -166,6 +168,7 @@ export async function runSession(options: SessionOptions): Promise<number> {
         onGateOpen: (pass) =>
             onStage({
                 kind: 'gate',
+                newerInCloud,
                 pass: () => {
                     gamePassed = true;
                     onStage({ kind: 'running' });
@@ -188,7 +191,7 @@ export async function runSession(options: SessionOptions): Promise<number> {
         },
         beforeLoad: async (mod) => {
             onStage({ kind: 'cloud' });
-            await pullSavesForSession(profile.id, mod);
+            newerInCloud = await pullSavesForSession(profile.id, mod, (fraction) => onStage({ kind: 'cloud', fraction }));
             await lara.mark(profileStoragePath(profile.id, mod));
             onStage({ kind: 'starting' });
         },

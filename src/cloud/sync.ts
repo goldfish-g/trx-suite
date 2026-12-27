@@ -48,7 +48,7 @@ import {
     putCloudSettings,
     SavesConflictError,
 } from './api';
-import { isStorageNew, readSaveFiles, sha256Hex, writeSaveFiles, type SaveFileData } from './idbfs';
+import { isStorageNew, readSaveFiles, sha256Hex, writeSaveFiles } from './idbfs';
 import { mergeSaves, type FileList } from './merge';
 import type { CloudSavesBase } from './types';
 
@@ -191,9 +191,9 @@ type SavesWay = 'both' | 'fetch' | 'send';
  * cut short on the way, which Firefox does not always tell, or it is damaged
  * or gone on the server.
  */
-async function fetchSave(kind: EngineKind, file: CloudFile, signal?: AbortSignal): Promise<Uint8Array | null> {
+async function fetchSave(kind: EngineKind, file: CloudFile, signal?: AbortSignal, onData?: () => void): Promise<Uint8Array | null> {
     try {
-        const bytes = await fetchCloudFile(kind, file.hash, signal);
+        const bytes = await fetchCloudFile(kind, file.hash, signal, onData);
         return (await sha256Hex(bytes)) === file.hash ? bytes : null;
     } catch (error) {
         if (error instanceof CloudError && error.status === 404) return null;
@@ -211,10 +211,16 @@ function withOther(list: FileList, paths: readonly string[], other: FileList): R
     return result;
 }
 
+/** In which order saves come: what the engine needs beside them, which is small, then the newest. */
+function comesBefore([a, fileA]: [string, CloudFile], [b, fileB]: [string, CloudFile]): number {
+    return Number(isPlayerSave(a)) - Number(isPlayerSave(b)) || fileB.mtime - fileA.mtime;
+}
+
 /**
  * Merges a profile's saves for one game with the cloud's. What the cloud has
  * comes first: a slow line or a full cloud holds up only what goes to it.
- * What was left for later is 'deferred'.
+ * What was left for later is 'deferred'. onData hears how much of the cloud's
+ * saves is here, each time more of them comes in.
  */
 async function syncSaves(
     account: string,
@@ -223,6 +229,7 @@ async function syncSaves(
     remote: CloudSaves | undefined,
     way: SavesWay,
     signal?: AbortSignal,
+    onData?: (fraction: number) => void,
 ): Promise<SavesOutcome> {
     const kind = kindOf(profile);
     const root = profileStoragePath(profile.id, mod);
@@ -256,28 +263,37 @@ async function syncSaves(
 
         const changesHere = way !== 'send' && (merged.download.length > 0 || merged.removeLocal.length > 0);
         if (changesHere) {
-            const writes: SaveFileData[] = [];
-            for (const [path, file] of Object.entries(missing)) {
-                const content = await fetchSave(kind, file, signal);
-                if (content !== null) writes.push({ path, bytes: content, mtime: file.mtime });
-                else console.warn(`[cloud] ${path} did not arrive whole; the one here stays until the next sync`);
-            }
-            // Past here the device changes; a game about to read these saves waits for it.
-            signal?.throwIfAborted();
-            await writeSaveFiles(root, writes, merged.removeLocal, local);
-            for (const file of writes) {
-                bytes.set(file.path, file.bytes);
-                delete missing[file.path];
-            }
+            const coming = Object.entries(missing).sort(comesBefore);
+            const total = coming.reduce((sum, [, file]) => sum + file.size, 0);
+            let arrived = 0;
+            const tell = () => onData?.(arrived / total);
             if (!profile.storageMods.includes(mod)) await noteStorageMod(profile.id, mod);
-            if (profile.engineKind === 'ten' && profile.saved !== true && writes.some(({ path }) => isPlayerSave(path))) await updateProfile(profile.id, { saved: true });
-        }
-        if (changesHere || way === 'fetch' || !merged.upload) {
-            // The device has all the cloud has, but for what is missing. What it has beyond that is a change of its own, still to go up.
+            await writeSaveFiles(root, [], merged.removeLocal, local);
+            try {
+                for (const [path, file] of coming) {
+                    const content = await fetchSave(kind, file, signal, tell);
+                    if (content === null) {
+                        console.warn(`[cloud] ${path} did not arrive whole; the one here stays until the next sync`);
+                        continue;
+                    }
+                    await writeSaveFiles(root, [{ path, bytes: content, mtime: file.mtime }], [], local);
+                    bytes.set(path, content);
+                    delete missing[path];
+                    arrived += file.size;
+                    tell();
+                }
+            } finally {
+                // What has arrived stays, though the rest may not come this time.
+                await agreeOn(theirs.rev, theirs.files);
+                const came = coming.some(([path]) => isPlayerSave(path) && missing[path] === undefined);
+                if (came && profile.engineKind === 'ten' && profile.saved !== true) await updateProfile(profile.id, { saved: true });
+            }
+        } else if (way === 'fetch' || !merged.upload) {
             await agreeOn(theirs.rev, theirs.files);
-            if (!merged.upload) return 'synced';
-            if (way === 'fetch') return 'deferred';
         }
+        // The device has all the cloud has, but for what is missing. What it has beyond that is a change of its own, still to go up.
+        if (!merged.upload) return 'synced';
+        if (way === 'fetch') return 'deferred';
 
         const known = new Set(Object.values(theirs.files).map((file) => file.hash));
         for (const [path, file] of Object.entries(merged.result)) {
@@ -809,21 +825,37 @@ export async function adoptCloudProfiles(kind: EngineKind): Promise<void> {
 /**
  * Before the engine reads a profile's saves for a game: brings in what the
  * cloud has, making the profile there first if it is new. What this device
- * has beyond that goes up once the game runs, or after it. Gives up after a
- * few seconds of waiting on the network, and never while writing the saves.
- * A device with no saves of the game waits longer for the ones there are.
+ * has beyond that goes up once the game runs, or after it. Gives up once
+ * nothing has come in for a few seconds, and keeps what has. Resolves with
+ * whether the cloud has newer saves that are not here, as far as is known.
  */
-export async function pullSavesForSession(profileId: string, mod: string, timeoutMs = 6000, firstTimeoutMs = 20_000): Promise<void> {
+export async function pullSavesForSession(profileId: string, mod: string, onProgress?: (fraction: number) => void, silenceMs = 6000): Promise<boolean> {
+    await bringSaves(profileId, mod, onProgress, silenceMs);
+    const base = await getBase(profileId, mod).catch(() => undefined);
+    return Object.keys(base?.missing ?? {}).some(isPlayerSave);
+}
+
+async function bringSaves(profileId: string, mod: string, onProgress: ((fraction: number) => void) | undefined, silenceMs: number): Promise<void> {
     await forgetBaseOfLostStorage(profileId, mod).catch((error: unknown) => console.warn('[cloud] the storage could not be looked at:', error));
     const account = steamAccount();
     if (account === null || !navigator.onLine) return;
     const profile = await getProfile(profileId);
     if (profile === undefined || (profile.cloud !== undefined && profile.cloud.account !== account)) return;
     const controller = new AbortController();
-    const giveUp = () => controller.abort(new DOMException('The cloud took too long.', 'TimeoutError'));
-    let timeout = setTimeout(giveUp, timeoutMs);
+    let timeout: ReturnType<typeof setTimeout> | undefined;
+    const waitOn = () => {
+        clearTimeout(timeout);
+        timeout = setTimeout(() => controller.abort(new DOMException('The cloud took too long.', 'TimeoutError')), silenceMs);
+    };
+    let here = 0;
+    const onData = (fraction: number) => {
+        waitOn();
+        if (fraction > here) onProgress?.((here = fraction));
+    };
+    waitOn();
     try {
         const index = await fetchCloudIndex(kindOf(profile), controller.signal);
+        waitOn();
         if (index === null) return;
         const owner = keyOf(index);
         if (index.removedProfiles[profile.id] !== undefined) return;
@@ -833,13 +865,10 @@ export async function pullSavesForSession(profileId: string, mod: string, timeou
             if (title === undefined) return;
             there = await putCloudProfile(metaOf(profile, title), controller.signal);
             await updateProfile(profile.id, { cloud: { account: owner }, title });
-        } else if (!(await readSaveFiles(profileStoragePath(profile.id, mod))).some(({ path }) => isPlayerSave(path))) {
-            clearTimeout(timeout);
-            timeout = setTimeout(giveUp, firstTimeoutMs);
         }
-        await syncSaves(owner, { ...profile, cloud: { account: owner } }, mod, there.saves[mod], 'fetch', controller.signal);
+        await syncSaves(owner, { ...profile, cloud: { account: owner } }, mod, there.saves[mod], 'fetch', controller.signal, onData);
     } catch (error) {
-        console.warn('[cloud] the saves were not brought in; playing with the ones here:', error);
+        console.warn('[cloud] not all saves were brought in; playing with the ones here:', error);
     } finally {
         clearTimeout(timeout);
     }
