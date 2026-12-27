@@ -15,6 +15,8 @@ export function passEscapeOn(): () => void {
     let byEngine = false;
     /** Whether the page heard the key after all. */
     let heard = false;
+    /** Whether the press the page hears of now is one that was passed on. */
+    let passed = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const release = document.exitPointerLock;
     document.exitPointerLock = () => {
@@ -22,7 +24,11 @@ export function passEscapeOn(): () => void {
         release.call(document);
     };
     const onKey = (event: KeyboardEvent) => {
-        if (event.key === 'Escape' && event.isTrusted) heard = true;
+        if (event.key !== 'Escape' || !event.isTrusted) return;
+        // Held down it repeats, and that the page hears: still the same press.
+        if (event.repeat && passed) return event.stopImmediatePropagation();
+        passed = false;
+        heard = true;
     };
     const onChange = () => {
         const pressed = document.pointerLockElement === null && !byEngine && !heard;
@@ -30,6 +36,7 @@ export function passEscapeOn(): () => void {
         heard = false;
         // Another window in front frees the pointer too, and there nobody pressed anything.
         if (!pressed || !document.hasFocus()) return;
+        passed = true;
         press('keydown');
         clearTimeout(timer);
         timer = setTimeout(() => press('keyup'), HELD_MS);
