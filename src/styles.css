@@ -2700,7 +2700,7 @@ html[data-input='keyboard'] .level-card:focus-within {
 /* On a phone on its side the picture stands beside the title. */
 @media (max-height: 500px) {
     .level-card__badge--held {
-        max-width: 116px;
+        max-width: 122px;
     }
 }
 
