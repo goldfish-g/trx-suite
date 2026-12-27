@@ -3,7 +3,25 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const MB = 1024 * 1024;
 
 /** A device with so much room, and its files as a worker of Chromium finds them. */
-const device = { free: 0, files: new Map<string, number>(), refuse: null as null | (() => unknown) };
+const device = { free: 0, files: new Map<string, number>(), refuse: null as null | (() => unknown), looks: 0 };
+
+/** The locks of a browser, as far as they are used here. */
+function lockManager() {
+    let shared = 0;
+    let alone: Promise<unknown> | null = null;
+    return {
+        request: async (_: string, options: { mode?: string; ifAvailable?: boolean }, task: (lock: unknown) => Promise<unknown>) => {
+            if (options.mode === 'shared') {
+                if (alone !== null) await alone;
+                shared++;
+                return task({}).finally(() => shared--);
+            }
+            if (shared > 0) return task(null);
+            alone = task({});
+            return alone.finally(() => (alone = null));
+        },
+    };
+}
 
 function openInPlace(name: string) {
     const size = () => device.files.get(name)!;
@@ -15,6 +33,7 @@ function openInPlace(name: string) {
         getSize: size,
         truncate: resize,
         write(data: Uint8Array, { at }: { at: number }) {
+            if (name === 'room' && at === 0) device.looks++;
             const fits = Math.min(data.length, device.free);
             resize(at + fits);
             // As Chromium answers when there is no room at all.
@@ -41,9 +60,12 @@ const getDirectory = async () => {
 let reserve: typeof import('./reserve');
 
 beforeEach(async () => {
-    Object.assign(device, { free: 0, files: new Map(), refuse: null });
+    Object.assign(device, { free: 0, files: new Map(), refuse: null, looks: 0 });
     vi.resetModules();
-    vi.stubGlobal('navigator', { storage: { getDirectory } });
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.stubGlobal('navigator', { storage: { getDirectory }, locks: lockManager() });
+    const kept = new Map<string, string>();
+    vi.stubGlobal('localStorage', { getItem: (key: string) => kept.get(key) ?? null, setItem: (key: string, value: string) => void kept.set(key, value) });
     // The worker's own module, which listens on self and answers through it.
     const inside = { onmessage: (_: unknown) => {}, postMessage: (_: unknown) => {} };
     vi.stubGlobal('self', inside);
@@ -64,6 +86,7 @@ beforeEach(async () => {
     reserve = await import('./reserve');
 });
 afterEach(() => {
+    vi.useRealTimers();
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
 });
@@ -106,5 +129,52 @@ describe('the reserve', () => {
         await reserve.keepReserve();
         expect(device.free).toBe(free * MB);
         expect(await reserve.giveUpReserve()).toBe(false);
+    });
+
+    it('looks for room once a day at most', async () => {
+        device.free = 60 * MB;
+        for (let visit = 0; visit < 3; visit++) await reserve.keepReserve();
+        expect(device.looks).toBe(1);
+        vi.advanceTimersByTime(23 * 3600_000);
+        await reserve.keepReserve();
+        expect(device.looks).toBe(1);
+        vi.advanceTimersByTime(3600_000);
+        device.free = 200 * MB;
+        await reserve.keepReserve();
+        expect(device.looks).toBe(2);
+        expect(device.files.get('reserve')).toBe(32 * MB);
+    });
+
+    it('does not look while a download or a game writes, in whichever tab', async () => {
+        device.free = 200 * MB;
+        const { gameOpened } = await import('./gameOpen');
+        const close = gameOpened();
+        await reserve.keepReserve();
+        let arrived = () => {};
+        const download = reserve.whileWriting(() => new Promise<void>((resolve) => (arrived = resolve)));
+        close();
+        await reserve.keepReserve();
+        expect(device.looks).toBe(0);
+        arrived();
+        await download;
+        await reserve.keepReserve();
+        expect(device.files.get('reserve')).toBe(32 * MB);
+    });
+
+    it.each([
+        ['locks', () => vi.stubGlobal('navigator', { storage: { getDirectory } })],
+        ['memory of the day', () => vi.stubGlobal('localStorage', undefined)],
+    ])('does not look where the browser has no %s', async (_, without) => {
+        without();
+        device.free = 200 * MB;
+        await reserve.keepReserve();
+        expect(device.looks).toBe(0);
+        expect(device.free).toBe(200 * MB);
+    });
+
+    it('empties what a browser closed while it looked has left', async () => {
+        Object.assign(device, { free: 4 * MB, files: new Map([['room', 56 * MB]]) });
+        await reserve.keepReserve();
+        expect(device.free).toBe(60 * MB);
     });
 });

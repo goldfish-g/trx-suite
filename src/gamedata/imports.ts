@@ -12,6 +12,7 @@ import { requestCloudSync } from '../lib/changes';
 import { newId } from '../lib/db';
 import { discardPartial, download, usingParts } from '../lib/download';
 import { whenNoGame } from '../lib/gameOpen';
+import { whileWriting } from '../lib/reserve';
 import { askToKeepStorage } from '../lib/room';
 import { reportInstall } from '../stats/report';
 import { planLayout } from './layout';
@@ -281,7 +282,7 @@ function start(record: GameDataRecord, input: ImportInput): void {
         total: input.kind === 'download' ? record.sizeBytes || null : null,
         notice: null,
     });
-    void usingParts(resumeKey(record.id), () => run(record, input, controller.signal));
+    void whileWriting(() => usingParts(resumeKey(record.id), () => run(record, input, controller.signal)));
 }
 
 /** Adds game data to the library and starts bringing in its files. */

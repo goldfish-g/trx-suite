@@ -108,9 +108,7 @@ export function HomeScreen() {
         document.title = SITE_TITLE;
     }, []);
 
-    // Once there is a game to lose, and the menu has settled (mend.ts). Not beside
-    // a download: on a device short of room, looking for some takes the last of it
-    // for a moment, and what is written then is refused.
+    // Once there is a game to lose, nothing comes in, and the menu has settled (mend.ts).
     const hasGames = gamedata.some((record) => record.status === 'ready');
     const importing = Object.keys(progress).length > 0;
     useEffect(() => {

@@ -3,6 +3,8 @@
 // under it waits until the game is over: unpacking and converting what was
 // downloaded, and cloud syncs. Downloads themselves carry on.
 
+import { whileWriting } from './reserve';
+
 const target = new EventTarget();
 let open = 0;
 
@@ -10,9 +12,13 @@ let open = 0;
 export function gameOpened(): () => void {
     open++;
     let closed = false;
+    let release = () => {};
+    // For the other tabs.
+    void whileWriting(() => new Promise<void>((resolve) => (closed ? resolve() : (release = resolve))));
     return () => {
         if (closed) return;
         closed = true;
+        release();
         open--;
         if (open === 0) target.dispatchEvent(new Event('closed'));
     };
