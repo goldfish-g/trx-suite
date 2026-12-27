@@ -108,13 +108,32 @@ describe('what Lara has at the start', () => {
         expect(await flow(2, levels, { 2: [NO_AMMO] }, ['two.tr2'])).toEqual([['remove_ammo']]);
     });
 
-    it('is what the builder set in TR2Main.json, where the program heeds it', async () => {
-        const program = (...names: string[]): MappedFile => ({ path: 'Game/TR2Main.dll', data: encoder.encode(`MZ\0${[...names, 'tr2main.json', 'BUTTONS.JSON', 'TR2Main.json'].join('\0')}\0`) });
-        const json = { path: 'Game/TR2Main.json', data: encoder.encode('{ "default": { "shotgun_ammo_at_start": 0, "flares_at_start": 24, "smallmedikit_at_start": 3 } }') };
-        const exe = { path: 'Game/Tomb2.exe', data: encoder.encode('MZ') };
-        const start = async (dll: MappedFile) => (await flow(2, LEVELS, { 1: [NO_WEAPONS] }, LEVELS, [exe, dll, json]))[1];
-        expect(await start(program('flares_at_start'))).toEqual(['remove_weapons', '3 small_medipack', '1 large_medipack', '24 flare']);
-        expect(await start(program())).toEqual(['remove_weapons', '1 shotgun_ammo', ...MEDICINE]);
+    describe('is what the builder set in TR2Main.json', () => {
+        /** The start with a program that knows these words, and a file that says this. */
+        const start = async (words: string[], says: object, does: number[] = []) => (await flow(2, LEVELS, { 1: does }, LEVELS, [
+            { path: 'Game/Tomb2.exe', data: encoder.encode('MZ') },
+            { path: 'Game/TR2Main.dll', data: encoder.encode(`MZ\0${[...words, 'tr2main.json', 'TR2Main.json'].join('\0')}\0`) },
+            { path: 'Game/TR2Main.json', data: encoder.encode(JSON.stringify({ default: says })) },
+        ]))[1];
+
+        it('where the program heeds it', async () => {
+            const says = { shotgun_ammo_at_start: 0, flares_at_start: 24, smallmedikit_at_start: 3 };
+            expect(await start(['flares_at_start', 'BUTTONS.JSON'], says, [NO_WEAPONS])).toEqual(['remove_weapons', '3 small_medipack', '1 large_medipack', '24 flare']);
+            expect(await start(['BUTTONS.JSON'], says, [NO_WEAPONS])).toEqual(['remove_weapons', '1 shotgun_ammo', ...MEDICINE]);
+        });
+
+        it('in the spelling the program knows, also in a build that shows no buttons yet', async () => {
+            const says = { shotgunatstart: false, shotgunammoatstart: 12, flaresatstart: 4, smallmedikitatstart: 0, bigmedikitatstart: 2 };
+            const own = ['6 shotgun_ammo', '2 large_medipack', '4 flare'];
+            expect(await start(['flaresatstart', 'BUTTONS.JSON'], says)).toEqual(own);
+            expect(await start(['flaresatstart'], says)).toEqual(own);
+            expect(await start(['flares_at_start'], says)).toEqual(['1 shotgun', ...MEDICINE]);
+        });
+
+        it('with the shots a shotgun does not bring along by itself', async () => {
+            expect(await start(['flaresatstart'], { shotgunatstart: true, shotgunammoatstart: 2 })).toEqual(['1 shotgun', ...MEDICINE]);
+            expect(await start(['flaresatstart'], { shotgunatstart: true, shotgunammoatstart: 6 })).toEqual(['1 shotgun', '2 shotgun_ammo', ...MEDICINE]);
+        });
     });
 });
 
