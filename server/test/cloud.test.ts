@@ -409,6 +409,34 @@ describe('the cloud', () => {
             expect(most).toBeLessThan(100 * 1024 * 1024);
         });
 
+        it.each([
+            ['/api/cloud/ten', '/api/cloud', 'ten/index.json', 'index.json'],
+            ['/api/cloud', '/api/cloud/ten', 'index.json', 'ten/index.json'],
+        ])('goes on when the list of the other games is damaged (%s)', async (hurt, well, damaged) => {
+            const player = `7656119800000001${hurt.length}`;
+            const cookies = sessionCookies([account('steam', [], { id: player })]);
+            const put = (url: string, payload: Record<string, unknown>) => app.inject({ method: 'PUT', url, payload, cookies });
+            const own = (path: string) => (path.endsWith('ten') ? { ...profile(id), engineKind: 'ten', engine: undefined, title, mod: title } : profile(laraId));
+            for (const path of [hurt, well]) expect((await put(`${path}/profiles/${own(path).id}`, own(path))).statusCode).toBe(200);
+            await writeFile(join(fixture.root, 'cloud', 'steam', player, damaged), '');
+            const save = Buffer.from('a save');
+            const sent = await app.inject({ method: 'PUT', url: `${well}/files/${hashOf(save)}`, headers: { 'content-type': 'application/octet-stream' }, payload: save, cookies });
+            expect(sent.statusCode).toBe(204);
+            const saves = await put(`${well}/saves/${own(well).id}/${own(well).mod}`, { baseRev: 0, files: { 'saves/a': { hash: hashOf(save), size: 1, mtime: 5 } } });
+            expect(saves.statusCode).toBe(200);
+        });
+
+        it('leaves the other games their part, whatever was sent to a full cloud', async () => {
+            const player = sessionCookies([account('steam', [], { id: '76561198000000006' })]);
+            const answers: number[] = [];
+            for (let i = 0; i < 30 && answers.at(-1) !== 413; i++) {
+                const bytes = randomBytes(60 * 1024);
+                answers.push((await sendFile(hashOf(bytes), bytes, {}, player)).statusCode);
+            }
+            expect(answers.at(-1)).toBe(413);
+            expect((await putFile(player, Buffer.alloc(100 * 1024, 7))).statusCode).toBe(204);
+        });
+
         it('shares the quota, and leaves some of it to the other games', async () => {
             const list = async (path: string, rev: number, names: Record<string, Buffer>) => {
                 const files = Object.fromEntries(Object.entries(names).map(([name, bytes]) => [name, { hash: hashOf(bytes), size: 1, mtime: 5 }]));

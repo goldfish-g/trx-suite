@@ -202,9 +202,14 @@ export class CloudStore {
     async checkRoom(account: CloudAccount, index: StoredIndex, before: number): Promise<void> {
         const after = usedBytes(index);
         if (after <= before) return;
-        const others = usedBytes(await this.load(this.other(account)));
-        const { quotaBytes } = this.limits;
-        if (after + Math.max(others, account.kind === 'ten' ? quotaBytes * KEPT_FOR_TRX : 0) > quotaBytes) throw cloudFull();
+        // Trouble with their list does not hold up this one: then what lies there counts.
+        const others = await this.load(this.other(account)).then(usedBytes, () => this.countOnDisk(this.other(account)));
+        if (after + this.leftToOthers(account, others) > this.limits.quotaBytes) throw cloudFull();
+    }
+
+    /** What an account's other games take up, or their part of the quota if that is more. */
+    private leftToOthers(account: CloudAccount, others: number): number {
+        return Math.max(others, account.kind === 'ten' ? this.limits.quotaBytes * KEPT_FOR_TRX : 0);
     }
 
     /** Deletes the files no save points to any more, once they are old enough not to be on their way into a list. */
@@ -309,7 +314,7 @@ export class CloudStore {
                 return;
             }
             const used = await this.countOnDisk(account);
-            const all = used + (await this.countOnDisk(this.other(account)));
+            const all = used + this.leftToOthers(account, await this.countOnDisk(this.other(account)));
             if (all + bytes.byteLength > this.limits.quotaBytes * (1 + UNUSED_ALLOWANCE)) throw cloudFull();
             const filesDir = join(this.dir(account), 'files');
             await mkdir(filesDir, { recursive: true });
