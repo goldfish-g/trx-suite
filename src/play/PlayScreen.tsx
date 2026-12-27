@@ -100,6 +100,14 @@ export function PlayScreen() {
         let step: SessionStage | { kind: 'loading' } = { kind: 'loading' };
         // Until when the player has to read that a save is not kept.
         let readUntil = 0;
+        // What the player last heard of a save, and once the game is over, since then.
+        let heard: SaveNews | null = null;
+        const tell = (kind: SaveNews) => {
+            if (controller.signal.aborted) return;
+            heard = kind;
+            readUntil = kind === 'kept' ? 0 : Date.now() + SAVE_NOTE_MS;
+            setSaveNews({ kind });
+        };
         let slow: ReturnType<typeof setTimeout> | undefined;
         const fail = (message: string) => {
             if (!controller.signal.aborted) setState({ kind: 'error', message });
@@ -132,13 +140,17 @@ export function PlayScreen() {
                 },
                 onRetry: ({ waitMs, reason }) =>
                     setNotice(`Connection lost (${reason}). Trying again in ${Math.ceil(waitMs / 1000)} s…`),
-                onSaveNews: (kind) => {
-                    if (controller.signal.aborted) return;
-                    readUntil = kind === 'kept' ? 0 : Date.now() + SAVE_NOTE_MS;
-                    setSaveNews({ kind });
+                onSaveNews: tell,
+                onSaving: (kept) => {
+                    // The game's picture is gone and the menu is not there yet.
+                    slow = setTimeout(() => setSaving(true), SAVING_AFTER_MS);
+                    // A save that is still not kept is lost now: the player hears it again.
+                    const before = heard;
+                    heard = null;
+                    void kept.then((safe) => {
+                        if (!safe && heard === null && before !== null && before !== 'kept') tell(before);
+                    });
                 },
-                // The game's picture is gone and the menu is not there yet.
-                onSaving: () => (slow = setTimeout(() => setSaving(true), SAVING_AFTER_MS)),
             });
             clearTimeout(slow);
             setSaving(false);

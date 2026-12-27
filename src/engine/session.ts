@@ -45,8 +45,8 @@ export interface SessionOptions {
     onRetry(notice: RetryNotice): void;
     /** A save the player made is not on the device, or is after all. */
     onSaveNews(news: SaveNews): void;
-    /** The game is over, and the session ends once its saves are safe. */
-    onSaving(): void;
+    /** The game is over, and the session ends once its saves are safe, or could not be kept. */
+    onSaving(kept: Promise<boolean>): void;
     /**
      * The player picked another game in the engine. The page starts a new
      * session for it, which reads that game's files in afresh; the engine's
@@ -275,8 +275,9 @@ export async function runSession(options: SessionOptions): Promise<number> {
         unfollow();
         document.removeEventListener('visibilitychange', onHide);
         stopClock?.();
-        if (gamePassed) onSaving();
-        const kept = await flushNow();
+        const flushed = flushNow();
+        if (gamePassed) onSaving(flushed);
+        const kept = await flushed;
         // The menus sync whatever does not make it in time; the stats get the last of Lara.
         await Promise.race([Promise.all([kept ? push() : null, lara.check()]), new Promise((resolve) => setTimeout(resolve, 5000))]);
     }
