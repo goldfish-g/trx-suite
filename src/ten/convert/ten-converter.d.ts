@@ -55,3 +55,11 @@ declare module 'ten-converter/changes' {
     /** Whether converting a game again would make it better. One nothing is known of counts for every change. */
     export function gainsFrom(convertedWith: string | undefined, game: GameTraits | undefined): boolean;
 }
+
+/** The games that only run in an engine their author changed, which the converter refuses. Versions of it up to 1.1.0 converted one. */
+declare module 'ten-converter/own-engine' {
+    /** Whether a game is one, by its Scripts/Gameflow.lua. */
+    export function needsOwnEngine(gameflow: string): boolean;
+    /** The reason, for the player. */
+    export const OWN_ENGINE: string;
+}

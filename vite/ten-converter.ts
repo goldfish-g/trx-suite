@@ -10,6 +10,7 @@ import type { Plugin } from 'vite';
 
 const ID = 'ten-converter';
 const CHANGES_ID = 'ten-converter/changes';
+const OWN_ENGINE_ID = 'ten-converter/own-engine';
 
 const ABSENT = `
 export class UnplayableGameError extends Error {}
@@ -18,6 +19,9 @@ export async function convertGame() { throw new Error('This build has no convert
 
 /** The page's lists use it, so it comes without the rest. */
 const changes = (root: string | null) => (root === null ? 'export const gainsFrom = () => false;' : `export { gainsFrom } from '${root}/src/changes.ts';`);
+
+/** What a game asks before it starts, without the rest too. */
+const ownEngine = (root: string | null) => (root === null ? "export const OWN_ENGINE = ''; export const needsOwnEngine = () => false;" : `export { needsOwnEngine, OWN_ENGINE } from '${root}/src/own-engine.ts';`);
 
 /** Its large parts load only when a game needs them: most need neither the shader compiler nor the video codec. */
 const present = (root: string) => `
@@ -58,9 +62,10 @@ export function tenConverter(root: string | null, { withParts = true } = {}): Pl
     return {
         name: 'trx-suite:ten-converter',
         enforce: 'pre',
-        resolveId: (source) => (source === ID || source === CHANGES_ID ? `\0${source}` : null),
+        resolveId: (source) => ([ID, CHANGES_ID, OWN_ENGINE_ID].includes(source) ? `\0${source}` : null),
         load(id) {
             if (id === `\0${CHANGES_ID}`) return changes(root);
+            if (id === `\0${OWN_ENGINE_ID}`) return ownEngine(root);
             return id === `\0${ID}` ? converter : null;
         },
     };

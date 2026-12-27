@@ -1,17 +1,19 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { pullSavesForSession } from '../cloud/sync';
+import { UnplayableError } from '../custom/convert';
 import type { SessionStage } from '../engine/session';
 import type { TenProfile } from '../profiles/types';
 import { runTenSession } from './session';
 
 const engine = { callMain: vi.fn(), _TENWebGetFrameCount: () => 1, _TENWebGetFrameStat: () => 1 };
 let onEngineExit: () => void;
+let gameflow = '';
 
 vi.mock('../cloud/sync', () => ({ pullSavesForSession: vi.fn() }));
 vi.mock('../cloud/pushing', () => ({ createPushing: () => ({ now: async () => {}, soon: () => {} }) }));
 vi.mock('../gamedata/store', () => ({
     getGameData: async () => ({ engineKind: 'ten', status: 'ready', filesIn: 'g', mod: 'custom-t-7' }),
-    listGameDataFiles: async () => [{ path: 'Gameflow.lua' }],
+    listGameDataFiles: async () => [{ path: 'Scripts/Gameflow.lua', blob: new Blob([gameflow]) }],
 }));
 vi.mock('../lib/room', () => ({ askToKeepStorageAgain: async () => {}, makeRoom: async () => {} }));
 vi.mock('../profiles/store', () => ({ markProfilePlayed: async () => {}, noteStorageMod: async () => {}, profileStoragePath: () => '/profiles/ten-p1/custom-t-7', updateProfile: async () => {} }));
@@ -54,6 +56,7 @@ beforeEach(() => {
     vi.stubGlobal('document', Object.assign(new EventTarget(), { visibilityState: 'visible' }));
     vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => {} });
     engine.callMain.mockClear();
+    gameflow = 'level.loadScreenFile = "Screens/Load.png"';
 });
 
 describe('a game made with TombEngine', () => {
@@ -68,6 +71,12 @@ describe('a game made with TombEngine', () => {
         vi.mocked(pullSavesForSession).mockResolvedValue(true);
         expect(gates(await play('3'))).toEqual([true]);
         expect(engine.callMain.mock.lastCall?.[0]).toEqual(expect.arrayContaining(['-load', '3']));
+    });
+
+    it('says why it does not start when it needs its own engine, and fetches none', async () => {
+        gameflow += '\nlevel.loadScreenFileFR = "Screens/LoadFR.png"';
+        await expect(play()).rejects.toThrow(new UnplayableError('This game only runs in an engine its author changed for it.'));
+        expect(engine.callMain).not.toHaveBeenCalled();
     });
 
     it('shows how much of the saves has come', async () => {

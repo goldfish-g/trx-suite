@@ -2,8 +2,10 @@
 // the game's files, and plays until the player leaves. The counterpart of
 // engine/session.ts, with the same stages, so both kinds start alike.
 
+import { needsOwnEngine, OWN_ENGINE } from 'ten-converter/own-engine';
 import { createPushing } from '../cloud/pushing';
 import { pullSavesForSession } from '../cloud/sync';
+import { UnplayableError } from '../custom/convert';
 import type { SaveNews } from '../engine/keeping';
 import type { SessionStage } from '../engine/session';
 import { getGameData, listGameDataFiles } from '../gamedata/store';
@@ -74,6 +76,9 @@ export async function runTenSession({ profile, resume, canvas, signal, onStage, 
     const stored = own?.engineKind === 'ten' && own.status === 'ready' && own.filesIn !== undefined ? await listGameDataFiles(own.filesIn) : [];
     const kept = stored.filter((file) => !isDocument(file.path));
     if (own === undefined || kept.length === 0) throw new Error('The game data for this profile is not ready. Check the library.');
+    // One converted when the engine could still play it.
+    const gameflow = kept.find((file) => /^scripts\/gameflow\.lua$/i.test(file.path));
+    if (gameflow !== undefined && needsOwnEngine(await gameflow.blob.text())) throw new UnplayableError(OWN_ENGINE);
 
     onStage({ kind: 'engine', received: 0, total: null });
     const loaded = await loadTenEngine({
