@@ -212,15 +212,24 @@ async function syncSaves(
             }
         }
 
+        let failure: unknown;
         if (writeLocal && changesHere) {
             const writes: SaveFileData[] = [];
             for (const [path, file] of Object.entries(missing)) {
-                const content = await fetchSave(file, signal);
-                if (content !== null) writes.push({ path, bytes: content, mtime: file.mtime });
-                else console.warn(`[cloud] ${path} did not arrive whole; the one here stays until the next sync`);
+                try {
+                    const content = await fetchSave(file, signal);
+                    if (content !== null) writes.push({ path, bytes: content, mtime: file.mtime });
+                    else console.warn(`[cloud] ${path} did not arrive whole; the one here stays until the next sync`);
+                } catch (error) {
+                    // What did not come is missing, and the rest is settled all the same: with the
+                    // old base, a save sent above would still count as changed here. It would come
+                    // back once another device deletes it, and could win over a newer one.
+                    failure ??= error;
+                    // A server that answers may still have the others.
+                    if (!(error instanceof CloudError)) break;
+                }
             }
-            // Past here the device changes; a game about to read these saves waits for it.
-            signal?.throwIfAborted();
+            // The device changes here, also when time ran out: a game about to read these saves waits for it.
             await writeSaveFiles(root, writes, merged.removeLocal, local);
             for (const { path } of writes) delete missing[path];
             if (!profile.storageMods.includes(mod)) await noteStorageMod(profile.id, mod);
@@ -231,6 +240,7 @@ async function syncSaves(
             else agreedFiles[path] = base[path];
         }
         await putBase({ key: `${profile.id}/${mod}`, profileId: profile.id, mod, account, rev: agreed.rev, files: agreedFiles, missing });
+        if (failure !== undefined) throw failure;
         return 'synced';
     }
     return 'deferred';

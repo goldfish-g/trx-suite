@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { CloudSaves } from '../../shared/cloud.ts';
+import type { CloudFile, CloudSaves } from '../../shared/cloud.ts';
 import { useAccount } from '../account/store';
 import type { ProfileRecord } from '../profiles/types';
-import { CloudError, fetchCloudFile, fetchCloudIndex, putCloudFile, putCloudProfile, putCloudSaves } from './api';
+import { CloudError, CloudUnreachableError, fetchCloudFile, fetchCloudIndex, putCloudFile, putCloudProfile, putCloudSaves } from './api';
 import { sha256Hex, writeSaveFiles, type SaveFileData } from './idbfs';
 import { areSavesInCloud, pullSavesForSession, pushSavesForSession } from './sync';
 import type { CloudSavesBase } from './types';
@@ -110,6 +110,7 @@ describe('a save the cloud lists', () => {
     const OLD = 'saves/tr2/save_tr2_00.dat';
     const OTHER = 'saves/tr2/save_tr2_01.dat';
     const NEW = 'saves/tr2/save_tr2_02.dat';
+    const NEXT = 'saves/tr2/save_tr2_03.dat';
     const bytesOf = (text: string) => new TextEncoder().encode(text);
     const listed = async (text: string, mtime: number) => ({ hash: await sha256Hex(bytesOf(text)), size: text.length, mtime });
     const onDevice = () => Object.fromEntries(device.files.map(({ path, bytes }) => [path, new TextDecoder().decode(bytes)]));
@@ -138,6 +139,7 @@ describe('a save the cloud lists', () => {
         ['is cut short', () => bytesOf('new')],
         ['is empty', () => new Uint8Array()],
         ['is gone', () => { throw new CloudError(404, 'not_found', 'The cloud has no such file.'); }],
+        ['the server stumbles over', () => { throw new CloudError(500, 'failed', 'The server answered 500.'); }],
     ];
 
     it.each(damages)('but %s stays as it is on the device, and the others arrive', async (_, damaged) => {
@@ -173,6 +175,97 @@ describe('a save the cloud lists', () => {
         device.files = [...device.files.filter((file) => file.path !== OLD), { path: OLD, bytes: bytesOf('played on'), mtime: 4 }];
         await pushSavesForSession('p1', ['tr2']);
         expect(vi.mocked(putCloudSaves).mock.lastCall?.[2].files[OLD]).toEqual(await listed('played on', 4));
+    });
+
+    describe('and does not come before the sync breaks off, after this device sent one', () => {
+        const HOUR = 3_600_000;
+        const cloud = (rev: number, files: Record<string, unknown>) =>
+            vi.mocked(fetchCloudIndex).mockResolvedValue({ account: { provider: 'steam', id: '1' }, profiles: [{ id: 'p1', saves: { tr2: { rev, updatedAt: 'x', files } } }], removedProfiles: {} } as never);
+        const breaks: [string, () => Promise<never>][] = [
+            ['the line drops', async () => { throw new CloudUnreachableError('The server is out of reach.'); }],
+            ['the line drops in the middle of a save', async () => { throw new TypeError('network error'); }],
+            ['the server stumbles', async () => { throw new CloudError(500, 'failed', 'The server answered 500.'); }],
+            ['it takes too long', () => new Promise(() => {})],
+        ];
+        /** Until the line is back. */
+        let broken: (() => Promise<never>) | null;
+        let theirs: Record<string, CloudFile>;
+
+        // This device's clock is an hour ahead.
+        beforeEach(async () => {
+            theirs = { [OLD]: await listed('newer', 2), [OTHER]: await listed('other', 2) };
+            device.files = [{ path: OLD, bytes: bytesOf('old'), mtime: HOUR + 1 }, { path: NEW, bytes: bytesOf('mine'), mtime: HOUR + 3 }];
+            vi.mocked(fetchCloudFile).mockImplementation((hash, signal) => new Promise((resolve, reject) => {
+                if (signal?.aborted) reject(signal.reason);
+                signal?.addEventListener('abort', () => reject(signal.reason));
+                (broken === null ? Promise.resolve().then(() => sent.get(hash)!()) : broken()).then(resolve, reject);
+            }));
+            vi.mocked(putCloudSaves).mockImplementation(async (_id, _mod, { baseRev, files }) => ({ rev: baseRev + 1, updatedAt: 'y', files }));
+        });
+
+        const breakOff = async (how: () => Promise<never>) => {
+            broken = how;
+            await pullSavesForSession('p1', 'tr2', 20);
+            expect(vi.mocked(putCloudSaves).mock.calls.map(([, , { files }]) => files)).toEqual([{ ...theirs, [NEW]: await listed('mine', HOUR + 3) }]);
+            expect(console.warn).toHaveBeenCalledWith(expect.stringContaining('not brought in'), expect.anything());
+            broken = null;
+            vi.mocked(putCloudSaves).mockClear();
+        };
+
+        it.each(breaks)('(%s), the sent one stays deleted when another device deletes it', async (_, how) => {
+            await breakOff(how);
+            cloud(7, theirs);
+            await pullSavesForSession('p1', 'tr2');
+            expect(onDevice()).toEqual({ [OLD]: 'newer', [OTHER]: 'other' });
+            expect(putCloudSaves).not.toHaveBeenCalled();
+        });
+
+        it.each(breaks)('(%s), the sent one gives way to what another device saves over it', async (_, how) => {
+            await breakOff(how);
+            const over = await listed('over', 4);
+            sent.set(over.hash, () => bytesOf('over'));
+            cloud(7, { ...theirs, [NEW]: over });
+            await pullSavesForSession('p1', 'tr2');
+            expect(onDevice()).toEqual({ [OLD]: 'newer', [OTHER]: 'other', [NEW]: 'over' });
+            expect(putCloudSaves).not.toHaveBeenCalled();
+        });
+
+        it('(the line drops), the ones before it are kept, and the ones after it wait for the next sync', async () => {
+            broken = null;
+            sent.set(theirs[OTHER]!.hash, () => { throw new CloudUnreachableError('The server is out of reach.'); });
+            cloud(5, { ...theirs, [NEXT]: await listed('next', 2) });
+            await pullSavesForSession('p1', 'tr2');
+            expect(onDevice()).toEqual({ [OLD]: 'newer', [NEW]: 'mine' });
+            // Each further one would wait as long again.
+            expect(fetchCloudFile).toHaveBeenCalledTimes(2);
+        });
+
+        it.each(breaks)('(%s), it is not taken for one deleted here', async (_, how) => {
+            // Deleted here, and saved in again on the other device: that one is to come back.
+            const before = device.bases.get('p1/tr2')!;
+            device.bases.set('p1/tr2', { ...before, files: { ...before.files, [OTHER]: await listed('first', 1) } });
+            await breakOff(how);
+            device.files.push({ path: NEXT, bytes: bytesOf('next'), mtime: HOUR + 5 });
+            await pushSavesForSession('p1', ['tr2']);
+            const all = { ...theirs, [NEW]: await listed('mine', HOUR + 3), [NEXT]: await listed('next', HOUR + 5) };
+            expect(vi.mocked(putCloudSaves).mock.calls.map(([, , request]) => request)).toEqual([{ baseRev: 6, files: all }]);
+            cloud(7, all);
+            await pullSavesForSession('p1', 'tr2');
+            expect(onDevice()).toEqual({ [OLD]: 'newer', [OTHER]: 'other', [NEW]: 'mine', [NEXT]: 'next' });
+            expect(putCloudSaves).toHaveBeenCalledTimes(1);
+        });
+
+        it.each(breaks)('(%s), one deleted on the other device does not come back', async (_, how) => {
+            const before = device.bases.get('p1/tr2')!;
+            const gone = await listed('gone', 1);
+            device.files.push({ path: NEXT, bytes: bytesOf('gone'), mtime: 1 });
+            device.bases.set('p1/tr2', { ...before, files: { ...before.files, [NEXT]: gone } });
+            await breakOff(how);
+            cloud(6, { ...theirs, [NEW]: await listed('mine', HOUR + 3) });
+            await pullSavesForSession('p1', 'tr2');
+            expect(onDevice()).toEqual({ [OLD]: 'newer', [OTHER]: 'other', [NEW]: 'mine' });
+            expect(putCloudSaves).not.toHaveBeenCalled();
+        });
     });
 
     it('gives way to the one a game in another tab saves while it is on its way', async () => {
