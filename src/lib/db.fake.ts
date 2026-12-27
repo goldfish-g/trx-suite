@@ -9,6 +9,8 @@ type Kept = Record<string, unknown>;
 export interface FakeLibrary {
     /** Everything kept, by store and key, to look at as it is. */
     stores: Record<string, Map<string, Kept>>;
+    /** The store the browser has no room in, and how it says so. */
+    full?: { store: string; error: DOMException };
     db: unknown;
 }
 
@@ -30,18 +32,21 @@ export function fakeLibrary(kept: Record<string, Kept[]> = {}): FakeLibrary {
     const stores: FakeLibrary['stores'] = {};
     for (const name of Object.keys(KEYS)) stores[name] = new Map((kept[name] ?? []).map((entry) => [keyOf(name, entry), entry]));
     const entries = (name: string) => stores[name]!;
-    const cursors = async function* (name: string, wanted: (entry: Kept) => boolean) {
-        for (const [key, value] of [...entries(name)]) if (wanted(value)) yield { value, delete: async () => void entries(name).delete(key) };
-    };
     const get = async (name: string, key: unknown) => entries(name).get(joined(key));
-    const put = async (name: string, value: Kept) => void entries(name).set(keyOf(name, value), value);
-    const remove = async (name: string, key: unknown) => void entries(name).delete(joined(key));
+    const put = async (name: string, value: Kept) => {
+        if (library.full?.store === name) throw library.full.error;
+        entries(name).set(keyOf(name, value), value);
+    };
+    // One key, or all that begin as a range does: the parts of one download, the files of one game.
+    const remove = async (name: string, key: unknown) => {
+        const { lower } = key as { lower?: [string] };
+        if (lower === undefined) return void entries(name).delete(joined(key));
+        for (const each of [...entries(name).keys()]) if (each.startsWith(`${lower[0]}|`)) entries(name).delete(each);
+    };
     const objectStore = (name: string) => ({
         put: (value: Kept) => put(name, value),
+        getAll: async () => [...entries(name).values()],
         delete: (key: unknown) => remove(name, key),
-        // Only the parts of one download are ever walked, and only the files of one game.
-        iterate: (range: { lower: [string, number] }) => cursors(name, (entry) => entry.key === range.lower[0]),
-        index: () => ({ iterate: (gamedataId: string) => cursors(name, (entry) => entry.gamedataId === gamedataId) }),
     });
     const db = {
         getAll: async (name: string) => [...entries(name).values()],
@@ -53,7 +58,8 @@ export function fakeLibrary(kept: Record<string, Kept[]> = {}): FakeLibrary {
         delete: remove,
         transaction: (names: string | string[]) => ({ objectStore, store: objectStore([names].flat()[0]!), done: Promise.resolve() }),
     };
-    return { stores, db };
+    const library: FakeLibrary = { stores, db };
+    return library;
 }
 
 /** What stands in for lib/db.ts, over the libraries of the moment. */

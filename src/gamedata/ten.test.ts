@@ -104,7 +104,7 @@ describe('installing a TombEngine game', () => {
         convert = keepingThen(() => Promise.reject(new DOMException('full', 'QuotaExceededError')));
         await install();
         await settled();
-        expect(record()).toMatchObject({ status: 'failed', error: 'This browser has no space left for the files.' });
+        expect(record()).toMatchObject({ status: 'failed', error: 'Storage is full. This game does not fit.' });
         expect(files()).toEqual([]);
     });
 

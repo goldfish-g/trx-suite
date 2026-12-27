@@ -4,6 +4,7 @@
 import { convertGame, UnplayableGameError } from 'ten-converter';
 import { putGameDataFile } from '../../gamedata/store';
 import { ArchiveError, DamagedArchiveError, readArchive } from '../../lib/archive';
+import { isNoRoom } from '../../lib/noRoom';
 import type { TenFailure, TenReply, TenRequest } from './protocol';
 import { convertInto } from './run';
 
@@ -20,7 +21,7 @@ function whyOf(error: unknown): TenFailure {
     if (error instanceof UnplayableGameError) return 'unplayable';
     if (error instanceof DamagedArchiveError) return 'damaged';
     if (error instanceof ArchiveError) return 'archive';
-    if (error instanceof DOMException && error.name === 'QuotaExceededError') return 'space';
+    if (isNoRoom(error)) return 'space';
     return 'other';
 }
 

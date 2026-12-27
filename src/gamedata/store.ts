@@ -50,8 +50,9 @@ type GameDataPatch = Partial<Omit<TrxGameData, 'id' | 'engineKind' | 'layout'> &
 export async function updateGameData(id: string, patch: GameDataPatch): Promise<void> {
     const db = await dbOf(id);
     const record = await db.get('gamedata', id);
-    if (record === undefined || !belongs(record)) return;
-    await db.put('gamedata', { ...record, ...patch } as GameDataRecord);
+    if (record !== undefined && !belongs(record)) return;
+    if (record !== undefined) await db.put('gamedata', { ...record, ...patch } as GameDataRecord);
+    // Without a record too: the browser may have cleared the site, and the lists still show it.
     announceLibraryChange();
 }
 
@@ -94,13 +95,15 @@ export async function listGameDataFiles(gamedataId: string): Promise<GameDataFil
     return db.getAllFromIndex('files', 'byGamedata', gamedataId);
 }
 
+/**
+ * Deletes a set of game data's files without reading one: Chromium keeps a
+ * file this page has read on the device until it tidies up, which can take
+ * minutes, and the room is wanted now.
+ */
 export async function deleteGameDataFiles(gamedataId: string): Promise<void> {
     const db = await dbOf(gamedataId);
-    const tx = db.transaction('files', 'readwrite');
-    for await (const cursor of tx.store.index('byGamedata').iterate(gamedataId)) {
-        await cursor.delete();
-    }
-    await tx.done;
+    // Every path: text comes before any list in the order of keys.
+    await db.delete('files', IDBKeyRange.bound([gamedataId], [gamedataId, []]));
 }
 
 /** Everything a game's files may be kept under: a TombEngine game has two places by turns. */

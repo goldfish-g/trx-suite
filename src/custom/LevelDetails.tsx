@@ -6,7 +6,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { CustomLevelDetails, CustomLevelSummary } from '../../shared/api.ts';
 import { baseModOf } from '../engine/files';
-import { cancelRedownload, retryImport, useImports } from '../gamedata/imports';
+import { cancelRedownload, removeGameData, retryImport, useImports } from '../gamedata/imports';
 import type { GameDataRecord } from '../gamedata/types';
 import { playEffect } from '../audio/effects';
 import { pushLayer } from '../input/controller';
@@ -373,7 +373,8 @@ export function LevelDetails({ summary: given, recordId, cloudMod, onClose }: Pr
                                 global
                                 onPress={() => {
                                     setConfirm(false);
-                                    void run(() => removeCustomLevel(record));
+                                    // Stopping a download takes no saves, which a level tried again may have.
+                                    void run(() => (record.status === 'importing' ? removeGameData(record.id) : removeCustomLevel(record, listed !== undefined)));
                                 }}
                             />
                             <Prompt action="back" label="Keep" global onPress={() => setConfirm(false)} />

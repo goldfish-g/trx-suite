@@ -14,6 +14,8 @@ import { discardPartial, download, receivedSoFar, usingParts } from '../lib/down
 import { whenNoGame } from '../lib/gameOpen';
 import { askToKeepStorage } from '../lib/room';
 import { reportInstall } from '../stats/report';
+import { reuniteProfiles } from '../profiles/reunite';
+import { isNoRoom, STORAGE_FULL } from '../lib/noRoom';
 import { convertTenGame, TEN_CONVERTER_VERSION } from '../ten/convert';
 import { ensureSpace, spaceToInstall } from '../ten/space';
 import { planLayout } from './layout';
@@ -139,10 +141,8 @@ async function fetchOriginalFiles(
     return out;
 }
 
-function describe(error: unknown): string {
-    if (error instanceof DOMException && error.name === 'QuotaExceededError') {
-        return 'This browser has no space left for the files.';
-    }
+function describe(error: unknown, { layout }: GameDataRecord): string {
+    if (isNoRoom(error)) return `${STORAGE_FULL} This ${layout === 'game' || layout === 'ten' ? 'game' : 'level'} does not fit.`;
     return error instanceof Error ? error.message : String(error);
 }
 
@@ -154,6 +154,8 @@ function fetchArchive({ id, source, sizeBytes }: GameDataRecord, signal: AbortSi
         expectedSize: sizeBytes || undefined,
         onDisk,
         signal,
+        // What does not fit now would not once it is unpacked.
+        needsRoom: true,
         onProgress: ({ received, total }) => report(id, { phase: 'downloading', done: received, total, notice: null }),
         onRetry: ({ waitMs, reason }) =>
             report(id, {
@@ -294,6 +296,7 @@ async function run(record: GameDataRecord, input: ImportInput, signal: AbortSign
             await discardPartial(resumeKey(id));
             await bringIn();
         }
+        await reuniteProfiles().catch((error: unknown) => console.warn('[profiles] finding their game failed:', error));
         await discardPartial(resumeKey(id));
         // Fetching one again is no new install.
         if (record.replacing === undefined) reportInstall(record);
@@ -318,14 +321,15 @@ async function run(record: GameDataRecord, input: ImportInput, signal: AbortSign
                 source: fresh.replacing.source,
                 sizeBytes: fresh.replacing.sizeBytes,
                 replacing: undefined,
-                reimportError: describe(error),
+                reimportError: describe(error, record),
             });
             return;
         }
         await deleteUnfinished(record).catch(() => {});
         // An archive that cannot be read is no use to a retry, which then downloads afresh.
-        if (error instanceof ArchiveError) await discardPartial(resumeKey(id)).catch(() => {});
-        await updateGameData(id, { status: 'failed', error: describe(error) });
+        // One there is no room for would only keep the room it takes.
+        if (error instanceof ArchiveError || isNoRoom(error)) await discardPartial(resumeKey(id)).catch(() => {});
+        await updateGameData(id, { status: 'failed', error: describe(error, record) });
     } finally {
         running.delete(id);
         report(id, null);

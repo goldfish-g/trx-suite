@@ -50,6 +50,13 @@ players rely on.
   empty when the player leaves a game: it reloads.
 - A download that is stopped leaves nothing behind. Up to 8 MB of it stayed on the
   device before.
+- A game that is removed and downloaded again comes back with its profiles and saves.
+  They stayed on the device before, but no longer showed. Those of games removed
+  earlier show again too, beside the ones made since.
+- A custom level that is removed while the cloud has not got its last saves yet, after
+  playing offline, keeps them on the device until it has.
+- A game or level there is no room for says so in plain words, and what was
+  downloaded of it goes away again.
 - When the file that arrives is no archive, "Try again" downloads it anew. It tried
   the same file again before, and failed every time.
 - Tombs Nexus and TRX for handheld consoles come as packages that PortMaster

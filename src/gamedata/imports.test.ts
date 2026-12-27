@@ -1,4 +1,5 @@
-// What a download that was stopped, or was no archive, leaves behind.
+// What a download that was stopped, was no archive, or did not fit leaves
+// behind, and what one that came in finds again.
 
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { fakeDb, fakeLibrary, type FakeLibrary } from '../lib/db.fake';
@@ -81,6 +82,45 @@ it('downloads what was no archive afresh when it is tried again', async () => {
     await settled();
     expect(stores.gamedata!.get(id)).toMatchObject({ status: 'ready', fileCount: 1 });
     expect(answers).toEqual([]);
+});
+
+it.each([
+    ['while it downloads', 'partialParts', new DOMException('Quota exceeded.', 'QuotaExceededError')],
+    ['while it is unpacked', 'files', new DOMException('Quota exceeded.', 'QuotaExceededError')],
+    ['on a device without a byte left', 'files', new DOMException('The transaction was aborted, so the request cannot be fulfilled.', 'AbortError')],
+    ['on such a device, for a large file', 'files', new DOMException('Failed to write blobs (IOError)', 'DataError')],
+])('says in plain words that there is no room, %s, and keeps nothing of it', async (_, store, error) => {
+    const fetched = vi.fn(async () => new Response(tar('a.phd', 'a level')));
+    vi.stubGlobal('fetch', fetched);
+    library.full = { store, error };
+    const { id } = await install();
+    await settled();
+    expect(stores.gamedata!.get(id)).toMatchObject({ status: 'failed', error: 'Storage is full. This level does not fit.' });
+    expect(leftOfDownloads() + stores.files!.size).toBe(0);
+    expect(fetched).toHaveBeenCalledTimes(1);
+});
+
+it('lets the lists look again when the browser cleared the library for want of room', async () => {
+    const fetched = async () => {
+        stores.gamedata!.clear();
+        return new Response(tar('a.phd', 'a level'));
+    };
+    vi.stubGlobal('fetch', fetched);
+    library.full = { store: 'files', error: new DOMException('Failed to write blobs (IOError)', 'DataError') };
+    const { onLibraryChange } = await import('../lib/changes');
+    const seen: number[] = [];
+    onLibraryChange(() => seen.push(stores.gamedata!.size));
+    await install();
+    await settled();
+    expect(seen).toEqual([1, 0]);
+});
+
+it('finds the profiles of the same level again', async () => {
+    stores.profiles!.set('old', { id: 'old', gamedataId: 'removed', title: 'custom-a-level-1', mod: 'tr1-level' });
+    vi.stubGlobal('fetch', async () => new Response(tar('a.phd', 'a level')));
+    const { id } = await install();
+    await settled();
+    expect(stores.profiles!.get('old')).toMatchObject({ gamedataId: id });
 });
 
 it('does without a film the server lacks, but not without a level', async () => {
