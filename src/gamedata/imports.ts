@@ -10,7 +10,7 @@ import type { EngineNumber } from '../games/catalog';
 import { ArchiveError, DamagedArchiveError, readArchive, type ArchiveEntry } from '../lib/archive';
 import { requestCloudSync } from '../lib/changes';
 import { newId } from '../lib/db';
-import { discardPartial, download } from '../lib/download';
+import { discardPartial, download, usingParts } from '../lib/download';
 import { whenNoGame } from '../lib/gameOpen';
 import { askToKeepStorage } from '../lib/room';
 import { reportInstall } from '../stats/report';
@@ -275,7 +275,7 @@ function start(record: GameDataRecord, input: ImportInput): void {
         total: input.kind === 'download' ? record.sizeBytes || null : null,
         notice: null,
     });
-    void run(record, input, controller.signal);
+    void usingParts(resumeKey(record.id), () => run(record, input, controller.signal));
 }
 
 /** Adds game data to the library and starts bringing in its files. */

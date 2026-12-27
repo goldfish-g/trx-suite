@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { writeStorage, type Idbfs } from '../cloud/idbfs';
+import { DeviceFullError } from '../lib/mend';
 import { createKeeping, type SaveNews } from './keeping';
 
 vi.mock('../cloud/idbfs', async (original) => ({ ...(await original<typeof import('../cloud/idbfs')>()), writeStorage: vi.fn() }));
@@ -19,9 +20,11 @@ function setup() {
         refuse: null as null | 'silence' | (() => unknown),
         /** What can still be dropped to make room. */
         room: 0,
-        profile: true,
+        /** What the library says of the profile. */
+        profile: async (): Promise<boolean> => true,
         written: 0,
         writes: 0,
+        askedForRoom: 0,
     };
     vi.mocked(writeStorage).mockImplementation(async () => {
         state.writes++;
@@ -38,8 +41,9 @@ function setup() {
     const keeping = createKeeping({
         idbfs: () => idbfs,
         mounts: () => [{ mountpoint: ROOT }],
-        profileThere: async () => state.profile,
+        profileThere: () => state.profile(),
         makeRoom: async () => {
+            state.askedForRoom++;
             if (state.room === 0) return false;
             if (--state.room === 0) state.refuse = null;
             return true;
@@ -106,25 +110,39 @@ describe('keeping a save', () => {
         const { device, news, state, write } = setup();
         state.refuse = full;
         write(SAVE);
-        await vi.advanceTimersByTimeAsync(1000);
+        await vi.advanceTimersByTimeAsync(1500);
         expect(news).toEqual(['full']);
         await vi.advanceTimersByTimeAsync(60_000);
         expect(news).toEqual(['full']);
         expect(state.written).toBe(0);
         state.refuse = null;
-        await vi.advanceTimersByTimeAsync(11_000);
+        await vi.advanceTimersByTimeAsync(40_000);
         expect(news).toEqual(['full', 'kept']);
         expect(device.has(`${ROOT}/${SAVE}`)).toBe(true);
         expect(state.written).toBe(1);
+    });
+
+    it('looks for room once a round, and leaves the device alone for longer and longer', async () => {
+        const { state, write } = setup();
+        // What a save meets once the browser closed its databases, and the device was looked at.
+        state.refuse = () => new DeviceFullError();
+        write(SAVE);
+        const looks: number[] = [];
+        for (let second = 0, before = 0; second < 600; second++) {
+            await vi.advanceTimersByTimeAsync(1000);
+            for (; before < state.writes; before++) looks.push(second);
+        }
+        expect(looks).toEqual([0, 10, 30, 70, 150, 270, 390, 510]);
+        expect(state.askedForRoom).toBe(0);
     });
 
     it('tells again for another save', async () => {
         const { news, state, write } = setup();
         state.refuse = full;
         write(SAVE);
-        await vi.advanceTimersByTimeAsync(1000);
+        await vi.advanceTimersByTimeAsync(1500);
         write(SAVE);
-        await vi.advanceTimersByTimeAsync(1000);
+        await vi.advanceTimersByTimeAsync(1500);
         expect(news).toEqual(['full', 'full']);
     });
 
@@ -166,7 +184,7 @@ describe('keeping a save', () => {
         write(SAVE);
         await vi.advanceTimersByTimeAsync(100);
         // Chrome makes room by clearing the site, profile and all.
-        state.profile = false;
+        state.profile = async () => false;
         state.refuse = null;
         await vi.advanceTimersByTimeAsync(30_000);
         expect(news).toEqual(['full']);
@@ -182,7 +200,38 @@ describe('keeping a save', () => {
         state.refuse = full;
         write(SAVE);
         const bad = keeping.flush();
-        await vi.advanceTimersByTimeAsync(1000);
+        await vi.advanceTimersByTimeAsync(1500);
         expect(await bad).toBe(false);
+    });
+
+    it.each([
+        ['does not answer', () => new Promise<never>(() => {})],
+        ['answers with an error', () => Promise.reject(new DOMException('A newer version is there.', 'VersionError'))],
+    ])('keeps saves, and says nothing, while the library %s', async (_, answer) => {
+        const { device, news, state, write } = setup();
+        state.profile = answer;
+        write(SAVE);
+        await vi.advanceTimersByTimeAsync(100);
+        write('saves/tr2/save_tr2_01.dat');
+        await vi.advanceTimersByTimeAsync(5000);
+        expect([...device.keys()]).toEqual([`${ROOT}/${SAVE}`, `${ROOT}/saves/tr2/save_tr2_01.dat`]);
+        expect(news).toEqual([]);
+        expect(state.written).toBe(2);
+    });
+
+    it('takes the file just written for it, though another is dated later', async () => {
+        const { keeping, memory, news, state, write } = setup();
+        // From a device whose clock runs an hour ahead.
+        memory.set(`${ROOT}/saves/tr2/save_tr2_05.dat`, Date.now() + 3_600_000);
+        keeping.noteRead({ mountpoint: ROOT });
+        state.refuse = full;
+        write('cfg/tr2.json5');
+        await vi.advanceTimersByTimeAsync(1500);
+        expect(news).toEqual([]);
+        write(SAVE);
+        await vi.advanceTimersByTimeAsync(1500);
+        write('saves/tr2/save_tr2_05.dat');
+        await vi.advanceTimersByTimeAsync(1500);
+        expect(news).toEqual(['full', 'full']);
     });
 });

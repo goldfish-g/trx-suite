@@ -2,7 +2,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const MB = 1024 * 1024;
 
-vi.mock('./reserve', () => ({ giveUpReserve: async () => device.giveUp() }));
+vi.mock('./reserve', () => ({
+    giveUpReserve: async () => device.giveUp(),
+    isThereRoom: async (bytes: number) => {
+        device.probes++;
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        return bytes <= device.free;
+    },
+}));
 
 /** A device with so much room, as Chromium's files and databases find it. */
 const device = {
@@ -38,22 +45,9 @@ beforeEach(() => {
         removeItem: (key: string) => void marks.delete(key),
     });
     vi.stubGlobal('document', Object.assign(new EventTarget(), { hidden: false }));
-    const root = {
-        getFileHandle: async () => ({
-            createWritable: async () => ({
-                write: async (data: Uint8Array) => {
-                    device.probes++;
-                    await new Promise((resolve) => setTimeout(resolve, 5));
-                    if (data.length > device.free) throw new DOMException('no room', 'QuotaExceededError');
-                },
-                close: async () => {},
-            }),
-        }),
-        removeEntry: async () => {},
-    };
+    vi.stubGlobal('window', new EventTarget());
     vi.stubGlobal('navigator', {
         userAgentData: {},
-        storage: { getDirectory: async () => root },
         locks: {
             request: (_name: string, task: () => Promise<void>) => {
                 const run = locked.then(task);
@@ -130,12 +124,14 @@ describe('storage after a full device', () => {
         expect(device.reserve).toBe(32 * MB);
     });
 
-    it('goes on where the browser has no way to look for room', async () => {
-        const { noteStorageHurt, storageMended } = await page();
-        vi.stubGlobal('navigator', { ...navigator, storage: { getDirectory: async () => ({ getFileHandle: async () => ({}), removeEntry: async () => {} }) } });
+    it('looks for room less and less often', async () => {
+        const { noteStorageHurt, storageMendedAtLast } = await page();
         noteStorageHurt();
-        expect(await settled(storageMended(), 100)).toBe('done');
-        expect(device.journals).toBe(1);
+        const library = storageMendedAtLast();
+        expect(await settled(library, 11_000)).toBe('waiting');
+        expect(device.probes).toBe(2);
+        expect(await settled(library, 600_000)).toBe('waiting');
+        expect(device.probes).toBe(8);
     });
 
     it('lets one page at a time see to it, and the others find it done', async () => {
@@ -158,13 +154,16 @@ describe('storage after a full device', () => {
         expect(useStorageFull.getState().full).toBe(false);
     });
 
-    it('goes on as the player comes back to the page', async () => {
+    it.each([
+        ['page', () => document.dispatchEvent(new Event('visibilitychange'))],
+        ['window', () => window.dispatchEvent(new Event('focus'))],
+    ])('goes on as the player comes back to the %s', async (_, comeBack) => {
         const { noteStorageHurt, storageMendedAtLast } = await page();
         noteStorageHurt();
         const library = storageMendedAtLast();
         expect(await settled(library, 100)).toBe('waiting');
         device.free = 100 * MB;
-        document.dispatchEvent(new Event('visibilitychange'));
+        comeBack();
         expect(await settled(library, 100)).toBe('done');
     });
 

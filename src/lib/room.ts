@@ -3,8 +3,8 @@
 // them there.
 
 import { getDb } from './db';
-import { discardPartial } from './download';
-import { isChromium, storageMended } from './mend';
+import { discardPartial, partsInUse } from './download';
+import { isChromium, isStorageHurt } from './mend';
 import { giveUpReserve } from './reserve';
 
 /** Asks the browser not to clear the site's storage by itself when the device runs full. */
@@ -28,17 +28,18 @@ export async function askToKeepStorageAgain(): Promise<void> {
 /**
  * Drops something nobody is using that can be downloaded again: engine builds
  * other than the one playing, then downloads that stopped halfway, which then
- * start over, then the reserve. The build playing stays: the browser frees a file only once
- * nothing holds it, so dropping it would help no save before the game ends.
- * False once nothing is left.
+ * start over, then the reserve. The build playing stays, whole or in the parts
+ * it came in: the browser frees a file only once nothing holds it, so dropping
+ * it would help no save before the game ends. False once nothing is left.
  */
 export async function makeRoom(engineVersion: string): Promise<boolean> {
-    // The library waits for room itself; whoever asks for some cannot.
-    await storageMended();
+    // No database opens before there is room, not even to delete from.
+    if (isStorageHurt()) return giveUpReserve();
     const db = await getDb();
     const playing = new URL(`/engines/${engineVersion}/`, location.href).href;
     const builds = (await db.getAllKeys('stored')).filter((key) => !key.startsWith(playing));
-    const halves = builds.length > 0 ? [] : await db.getAllKeys('partials');
+    const inUse = await partsInUse();
+    const halves = builds.length > 0 ? [] : (await db.getAll('partials')).filter(({ key, url }) => !url.startsWith(playing) && !inUse.has(key)).map(({ key }) => key);
     for (const key of builds) await db.delete('stored', key);
     for (const key of halves) await discardPartial(key);
     const dropped = [...builds, ...halves];

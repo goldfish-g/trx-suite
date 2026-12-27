@@ -16,22 +16,31 @@
 // (reserve.ts) makes the room for that.
 
 import { create } from 'zustand';
-import { giveUpReserve } from './reserve';
+import { giveUpReserve, isThereRoom } from './reserve';
 
 /** Set from the failure until the journal is replaced; every page of the app goes by it. */
 const HURT_KEY = 'trx-suite:storage-hurt';
 /** One page at a time looks for room and replaces the journal. */
 const LOCK = 'trx-suite-storage';
 /** Room for the journal's replacement, and some to spare. */
-const ROOM_BYTES = 16 * 1024 * 1024;
-const ROOM_FILE = 'room';
+const ROOM_BYTES = 12 * 1024 * 1024;
 const JOURNAL_BYTES = 5 * 1024 * 1024;
 /** Small enough to go into the journal, rather than into files of their own. */
 const PIECE_BYTES = 32 * 1024;
 const JOURNAL_DB = 'trx-suite-journal';
-/** How long to wait before looking for room again, longer each time. */
-const LOOK_AGAIN_MS = 10_000;
-const LOOK_AGAIN_MAX_MS = 60_000;
+/**
+ * How long to wait before looking for room again, longer each time: a look
+ * takes what is left on the device for a moment.
+ */
+export const LOOK_AGAIN_MS = 10_000;
+export const LOOK_AGAIN_MAX_MS = 120_000;
+
+/** The device was looked at just now, and has no room. */
+export class DeviceFullError extends DOMException {
+    constructor() {
+        super('The device is full.', 'QuotaExceededError');
+    }
+}
 
 export const isChromium = () => typeof navigator !== 'undefined' && 'userAgentData' in navigator;
 
@@ -57,7 +66,8 @@ export function noteStorageHurt(): void {
     }
 }
 
-function isStorageHurt(): boolean {
+/** Whether that was so, and nothing has been written since. */
+export function isStorageHurt(): boolean {
     if (!isChromium()) return false;
     try {
         return hurtHere || localStorage.getItem(HURT_KEY) !== null;
@@ -114,6 +124,7 @@ function comeBackOr(ms: number): Promise<void> {
         const done = () => {
             clearTimeout(timer);
             document.removeEventListener('visibilitychange', seen);
+            window.removeEventListener('focus', seen);
             resolve();
         };
         const seen = () => {
@@ -121,36 +132,17 @@ function comeBackOr(ms: number): Promise<void> {
         };
         const timer = setTimeout(done, ms);
         document.addEventListener('visibilitychange', seen);
+        window.addEventListener('focus', seen);
     });
 }
 
 async function mend(): Promise<void> {
-    if (!(await isThereRoom()) && !((await giveUpReserve()) && (await isThereRoom()))) {
-        throw new DOMException('The device is full.', 'QuotaExceededError');
+    if (!(await isThereRoom(ROOM_BYTES)) && !((await giveUpReserve()) && (await isThereRoom(ROOM_BYTES)))) {
+        throw new DeviceFullError();
     }
     await replaceJournal();
     noteStorageMended();
     console.info('[storage] there is room again, and the databases have a new journal');
-}
-
-/** Tries with a file outside the databases, which a full device refuses without harm. */
-async function isThereRoom(): Promise<boolean> {
-    const root = await navigator.storage.getDirectory().catch(() => null);
-    // No such files here, so nothing to go by.
-    if (root === null) return true;
-    try {
-        const file = await root.getFileHandle(ROOM_FILE, { create: true });
-        const out = await file.createWritable();
-        await out.write(new Uint8Array(ROOM_BYTES));
-        await out.close();
-        return true;
-    } catch (error) {
-        console.warn('[storage] no room yet to go on:', error);
-        // Anything but the browser's refusal, such as a file it cannot write this way, says nothing of room.
-        return !(error instanceof DOMException);
-    } finally {
-        await root.removeEntry(ROOM_FILE).catch(() => {});
-    }
 }
 
 async function replaceJournal(): Promise<void> {

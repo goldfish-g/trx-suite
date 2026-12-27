@@ -105,6 +105,7 @@ export function createAdapters(hooks: AdapterHooks): SessionAdapters {
                 // directories the engine writes into come after it.
                 engine.fs.mkdirTree(`${storage.path}/saves`);
                 engine.fs.mkdirTree(`${storage.path}/cfg`);
+                keeping.noteRead(storage.mount);
                 hooks.storageRead?.(storage.path);
             }
         },
