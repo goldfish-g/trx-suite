@@ -7,6 +7,7 @@
 // short carries on where it stopped next time.
 
 import { getDb } from './db';
+import { isNoRoom } from './noRoom';
 
 const PART_BYTES = 8 * 1024 * 1024;
 const MAX_WAIT_MS = 15_000;
@@ -55,6 +56,11 @@ export interface DownloadOptions {
      * copy.
      */
     httpCache?: boolean;
+    /**
+     * Ends the download once there is no room to keep what arrives. Without
+     * it the download goes on in memory, which does for a file to use now.
+     */
+    needsRoom?: boolean;
 }
 
 /** A failure that trying again cannot fix, such as a missing file. */
@@ -242,7 +248,7 @@ export async function download(url: string, options: DownloadOptions = {}): Prom
             break;
         } catch (error) {
             signal?.throwIfAborted();
-            if (error instanceof FatalDownloadError) throw error;
+            if (error instanceof FatalDownloadError || (options.needsRoom === true && isNoRoom(error))) throw error;
             if (total !== null && received > total) await startOver();
             failures = received > before ? 1 : failures + 1;
             if (failures > MAX_FAILURES) {

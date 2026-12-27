@@ -14,6 +14,7 @@ import { discardPartial, download } from '../lib/download';
 import { whenNoGame } from '../lib/gameOpen';
 import { reportInstall } from '../stats/report';
 import { reuniteProfiles } from '../profiles/reunite';
+import { isNoRoom, STORAGE_FULL } from '../lib/noRoom';
 import { planLayout } from './layout';
 import {
     deleteGameData,
@@ -120,10 +121,8 @@ async function fetchOriginalFiles(
     return out;
 }
 
-function describe(error: unknown): string {
-    if (error instanceof DOMException && error.name === 'QuotaExceededError') {
-        return 'The browser ran out of storage space for the files.';
-    }
+function describe(error: unknown, { layout }: GameDataRecord): string {
+    if (isNoRoom(error)) return `${STORAGE_FULL} This ${layout === 'game' ? 'game' : 'level'} does not fit.`;
     return error instanceof Error ? error.message : String(error);
 }
 
@@ -153,6 +152,8 @@ async function bringIn(record: GameDataRecord, input: ImportInput, signal: Abort
                 resumeKey: resumeKey(id),
                 expectedSize: record.sizeBytes || undefined,
                 signal,
+                // What does not fit now would not once it is unpacked.
+                needsRoom: true,
                 onProgress: ({ received, total }) =>
                     report(id, { phase: 'downloading', done: received, total, notice: null }),
                 onRetry: ({ waitMs, reason }) =>
@@ -261,14 +262,15 @@ async function run(record: GameDataRecord, input: ImportInput, signal: AbortSign
                 source: fresh.replacing.source,
                 sizeBytes: fresh.replacing.sizeBytes,
                 replacing: undefined,
-                reimportError: describe(error),
+                reimportError: describe(error, record),
             });
             return;
         }
         await deleteGameDataFiles(id).catch(() => {});
         // An archive that cannot be read is no use to a retry, which then downloads afresh.
-        if (error instanceof ArchiveError) await discardPartial(resumeKey(id)).catch(() => {});
-        await updateGameData(id, { status: 'failed', error: describe(error) });
+        // One there is no room for would only keep the room it takes.
+        if (error instanceof ArchiveError || isNoRoom(error)) await discardPartial(resumeKey(id)).catch(() => {});
+        await updateGameData(id, { status: 'failed', error: describe(error, record) });
     } finally {
         running.delete(id);
         report(id, null);

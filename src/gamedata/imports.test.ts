@@ -1,4 +1,5 @@
-// What a download that was stopped, or was no archive, leaves behind.
+// What a download that was stopped, was no archive, or did not fit leaves
+// behind, and what one that came in finds again.
 
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
@@ -6,15 +7,21 @@ type Kept = Record<string, unknown>;
 
 /** The library in memory: what is kept, by store and key. */
 let stores: Record<string, Map<string, Kept>>;
-const KEYS: Record<string, string[]> = { gamedata: ['id'], files: ['gamedataId', 'path'], partials: ['key'], partialParts: ['key', 'index'] };
+/** The store the browser has no room in, and how it says so. */
+let full: { store: string; error: DOMException } | undefined;
+const KEYS: Record<string, string[]> = { gamedata: ['id'], files: ['gamedataId', 'path'], partials: ['key'], partialParts: ['key', 'index'], profiles: ['id'] };
 vi.mock('../lib/db', () => {
-    const put = async (name: string, value: Kept) => void stores[name]!.set(KEYS[name]!.map((part) => value[part]).join('|'), value);
+    const put = async (name: string, value: Kept) => {
+        if (full?.store === name) throw full.error;
+        stores[name]!.set(KEYS[name]!.map((part) => value[part]).join('|'), value);
+    };
     const remove = async (name: string, key: unknown) => void stores[name]!.delete([key].flat().join('|'));
     async function* cursors(name: string, wanted: (entry: Kept) => boolean) {
         for (const [key, value] of [...stores[name]!]) if (wanted(value)) yield { value, delete: async () => void stores[name]!.delete(key) };
     }
     const objectStore = (name: string) => ({
         put: (value: Kept) => put(name, value),
+        getAll: async () => [...stores[name]!.values()],
         delete: (key: unknown) => remove(name, key),
         iterate: (range: { lower: [string, number] }) => cursors(name, (entry) => entry.key === range.lower[0]),
         index: () => ({ iterate: (id: string) => cursors(name, (entry) => entry.gamedataId === id) }),
@@ -31,6 +38,7 @@ vi.mock('../stats/report', () => ({ reportInstall: () => {} }));
 
 beforeEach(() => {
     vi.resetModules();
+    full = undefined;
     stores = Object.fromEntries(['gamedata', 'files', 'partials', 'partialParts', 'levelinfo', 'profiles'].map((name) => [name, new Map()]));
     vi.stubGlobal('IDBKeyRange', { bound: (lower: unknown) => ({ lower }) });
     vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -94,4 +102,28 @@ it('downloads what was no archive afresh when it is tried again', async () => {
     await settled();
     expect(stores.gamedata!.get(id)).toMatchObject({ status: 'ready', fileCount: 1 });
     expect(answers).toEqual([]);
+});
+
+it.each([
+    ['while it downloads', 'partialParts', new DOMException('Quota exceeded.', 'QuotaExceededError')],
+    ['while it is unpacked', 'files', new DOMException('Quota exceeded.', 'QuotaExceededError')],
+    ['on a device without a byte left', 'files', new DOMException('The transaction was aborted, so the request cannot be fulfilled.', 'AbortError')],
+    ['on such a device, for a large file', 'files', new DOMException('Failed to write blobs (IOError)', 'DataError')],
+])('says in plain words that there is no room, %s, and keeps nothing of it', async (_, store, error) => {
+    const fetched = vi.fn(async () => new Response(tar('a.phd', 'a level')));
+    vi.stubGlobal('fetch', fetched);
+    full = { store, error };
+    const { id } = await install();
+    await settled();
+    expect(stores.gamedata!.get(id)).toMatchObject({ status: 'failed', error: 'Storage is full. This level does not fit.' });
+    expect(leftOfDownloads() + stores.files!.size).toBe(0);
+    expect(fetched).toHaveBeenCalledTimes(1);
+});
+
+it('finds the profiles of the same level again', async () => {
+    stores.profiles!.set('old', { id: 'old', gamedataId: 'removed', title: 'custom-a-level-1', mod: 'tr1-level' });
+    vi.stubGlobal('fetch', async () => new Response(tar('a.phd', 'a level')));
+    const { id } = await install();
+    await settled();
+    expect(stores.profiles!.get('old')).toMatchObject({ gamedataId: id });
 });
