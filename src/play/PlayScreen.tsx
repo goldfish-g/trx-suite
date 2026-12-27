@@ -136,7 +136,8 @@ export function PlayScreen() {
                     setSaveNews({ kind });
                 },
             });
-            await new Promise((resolve) => setTimeout(resolve, readUntil - Date.now()));
+            // Never less than 0: a browser takes the time as 32 bits, which can make a negative one days long.
+            await new Promise((resolve) => setTimeout(resolve, Math.max(0, readUntil - Date.now())));
             leave();
         })().catch(async (error: unknown) => {
             if (controller.signal.aborted) return;
