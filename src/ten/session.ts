@@ -10,6 +10,7 @@ import type { TenProfile } from '../profiles/types';
 import { playedLabel, startPlayClock } from '../stats/report';
 import { isDocument } from './documents';
 import { loadTenEngine } from './engine';
+import { passEscapeOn } from './escape';
 import { TenGameFiles } from './files';
 import { openTenStorage, type TenStorage } from './storage';
 import type { TombEngineModule } from './types';
@@ -128,6 +129,7 @@ export async function runTenSession({ profile, resume, canvas, signal, onStage, 
     };
     document.addEventListener('visibilitychange', onHide);
     let stopClock = null as (() => void) | null;
+    let stopEscape = null as (() => void) | null;
     let scaleTimer: ReturnType<typeof setInterval> | undefined;
     try {
         const mod = profile.mod;
@@ -152,6 +154,7 @@ export async function runTenSession({ profile, resume, canvas, signal, onStage, 
         await Promise.race([ended, firstFrame(started, signal)]);
         onStage({ kind: 'running' });
         stopClock = startPlayClock(playedLabel(own, mod));
+        stopEscape = passEscapeOn();
         loaded.cacheForNextStart();
         scaleTimer = setInterval(() => rememberScale(own.mod, Math.round(started._TENWebGetFrameStat(SCALE_STAT) * 100)), SCALE_EVERY_MS);
         await ended;
@@ -160,6 +163,7 @@ export async function runTenSession({ profile, resume, canvas, signal, onStage, 
         document.removeEventListener('visibilitychange', onHide);
         clearInterval(scaleTimer);
         stopClock?.();
+        stopEscape?.();
         // What stopped may still be heard.
         void started.SDL3?.audioContext?.suspend().catch(() => {});
         await storage?.keepNow();
