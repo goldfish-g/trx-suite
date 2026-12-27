@@ -17,6 +17,9 @@ const saves: CloudSaves = { rev: 4, updatedAt: 'x', files: { 'saves/tr2/save_tr2
 /** What the device holds: whether the storage was ever written to, and what it last agreed on with the cloud. */
 const device = { isNew: false, files: [] as SaveFileData[], bases: new Map<string, CloudSavesBase>() };
 
+const read = vi.hoisted(() => vi.fn());
+read.mockImplementation(async () => device.files);
+
 vi.mock('../lib/db', () => ({
     getDb: async () => ({
         get: async (_store: string, key: string) => device.bases.get(key),
@@ -27,7 +30,7 @@ vi.mock('../lib/db', () => ({
 vi.mock('./idbfs', async (original) => ({
     ...(await original<typeof import('./idbfs')>()),
     isStorageNew: async () => device.isNew,
-    readSaveFiles: async () => device.files,
+    readSaveFiles: read,
     writeSaveFiles: vi.fn(),
 }));
 vi.mock('./api', async (original) => ({ ...(await original<typeof import('./api')>()), fetchCloudIndex: vi.fn(), putCloudSaves: vi.fn(), putCloudProfile: vi.fn(), putCloudFile: vi.fn(), fetchCloudFile: vi.fn() }));
@@ -170,5 +173,28 @@ describe('a save the cloud lists', () => {
         device.files = [...device.files.filter((file) => file.path !== OLD), { path: OLD, bytes: bytesOf('played on'), mtime: 4 }];
         await pushSavesForSession('p1', ['tr2']);
         expect(vi.mocked(putCloudSaves).mock.lastCall?.[2].files[OLD]).toEqual(await listed('played on', 4));
+    });
+
+    it('gives way to the one a game in another tab saves while it is on its way', async () => {
+        vi.mocked(writeSaveFiles).mockImplementation(async (_root, _writes, _deletes, seen) => {
+            expect(seen[OLD]?.mtime).toBe(1);
+            device.files = [{ path: OLD, bytes: bytesOf('played on'), mtime: 4 }];
+        });
+        await pullSavesForSession('p1', 'tr2');
+        await pushSavesForSession('p1', ['tr2']);
+        expect(vi.mocked(putCloudSaves).mock.calls.map(([, , { files }]) => files[OLD])).toEqual([await listed('played on', 4)]);
+    });
+
+    it('is not sent back as it was when a sync in another tab brings it in just now', async () => {
+        const files = { [OLD]: await listed('newer', 2), [OTHER]: await listed('other', 2) };
+        const before = device.files;
+        read.mockImplementationOnce(async () => {
+            // This one has read the saves; the other writes them, and then what it agreed on.
+            device.files = [{ path: OLD, bytes: bytesOf('newer'), mtime: 2 }, { path: OTHER, bytes: bytesOf('other'), mtime: 2 }];
+            device.bases.set('p1/tr2', { ...device.bases.get('p1/tr2')!, rev: 5, files });
+            return before;
+        });
+        await pullSavesForSession('p1', 'tr2');
+        expect(putCloudSaves).not.toHaveBeenCalled();
     });
 });

@@ -167,6 +167,9 @@ async function syncSaves(
     signal?: AbortSignal,
 ): Promise<SavesOutcome> {
     const root = profileStoragePath(profile.id, mod);
+    // Before the saves: a sync in another tab writes them first and this last,
+    // and a save it has just brought in must not look like one replaced here.
+    const stored = await getBase(profile.id, mod);
     const files = await readSaveFiles(root);
     const local: Record<string, CloudFile> = {};
     const bytes = new Map<string, Uint8Array>();
@@ -174,7 +177,6 @@ async function syncSaves(
         local[file.path] = { hash: await sha256Hex(file.bytes), size: file.bytes.byteLength, mtime: file.mtime };
         bytes.set(file.path, file.bytes);
     }
-    const stored = await getBase(profile.id, mod);
     let theirs: CloudSaves = remote ?? { rev: 0, updatedAt: '', files: {} };
     // A cloud behind what was agreed on lost its data, or got an older copy back:
     // what it lacks was not deleted, and goes up again.
@@ -219,7 +221,7 @@ async function syncSaves(
             }
             // Past here the device changes; a game about to read these saves waits for it.
             signal?.throwIfAborted();
-            await writeSaveFiles(root, writes, merged.removeLocal);
+            await writeSaveFiles(root, writes, merged.removeLocal, local);
             for (const { path } of writes) delete missing[path];
             if (!profile.storageMods.includes(mod)) await noteStorageMod(profile.id, mod);
         }
