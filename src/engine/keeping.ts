@@ -85,11 +85,13 @@ export function createKeeping(options: KeepingOptions): Keeping {
     let queued = false;
     /** When each file was written, as of the last look. */
     const seen = new Map<string, number>();
+    /** And as of when each storage was last like its database, by its path. */
+    const known = new Map<string, Map<string, number>>();
 
     const attempt = async () => {
         const going = new Map(waiting);
         const idbfs = options.idbfs();
-        for (const mount of options.mounts()) await answerOf(writeStorage(idbfs, mount));
+        for (const mount of options.mounts()) await answerOf(writeStorage(idbfs, mount, known.get(mount.mountpoint) ?? new Map()));
         // The save is on the device now. A library that is busy, or does not open, says nothing against that.
         const there = await answerOf(options.profileThere(), PROFILE_ANSWER_MS).catch((error: unknown) => {
             console.warn('[storage] whether the profile is there is not known:', error);
@@ -154,7 +156,9 @@ export function createKeeping(options: KeepingOptions): Keeping {
 
     return {
         noteRead(mount) {
-            for (const [path, time] of storageTimes(options.idbfs(), mount)) seen.set(path, time);
+            const times = storageTimes(options.idbfs(), mount);
+            known.set(mount.mountpoint, times);
+            for (const [path, time] of times) seen.set(path, time);
         },
         noteWritten() {
             const idbfs = options.idbfs();

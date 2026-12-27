@@ -135,27 +135,32 @@ export function storageTimes(idbfs: Idbfs, mount: Mount): Map<string, number> {
 
 /**
  * Brings a storage's files into the engine. Each is brought in on its own, and
- * before it is ever written out, which makes the database match the directory:
- * FS.syncfs, which does every mount at once, would wipe one mounted but not read.
+ * before it is ever written out: FS.syncfs, which does every mount at once,
+ * would wipe one mounted but not read.
  */
 export function readStorage(idbfs: Idbfs, mount: Mount): Promise<void> {
     return new Promise((resolve, reject) => idbfs.syncfs(mount, true, (error) => (error ? reject(error) : resolve())));
 }
 
 /**
- * Makes a storage's database match its directory, all of it or nothing, as
- * IDBFS.syncfs does. IDBFS itself goes on with the connection it opened first
- * after the browser dropped it, so that no later save is kept, and never
- * answers when the browser refuses in a way it did not think of, as Firefox
- * and Safari do on a full device. This opens the database anew each time.
+ * Writes what a game changed in its directory since `known`, when it was last
+ * like the database, all of it or nothing. A tab beside it may play the same
+ * profile or bring in saves from the cloud, so what the game did not touch
+ * stays as the database has it; IDBFS.syncfs would put it back, and delete
+ * what the game does not know. IDBFS itself also goes on with the connection
+ * it opened first after the browser dropped it, so that no later save is
+ * kept, and never answers when the browser refuses in a way it did not think
+ * of, as Firefox and Safari do on a full device. This opens the database anew
+ * each time.
  */
-export async function writeStorage(idbfs: Idbfs, mount: Mount): Promise<void> {
+export async function writeStorage(idbfs: Idbfs, mount: Mount, known: Map<string, number>): Promise<void> {
     const db = await open(mount.mountpoint);
     try {
         const tx = db.transaction(STORE, 'readwrite');
         const store = tx.objectStore(STORE);
         const cursors = store.index('timestamp').openKeyCursor();
         const there = new Map<string, number>();
+        let here = new Map<string, number>();
         let failure: unknown;
         cursors.onsuccess = () => {
             const cursor = cursors.result;
@@ -165,15 +170,15 @@ export async function writeStorage(idbfs: Idbfs, mount: Mount): Promise<void> {
                 return;
             }
             try {
-                const here = storageTimes(idbfs, mount);
+                here = storageTimes(idbfs, mount);
                 for (const [path, time] of here) {
-                    if (there.get(path) === time) continue;
+                    if (there.get(path) === time || (there.has(path) && known.get(path) === time)) continue;
                     idbfs.loadLocalEntry(path, (error, entry) => {
                         if (entry === undefined) throw error;
                         store.put(entry, path);
                     });
                 }
-                for (const path of there.keys()) if (!here.has(path)) store.delete(path);
+                for (const [path, time] of known) if (!here.has(path) && there.get(path) === time) store.delete(path);
             } catch (error) {
                 failure = error;
                 tx.abort();
@@ -182,6 +187,8 @@ export async function writeStorage(idbfs: Idbfs, mount: Mount): Promise<void> {
         await done(tx).catch((error: unknown) => {
             throw failure ?? error;
         });
+        known.clear();
+        for (const [path, time] of here) known.set(path, time);
     } catch (error) {
         // More than a plain refusal: the browser may have closed every database over it.
         if (!(error instanceof DOMException && error.name === 'QuotaExceededError')) noteStorageHurt();
@@ -191,8 +198,17 @@ export async function writeStorage(idbfs: Idbfs, mount: Mount): Promise<void> {
     }
 }
 
-/** Writes and deletes save files of a storage, for the engine to read in next time. */
-export async function writeSaveFiles(root: string, writes: readonly SaveFileData[], deletes: readonly string[]): Promise<void> {
+/**
+ * Writes and deletes save files of a storage, for the engine to read in next
+ * time. One that is no longer as it was `seen`, since a game in another tab
+ * has saved, stays: it is the newer.
+ */
+export async function writeSaveFiles(
+    root: string,
+    writes: readonly SaveFileData[],
+    deletes: readonly string[],
+    seen: Readonly<Record<string, { mtime: number }>>,
+): Promise<void> {
     if (writes.length === 0 && deletes.length === 0) return;
     const db = await open(root);
     try {
@@ -208,10 +224,15 @@ export async function writeSaveFiles(root: string, writes: readonly SaveFileData
         for (const dir of [...dirs].sort()) {
             if ((await request(store.get(dir))) === undefined) store.put({ timestamp: new Date(), mode: DIR_MODE } satisfies IdbfsEntry, dir);
         }
+        const asSeen = async (path: string) => {
+            const entry = (await request(store.get(`${root}/${path}`))) as IdbfsEntry | undefined;
+            return (entry && Number(entry.timestamp)) === seen[path]?.mtime;
+        };
         for (const file of writes) {
+            if (!(await asSeen(file.path))) continue;
             store.put({ timestamp: new Date(file.mtime), mode: FILE_MODE, contents: file.bytes } satisfies IdbfsEntry, `${root}/${file.path}`);
         }
-        for (const path of deletes) store.delete(`${root}/${path}`);
+        for (const path of deletes) if (await asSeen(path)) store.delete(`${root}/${path}`);
         await finished;
     } finally {
         db.close();

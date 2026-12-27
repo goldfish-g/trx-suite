@@ -1,6 +1,7 @@
 // The cloud sync over the two kinds of game, each in its place in the cloud
 // and in its library on the device, and what one does to the other.
 
+import { createHash } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CloudFile, CloudSaves } from '../../shared/cloud.ts';
 import { fakeDb, fakeLibrary, type FakeLibrary } from '../lib/db.fake';
@@ -208,8 +209,9 @@ describe('the cloud sync', () => {
             const { profiles, files } = cloud.places.ten!;
             const { saves } = profiles.get('ten-jade-0001')!;
             const { rev, files: known } = saves[JADE]!;
-            files.set('theirs', new TextEncoder().encode('theirs'));
-            saves[JADE] = { rev: rev + 1, updatedAt: 'later', files: { ...known, 'saves/savegame.1': { hash: 'theirs', size: 6, mtime: 6 } } };
+            const [theirs, hash] = [new TextEncoder().encode('theirs'), createHash('sha256').update('theirs').digest('hex')];
+            files.set(hash, theirs);
+            saves[JADE] = { rev: rev + 1, updatedAt: 'later', files: { ...known, 'saves/savegame.1': { hash, size: 6, mtime: 6 } } };
             storages[root]!.push(saveFile('mine', 2));
             cloud.requests.length = 0;
             return { cloud, ...app };

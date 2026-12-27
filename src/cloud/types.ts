@@ -13,6 +13,8 @@ export interface CloudSavesBase {
     account: string;
     rev: number;
     files: Record<string, CloudFile>;
+    /** What the cloud lists besides, but did not arrive here whole: the next sync tries again. */
+    missing?: Record<string, CloudFile>;
 }
 
 /** Which cloud a profile syncs with: the one it was first sent to. */
