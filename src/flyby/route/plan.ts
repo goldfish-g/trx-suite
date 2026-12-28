@@ -14,7 +14,13 @@
 // 4. Every tour is flown as the background flies it, and every half second
 //    the view is checked: a wall filling the screen, darkness, the void or
 //    a hole in the level ends the part of the tour worth showing. The best
-//    long tours, each showing a different part of the level, are kept.
+//    long tours, each showing a different part of the level, are kept; of
+//    two about as good, the one that passes a fire, a waterfall or moving
+//    water. The light fires throw counts as light (alive.ts), and in a level
+//    with fires, smoke or mist every second tour heads for one and turns to
+//    it. Routes the level has already are checked again and stay; only one
+//    about as good that passes something alive takes the place of one that
+//    passes nothing, or joins them where there is room.
 //
 // TR4's own flyby paths are checked the same way.
 
@@ -51,6 +57,19 @@ const FRAME_INTERVAL = 0.5;
 const FADE_SKIP = 0.7;
 /** The fastest a made-up route may turn the view, in radians a second (75°). */
 const MAX_SWING = 1.3;
+/** A fire, smoke or mist is seen from this near, in squares, and moving water from this near. */
+const FIRE_IN_SIGHT = 8;
+const WATER_IN_SIGHT = 14;
+/** How far from the middle of the view a fire may be, as slopes: what a phone held either way shows, and the least share of the sight lines that has to end on moving water. */
+const FIRE_ACROSS = 0.7;
+const FIRE_UPWARD = 0.36;
+const WATER_SHARE = 0.08;
+/** A route passes them when it shows them for this long, in seconds, and then counts for this much more. */
+const ALIVE_SECONDS = 3;
+const ALIVE = 1.1;
+/** One tour in this many heads for a fire, smoke or mist, where there is any, and looking at one counts for this much there. */
+const PAST_FIRES = 2;
+const FIRE_LOOK = 0.3;
 /** Degrees a second a scripted flyby may usually pan. */
 const CALM_PAN = 90;
 
@@ -64,6 +83,8 @@ export interface PlanOptions {
     keep?: number;
     /** Whether the background draws a sky where there is no geometry. */
     sky?: boolean;
+    /** The routes the level has already. */
+    known?: readonly RouteData[];
 }
 
 export interface FrameCheck {
@@ -72,12 +93,20 @@ export interface FrameCheck {
     score: number;
     /** Why the view is unfit to show, or null. */
     fault: 'wall' | 'void' | 'hole' | 'dark' | 'sky' | 'stall' | 'swing' | 'hidden' | 'dull' | null;
+    /** It shows a fire, smoke or mist. */
+    fire: boolean;
+    /** It shows moving water. */
+    water: boolean;
 }
 
 export interface PlannedRoute {
     route: RouteData;
     score: number;
     duration: number;
+    /** What it passes that is alive: a fire, smoke or mist, or moving water. */
+    alive: 'fire' | 'water' | null;
+    /** The level had it already. */
+    known: boolean;
 }
 
 interface CameraSpot {
@@ -236,7 +265,7 @@ function segmentClear(world: World, a: Point, b: Point, clearance: number): bool
 
 // ---------------------------------------------------------------- views
 
-const HIT: RayHit = { distance: 0, triangle: -1, leak: false, screen: Infinity };
+const HIT: RayHit = { distance: 0, triangle: -1, leak: false, screen: Infinity, water: Infinity };
 
 export interface Fog {
     near: number;
@@ -301,6 +330,10 @@ export interface ViewCheck {
     hidden: number;
     /** A triangle seen through a hole, for finding what makes it. */
     hole: number;
+    /** It shows a fire, smoke or mist. */
+    fire: boolean;
+    /** It shows moving water. */
+    water: boolean;
 }
 
 const forward = new THREE.Vector3();
@@ -308,6 +341,37 @@ const right = new THREE.Vector3();
 const up = new THREE.Vector3();
 const direction = new THREE.Vector3();
 const depths: number[] = [];
+
+/** The fires, smoke and mist to be seen from a point, for a camera that turns to them. */
+function firesAround(world: World, from: Point): { x: number; z: number }[] {
+    return world.alive.filter((place) => {
+        const [dx, dy, dz] = [place.x - from.x, place.y - 200 - from.y, place.z - from.z];
+        const across = Math.hypot(dx, dz);
+        const distance = Math.hypot(across, dy);
+        if (distance > FIRE_IN_SIGHT * SQUARE || across < 1.2 * SQUARE || Math.abs(dy) > FIRE_UPWARD * across) return false;
+        world.raycast(from.x, from.y, from.z, dx / distance, dy / distance, dz / distance, distance, HIT);
+        return HIT.distance > distance - 300;
+    });
+}
+
+/** Whether something burns, smokes or sprays in the view checked last, near enough and with nothing in front. */
+function showsFire(world: World, ox: number, oy: number, oz: number, visible: Set<number> | null): boolean {
+    return world.alive.some(({ room, x, y, z }) => {
+        if (visible !== null && !visible.has(room)) return false;
+        // A little over the ground, where the flames and the mist are.
+        const [dx, dy, dz] = [x - ox, y - 200 - oy, z - oz];
+        const distance = Math.hypot(dx, dy, dz);
+        if (distance > FIRE_IN_SIGHT * SQUARE || distance < 1) return false;
+        // The files' y and z point the other way from the camera's.
+        const ahead = dx * forward.x - dy * forward.y - dz * forward.z;
+        if (ahead <= 0) return false;
+        if (Math.abs(dx * right.x - dy * right.y - dz * right.z) > FIRE_ACROSS * ahead) return false;
+        if (Math.abs(dx * up.x - dy * up.y - dz * up.z) > FIRE_UPWARD * ahead) return false;
+        // What it stands on or hangs from may hide its very middle.
+        world.raycast(ox, oy, oz, dx / distance, dy / distance, dz / distance, distance, HIT);
+        return HIT.distance > distance - 300;
+    });
+}
 
 /** Checks the view from a camera position (three.js units) turned by `q`. */
 export function checkView(
@@ -338,6 +402,7 @@ export function checkView(
     let screens = 0;
     let black = 0;
     let hidden = 0;
+    let water = 0;
     depths.length = 0;
     const textures = new Set<number>();
     const uses = new Map<number, number>();
@@ -351,6 +416,7 @@ export function checkView(
                 hole = world.lastBack;
             }
             if (HIT.screen < 0.6 * SQUARE) screens++;
+            if (HIT.water < WATER_IN_SIGHT * SQUARE) water++;
             if (HIT.triangle < 0) {
                 if (direction.y > -0.05) {
                     // Sky, or a night sky where the level draws none.
@@ -439,6 +505,8 @@ export function checkView(
         screens: screens / rays,
         hidden: hidden / rays,
         hole,
+        fire: showsFire(world, ox, oy, oz, visible),
+        water: water / rays >= WATER_SHARE,
     };
 }
 
@@ -506,9 +574,16 @@ export function checkFrames(route: RouteData, world: World, fog: Fog, sky: boole
         last.copy(position);
         lastTime = time;
         count(`frame:${view.fault ?? 'ok'}`);
-        frames.push({ time, score: view.score, fault: view.fault });
+        frames.push({ time, score: view.score, fault: view.fault, fire: view.fire, water: view.water });
     }
     return frames;
+}
+
+/** What a flight shows that is alive, for long enough to be seen; fires, the rarer, first. */
+export function passesAlive(frames: readonly FrameCheck[]): PlannedRoute['alive'] {
+    const least = ALIVE_SECONDS / FRAME_INTERVAL;
+    if (frames.filter((frame) => frame.fire).length >= least) return 'fire';
+    return frames.filter((frame) => frame.fire || frame.water).length >= least ? 'water' : null;
 }
 
 // ---------------------------------------------------------------- tours
@@ -616,11 +691,17 @@ function weightedPick<T>(items: readonly T[], weight: (item: T) => number, rando
 }
 
 /** A walk from spot to spot through several good places, as a list of spots. */
-function tour(spots: CameraSpot[], good: number[], covered: Set<number>, random: () => number): number[] | null {
+function tour(spots: CameraSpot[], good: number[], covered: Set<number>, random: () => number, via: number | null = null): number[] | null {
     // Start where a long tour can go, in a big group of spots, and away
     // from the ground the tours kept so far cover.
     const fresh = (i: number) => (covered.has(spots[i]!.cell) ? 0.4 : 1);
-    const start = weightedPick(good, (i) => spots[i]!.view ** 3 * fresh(i) * (spots[i]!.edges.length >= 2 ? Math.min(1, spots[i]!.groupSize / 150) : 0), random);
+    const near = (a: CameraSpot, b: CameraSpot) => {
+        const distance = Math.hypot(a.x - b.x, a.z - b.z);
+        return a.group === b.group && distance >= 6 * SQUARE && distance <= 22 * SQUARE;
+    };
+    // A tour by way of a spot starts a leg away from it.
+    const starts = via === null ? good : good.filter((i) => near(spots[i]!, spots[via]!));
+    const start = weightedPick(starts, (i) => spots[i]!.view ** 3 * fresh(i) * (spots[i]!.edges.length >= 2 ? Math.min(1, spots[i]!.groupSize / 150) : 0), random);
     if (start === undefined) return null;
     const wanted = (26 + random() * 18) * SQUARE;
     const way = [start];
@@ -636,7 +717,7 @@ function tour(spots: CameraSpot[], good: number[], covered: Set<number>, random:
         const back = spots[way[Math.max(0, way.length - 4)]!]!;
         const span = Math.hypot(end.x - back.x, end.z - back.z);
         const heading = span > 0 ? { x: (end.x - back.x) / span, z: (end.z - back.z) / span } : null;
-        const goals = good.filter((i) => {
+        const goals = leg === 0 && via !== null ? [via] : good.filter((i) => {
             const spot = spots[i]!;
             if (spot.group !== end.group) return false;
             const distance = Math.hypot(spot.x - end.x, spot.z - end.z);
@@ -741,7 +822,7 @@ const TURN_SPREAD = 2600;
  * with a little preference for looking where it goes, smoothed along the
  * path so the camera turns slowly. Positive turns left.
  */
-function lookOffsets(world: World, points: Point[], fog: Fog): number[] {
+function lookOffsets(world: World, points: Point[], fog: Fog, pastFires: boolean): number[] {
     const curve = new THREE.CatmullRomCurve3(points.map((p) => new THREE.Vector3(p.x * UNIT, -p.y * UNIT, -p.z * UNIT)), false, 'centripetal');
     const last = points.length - 1;
     const tangent = new THREE.Vector3();
@@ -759,6 +840,7 @@ function lookOffsets(world: World, points: Point[], fog: Fog): number[] {
         if (tangent.lengthSq() === 0) tangent.set(0, 0, -1);
         tangent.normalize();
         const p = points[i]!;
+        const fires = pastFires ? firesAround(world, p) : [];
         let bestScore = -Infinity;
         let bestTurn = 0;
         for (const turn of TURNS) {
@@ -781,6 +863,12 @@ function lookOffsets(world: World, points: Point[], fog: Fog): number[] {
                 score += 0.6 * Math.min(depth / 8, 1) + 0.4 * Math.min(world.brightness[HIT.triangle]! * (1 - fogAt(fog, depth)) / 0.5, 1);
             }
             score = score / 4 - (blocked ? 0.4 : 0) - 0.08 * Math.abs(turn);
+            // In the middle half of the view.
+            const seen = fires.some((fire) => {
+                const [dx, dz] = [fire.x - p.x, p.z - fire.z];
+                return (dx * direction.x + dz * direction.z) / Math.hypot(dx, dz) > 0.9;
+            });
+            if (seen) score += FIRE_LOOK;
             if (score > bestScore) {
                 bestScore = score;
                 bestTurn = turn;
@@ -910,6 +998,12 @@ function count(what: string, by = 1): void {
 const MIN_SECONDS = 24;
 const SHORT_SECONDS = 18;
 
+/** How good a tour is: as its views are on average, and a little better when it is long. */
+function tourScore(frames: readonly FrameCheck[], duration: number): number {
+    const mean = frames.reduce((sum, f) => sum + f.score, 0) / Math.max(frames.length, 1);
+    return mean * (0.85 + 0.15 * Math.min(duration / 45, 1));
+}
+
 /**
  * Flies a candidate path and cuts it down to its stretches that are roomy
  * and show nothing wrong, each long enough to keep. Returns those routes
@@ -923,6 +1017,7 @@ function finish(
     sky: boolean,
     shortest: number,
     visibility: readonly RoomVisibility[],
+    pastFires = false,
     depth = 0,
 ): PlannedRoute[] {
     const points = path;
@@ -939,9 +1034,9 @@ function finish(
     const whole = stretches[0]!;
     if (stretches.length > 1 || whole.from > 0 || whole.to < whole.length) {
         const scale = pathLength(points) / whole.length;
-        return stretches.flatMap((s) => finish(world, thin(cut(points, s.from * scale, s.to * scale), 160), rooms, fog, sky, shortest, visibility, depth + 1));
+        return stretches.flatMap((s) => finish(world, thin(cut(points, s.from * scale, s.to * scale), 160), rooms, fog, sky, shortest, visibility, pastFires, depth + 1));
     }
-    const route = toRoute(points, rooms, lookOffsets(world, points, fog));
+    const route = toRoute(points, rooms, lookOffsets(world, points, fog, pastFires));
     const frames = checkFrames(route, world, fog, sky, visibility);
     const player = createPlayer(route, BASE_SPEED);
     const duration = player.duration;
@@ -952,8 +1047,7 @@ function finish(
     }
     if (runs.length === 1 && runs[0]![0] === 0 && runs[0]![1] === frames.length - 1) {
         if (duration < shortest) return [];
-        const mean = frames.reduce((sum, f) => sum + f.score, 0) / Math.max(frames.length, 1);
-        return [{ route, score: mean * (0.85 + 0.15 * Math.min(duration / 45, 1)), duration }];
+        return [{ route, score: tourScore(frames, duration), duration, alive: passesAlive(frames), known: false }];
     }
     // Keep each good stretch: from just before its first good view to just
     // after its last.
@@ -963,7 +1057,7 @@ function finish(
         const t1 = last === frames.length - 1 ? duration : frames[last]!.time + FRAME_INTERVAL / 2;
         if (t1 - t0 < shortest) return [];
         const part = thin(cut(points, player.distanceAt!(t0) * scale, player.distanceAt!(t1) * scale), 160);
-        return finish(world, part, rooms, fog, sky, shortest, visibility, depth + 1);
+        return finish(world, part, rooms, fog, sky, shortest, visibility, pastFires, depth + 1);
     });
 }
 
@@ -990,6 +1084,102 @@ export interface LevelPlan {
     stats: Record<string, number>;
     /** How long planning took, in milliseconds, by step. */
     timing: Record<string, number>;
+}
+
+/** A route with the ground and the rooms it shows. */
+interface Shown {
+    c: PlannedRoute;
+    cells: Set<number>;
+    rooms: Set<number>;
+}
+
+/** How much of what a route shows the others show already, 0–1, or null when it is too much for both to be kept. */
+function shared(entry: Shown, others: readonly Shown[]): number | null {
+    let cells = 0;
+    let rooms = 0;
+    for (const other of others) {
+        cells = Math.max(cells, overlap(entry.cells, other.cells));
+        rooms = Math.max(rooms, overlap(entry.rooms, other.rooms));
+    }
+    return cells > 0.4 || rooms > 0.6 ? null : Math.max(cells, rooms);
+}
+
+/**
+ * The best routes, each showing a different part of the level: picked
+ * one at a time, each candidate's score discounted by how much of it the
+ * routes picked so far already show, and raised when it passes something
+ * alive. Long ones first when there are enough of them. A level that has
+ * routes keeps them, and only what passes something alive joins them.
+ */
+export function chooseRoutes(candidates: readonly PlannedRoute[], keep: number): PlannedRoute[] {
+    // Only routes nearly as good as the level's best: levels differ in how
+    // much they have to show, so the bar is the level's own.
+    const bar = candidates.reduce((most, c) => Math.max(most, c.score), 0) * 0.8;
+    const shown = (c: PlannedRoute): Shown => ({ c, cells: cellsOf(c.route), rooms: new Set(c.route.rooms) });
+    const ranked = candidates.filter((c) => c.score >= bar && !c.known).sort((a, b) => b.score - a.score).map(shown);
+    const known = candidates.filter((c) => c.known).map(shown);
+    if (known.length > 0) return joined(known, ranked.filter((entry) => entry.c.alive !== null), keep).map((entry) => entry.c);
+    const chosen: Shown[] = [];
+    for (const minimum of [MIN_SECONDS, SHORT_SECONDS]) {
+        const pool = ranked.filter((entry) => entry.c.duration >= minimum && !chosen.includes(entry));
+        while (chosen.length < keep) {
+            let best: Shown | null = null;
+            let bestValue = -Infinity;
+            for (const entry of pool) {
+                const share = shared(entry, chosen);
+                if (share === null) continue;
+                const value = entry.c.score * (entry.c.alive !== null ? ALIVE : 1) * (1 - 0.6 * share);
+                if (value > bestValue) {
+                    best = entry;
+                    bestValue = value;
+                }
+            }
+            if (best === null) break;
+            chosen.push(best);
+            pool.splice(pool.indexOf(best), 1);
+        }
+        if (chosen.length >= Math.min(keep, 3)) break;
+    }
+    return chosen.map((entry) => entry.c);
+}
+
+/**
+ * The routes a level has, with the ones that pass something alive: each
+ * joins where there is room for it, or else takes the place of one about as
+ * good that passes nothing. No route goes without another in its place.
+ */
+function joined(known: readonly Shown[], alive: readonly Shown[], keep: number): Shown[] {
+    const chosen = [...known];
+    // Fires are rarer than water: they go first.
+    for (const kind of ['fire', 'water'] as const) {
+        const pool = alive.filter((entry) => entry.c.alive === kind);
+        for (;;) {
+            let best: { entry: Shown; place: number } | null = null;
+            let bestValue = -Infinity;
+            for (const entry of pool) {
+                if (chosen.includes(entry)) continue;
+                const { score, duration } = entry.c;
+                const least = chosen.length < 3 ? SHORT_SECONDS : MIN_SECONDS;
+                const free = chosen.length < keep && duration >= least ? shared(entry, chosen) : null;
+                if (free !== null) {
+                    // Joining beats taking a place.
+                    const value = 1 + score * (1 - 0.6 * free);
+                    if (value > bestValue) [best, bestValue] = [{ entry, place: chosen.length }, value];
+                    continue;
+                }
+                for (const [place, { c }] of chosen.entries()) {
+                    if (c.alive !== null || score * ALIVE < c.score || duration < Math.min(MIN_SECONDS, c.duration)) continue;
+                    const share = shared(entry, chosen.filter((_, i) => i !== place));
+                    // Of the places it could take, the one of the weakest.
+                    const value = share === null ? -Infinity : score * (1 - 0.6 * share) - 0.1 * c.score;
+                    if (value > bestValue) [best, bestValue] = [{ entry, place }, value];
+                }
+            }
+            if (best === null) break;
+            chosen[best.place] = best.entry;
+        }
+    }
+    return chosen;
 }
 
 export function planRoutes(level: Level, options: PlanOptions = {}): LevelPlan {
@@ -1047,6 +1237,8 @@ export function planRoutes(level: Level, options: PlanOptions = {}): LevelPlan {
     const views = connected.map((i) => spots[i]!.view).sort((a, b) => a - b);
     const cutoff = views[Math.floor(views.length * 0.7)] ?? 0;
     const good = connected.filter((i) => spots[i]!.view >= cutoff);
+    const atFires = world.alive.length === 0 ? [] : connected.filter((i) => firesAround(world, spots[i]!).length > 0);
+    count('spots:fire', atFires.length);
 
     const rejected: RouteData[] = [];
     const candidates: PlannedRoute[] = [];
@@ -1055,7 +1247,8 @@ export function planRoutes(level: Level, options: PlanOptions = {}): LevelPlan {
     for (let attempt = 0; attempt < attempts; attempt++) {
         if (options.budget !== undefined && performance.now() - toursStarted > options.budget && candidates.length >= keep) break;
         if (options.budget !== undefined && performance.now() - toursStarted > options.budget * 2) break;
-        const way = tour(spots, good, covered, random);
+        const via = attempt % PAST_FIRES === PAST_FIRES - 1 ? (weightedPick(atFires, (i) => spots[i]!.view ** 2, random) ?? null) : null;
+        const way = tour(spots, good, covered, random, via);
         if (way === null) {
             count('tour:none');
             continue;
@@ -1063,7 +1256,7 @@ export function planRoutes(level: Level, options: PlanOptions = {}): LevelPlan {
         const points = way.map((i) => ({ x: spots[i]!.x, y: spots[i]!.y, z: spots[i]!.z }));
         const path = thin(smooth(world, subdivide(pullTaut(world, points), 320), 30), 160);
         const rooms = [...new Set(way.map((i) => spots[i]!.room))];
-        const planned = finish(world, path, rooms, fog, sky, SHORT_SECONDS, visibility);
+        const planned = finish(world, path, rooms, fog, sky, SHORT_SECONDS, visibility, via !== null);
         if (planned.length === 0 && rejected.length < 8) rejected.push(toRoute(path, rooms));
         for (const route of planned) {
             candidates.push(route);
@@ -1072,6 +1265,19 @@ export function planRoutes(level: Level, options: PlanOptions = {}): LevelPlan {
         count(planned.length === 0 ? 'tour:rejected' : 'tour:kept');
     }
     lap('tours');
+
+    // The tours the level has already, where they still hold up.
+    const known = new Set((options.known ?? []).map((route) => route.points.join()));
+    for (const route of options.known ?? []) {
+        if (route.kind !== 'generated') continue;
+        const frames = checkFrames(route, world, fog, sky, visibility);
+        if (frames.some((f) => f.fault !== null)) {
+            count('known:faults');
+            continue;
+        }
+        const { duration } = createPlayer(route, BASE_SPEED);
+        candidates.push({ route, score: tourScore(frames, duration), duration, alive: passesAlive(frames), known: true });
+    }
 
     // TR4's own paths, where they hold up.
     for (const scripted of scriptedRoutes(level)) {
@@ -1118,48 +1324,11 @@ export function planRoutes(level: Level, options: PlanOptions = {}): LevelPlan {
         const mean = frames.reduce((sum, f) => sum + f.score, 0) / Math.max(frames.length, 1);
         // The game's own paths were made to show the level: they rank a little higher.
         count('scripted:kept');
-        candidates.push({ route, score: mean * 1.1, duration: player.duration });
+        candidates.push({ route, score: mean * 1.1, duration: player.duration, alive: passesAlive(frames), known: known.has(route.points.map((n) => Math.round(n * 10000) / 10000).join()) });
     }
     lap('scripted');
 
-    // The best routes, each showing a different part of the level: picked
-    // one at a time, each candidate's score discounted by how much of it the
-    // routes picked so far already show. Long ones first when there are
-    // enough of them.
-    candidates.sort((a, b) => b.score - a.score);
-    // Only routes nearly as good as the level's best: levels differ in how
-    // much they have to show, so the bar is the level's own.
-    const bar = (candidates[0]?.score ?? 0) * 0.8;
-    const chosen: PlannedRoute[] = [];
-    const shown: { cells: Set<number>; rooms: Set<number> }[] = [];
-    for (const minimum of [MIN_SECONDS, SHORT_SECONDS]) {
-        const pool = candidates
-            .filter((c) => c.duration >= minimum && c.score >= bar && !chosen.includes(c))
-            .map((c) => ({ c, cells: cellsOf(c.route), rooms: new Set(c.route.rooms) }));
-        while (chosen.length < keep) {
-            let best: (typeof pool)[number] | null = null;
-            let bestValue = -Infinity;
-            for (const entry of pool) {
-                let cells = 0;
-                let rooms = 0;
-                for (const other of shown) {
-                    cells = Math.max(cells, overlap(entry.cells, other.cells));
-                    rooms = Math.max(rooms, overlap(entry.rooms, other.rooms));
-                }
-                if (cells > 0.4 || rooms > 0.6) continue;
-                const value = entry.c.score * (1 - 0.6 * Math.max(cells, rooms));
-                if (value > bestValue) {
-                    best = entry;
-                    bestValue = value;
-                }
-            }
-            if (best === null) break;
-            chosen.push(best.c);
-            shown.push({ cells: best.cells, rooms: best.rooms });
-            pool.splice(pool.indexOf(best), 1);
-        }
-        if (chosen.length >= Math.min(keep, 3)) break;
-    }
+    const chosen = chooseRoutes(candidates, keep);
     lap('choose');
     return Object.assign({ routes: chosen, timing, stats: STATS, rejected }, (options as { debugSpots?: boolean }).debugSpots ? { spots, candidates } : {});
 }

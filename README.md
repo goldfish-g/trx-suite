@@ -44,9 +44,12 @@ menu, store sign-in and offline support.
   cull from there): a wall up close or filling the view, grazing a wall,
   darkness, nothing but sky, the void past the edge of the level or a hole
   in it, a stall or a whip-pan; the tour is cut to its good stretches.
-  TR4's own flyby paths are checked the same way. The official levels'
-  routes are planned ahead (`node scripts/plan-flybys.mjs`, into
-  `src/flyby/planned/`) and ship with the app; a file that differs is
+  What is dark counts the light the fires throw (`alive.ts`), and of two
+  tours about as good the one that passes a fire, a waterfall or moving
+  water wins. TR4's own flyby paths are checked the same way. The official
+  levels' routes are planned ahead (`node scripts/plan-flybys.mjs`, into
+  `src/flyby/planned/`) and ship with the app; planning again keeps the ones
+  that hold up unless a new one is better. A file that differs is
   planned on the spot, and a level with nothing worth showing is skipped.
   `src/flyby/route/planned.test.ts` flies every shipped route against its
   level for room, faults and jolts.

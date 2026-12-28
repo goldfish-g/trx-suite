@@ -285,6 +285,11 @@ export function findLamps(level: Level): Lamp[] {
     return lamps;
 }
 
+/** As bright as light that comes and goes can make a corner, where 1 shows its texture as it is. */
+export function brightestLight(engine: number): number {
+    return engine === 3 ? 1 : 2;
+}
+
 /** How many lamps light a corner at most. Up to eight reach one, but what the others give is not to be seen. */
 const LAMPS_A_CORNER = 4;
 /** What lampsAt gives where no lamp reaches. */

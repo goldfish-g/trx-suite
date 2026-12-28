@@ -3,12 +3,14 @@
 // the app to ship (src/flyby/planned.ts). Run it after changing the route
 // planner, or when the catalog's game files change:
 //
-//   node scripts/plan-flybys.mjs [--jobs 8] [--attempts 1000] [--only tr1,tr4/karnak1.tr4]
+//   node scripts/plan-flybys.mjs [--jobs 8] [--attempts 1000] [--only tr1,tr4/karnak1.tr4] [--fresh]
 //
+// The routes the app ships already stay, unless new ones are better;
+// --fresh plans as if there were none.
 // Levels are planned in parallel, in child processes of this script.
 
 import { fork } from 'node:child_process';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { availableParallelism } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -61,6 +63,13 @@ if (process.env.PLAN_FLYBYS_CHILD) {
         return only.some((item) => item === job.mod || item.toLowerCase() === `${job.mod}/${file}`);
     };
     jobs = jobs.filter(wanted);
+    if (!process.argv.includes('--fresh')) {
+        for (const mod of new Set(jobs.map((job) => job.mod))) {
+            const path = join(root, `src/flyby/planned/${mod}.json`);
+            const { levels } = existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) : { levels: {} };
+            for (const job of jobs) if (job.mod === mod) job.known = levels[job.path.slice(job.path.lastIndexOf('/') + 1).toLowerCase()];
+        }
+    }
     console.log(`Planning ${jobs.length} levels in ${jobsCount} processes, ${attempts} tours each.`);
 
     const results = new Map(); // mod -> Map(file -> stored)

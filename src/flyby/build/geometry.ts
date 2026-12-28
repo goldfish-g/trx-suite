@@ -231,7 +231,7 @@ class ChunkBuilder {
 }
 
 /** Where each corner of a room faces: the middle between the faces that meet there. */
-function cornerNormals(room: Room, points: readonly Vector3[]): Vector3[] {
+export function cornerNormals(room: Room, points: readonly Vector3[]): Vector3[] {
     const normals = points.map(() => new Vector3());
     for (const face of [...room.quads, ...room.triangles]) {
         const [a, b, c] = face.vertices.map((vertex) => points[vertex]);

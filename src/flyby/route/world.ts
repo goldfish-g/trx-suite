@@ -9,9 +9,11 @@
 
 import { Matrix4, Vector3 } from 'three';
 import { poseMoveable } from '../../../shared/level/pose.ts';
-import type { Face, Level, Mesh, Room, Shade } from '../../../shared/level/types.ts';
-import { flippedRooms } from '../build/geometry';
+import { ROOM_WATER, type Face, type Level, type Mesh, type Room, type Shade } from '../../../shared/level/types.ts';
+import { cornerNormals, flippedRooms } from '../build/geometry';
 import { cornerLight } from '../build/light';
+import { MovingTextures, roomWave, STILL } from '../build/live';
+import { Alive, type AlivePlace } from './alive';
 
 /** The camera may not pass the triangle. */
 export const SOLID = 1;
@@ -21,6 +23,8 @@ export const OPAQUE = 2;
 export const DOUBLE_SIDED = 4;
 /** The triangle belongs to a static mesh or an object, not to a room. */
 export const DETAIL = 8;
+/** The triangle is moving water: a waterfall, a surface that ripples, a floor the water shimmers on. Anything else whose texture moves (lava) counts too. */
+export const WATER = 16;
 
 const LARA = 0;
 /** Objects drawn around the camera instead of in the level. */
@@ -46,6 +50,8 @@ export interface RayHit {
     leak: boolean;
     /** Distance to the nearest see-through face (grille, window, leaves) before that, or Infinity. */
     screen: number;
+    /** Distance to the nearest moving water it shows, with or without something behind, or Infinity. */
+    water: number;
 }
 
 export class World {
@@ -65,6 +71,8 @@ export class World {
     readonly owners: Int32Array;
     /** The room each triangle is drawn with: the background draws only rooms seen through doorways. */
     readonly rooms: Int32Array;
+    /** Where the level burns, smokes or sprays. */
+    readonly alive: readonly AlivePlace[];
     /** The back face the last ray met before what it shows, or -1: for finding holes. */
     lastBack = -1;
 
@@ -75,7 +83,8 @@ export class World {
     private readonly nodeCount: Int32Array;
     private readonly order: Int32Array;
 
-    constructor(triangles: TriangleList, hasSky: boolean) {
+    constructor(triangles: TriangleList, hasSky: boolean, alive: readonly AlivePlace[] = []) {
+        this.alive = alive;
         this.count = triangles.flags.length;
         this.corners = Float32Array.from(triangles.corners);
         this.flags = Uint8Array.from(triangles.flags);
@@ -162,6 +171,7 @@ export class World {
         let backT = Infinity;
         let screenT = Infinity;
         let backTri = -1;
+        let waterT = Infinity;
         const ix = 1 / dx;
         const iy = 1 / dy;
         const iz = 1 / dz;
@@ -199,6 +209,7 @@ export class World {
                     if (hit <= 0 || hit >= bestT) continue;
                     if ((flags & OPAQUE) === 0) {
                         if (hit < screenT) screenT = hit;
+                        if ((flags & WATER) !== 0 && hit < waterT) waterT = hit;
                         continue;
                     }
                     const facing = dx * this.normals[t * 3]! + dy * this.normals[t * 3 + 1]! + dz * this.normals[t * 3 + 2]!;
@@ -221,6 +232,7 @@ export class World {
         out.leak = backT < bestT;
         this.lastBack = out.leak ? backTri : -1;
         out.screen = screenT < bestT ? screenT : Infinity;
+        out.water = waterT < bestT ? waterT : bestTri >= 0 && (this.flags[bestTri]! & WATER) !== 0 ? bestT : Infinity;
         return out;
     }
 }
@@ -469,11 +481,15 @@ class Collector implements TriangleList {
     rooms: number[] = [];
     owner = 0;
     room = 0;
+    /** Whether a corner of what is added now moves or shimmers with the water. */
+    ripples: (vertex: number) => boolean = () => false;
 
     private readonly looks: TextureLook[];
+    private readonly moving: MovingTextures;
 
-    constructor(looks: TextureLook[]) {
+    constructor(looks: TextureLook[], moving: MovingTextures) {
         this.looks = looks;
+        this.moving = moving;
     }
 
     face(face: Face, point: (vertex: number) => readonly [number, number, number], light: (vertex: number) => number, extra: number, blend: boolean): void {
@@ -485,6 +501,7 @@ class Collector implements TriangleList {
         if (extra & PASS) flags &= ~SOLID;
         flags &= ~PASS;
         const v = face.vertices;
+        if (v.some(this.ripples) || this.moving.turn(face.texture, v.length) !== null) flags |= WATER;
         const triangles = v.length === 4 ? [[0, 1, 2], [0, 2, 3]] : [[0, 1, 2]];
         for (const [a, b, c] of triangles) {
             for (const corner of [a!, b!, c!]) this.corners.push(...point(v[corner]!));
@@ -504,7 +521,7 @@ function shadeValue(shade: readonly number[]): number {
     return (shade[0]! + shade[1]! + shade[2]!) / 3;
 }
 
-function addMesh(collector: Collector, level: Level, mesh: Mesh, matrix: Matrix4, placed: Shade | null, light: number, extra: number): void {
+function addMesh(collector: Collector, level: Level, mesh: Mesh, matrix: Matrix4, placed: Shade | null, light: number, extra: number, alive: Alive): void {
     if (mesh.empty) return;
     const scratch = new Vector3();
     const points = mesh.vertices.map((v) => toFile(scratch.set(v.x / 1024, -v.y / 1024, -v.z / 1024).applyMatrix4(matrix)));
@@ -521,7 +538,7 @@ function addMesh(collector: Collector, level: Level, mesh: Mesh, matrix: Matrix4
         normal.set(n.x, -n.y, -n.z).applyMatrix4(normalMatrix).normalize();
         return light * (0.7 + 0.45 * Math.max(0, normal.dot(LAMP)));
     });
-    const lightOf = (i: number) => lights[i] ?? light;
+    const lightOf = (i: number) => alive.lit(lights[i] ?? light, ...point(i));
     for (const face of [...mesh.quads, ...mesh.triangles]) {
         collector.face(face, point, lightOf, extra, level.engine === 4 && (face.effects & 1) !== 0);
     }
@@ -546,24 +563,34 @@ function roomLightAt(room: Room | undefined, x: number, y: number, z: number): n
 
 export function buildWorld(level: Level, sky?: boolean): World {
     const looks = textureLooks(level);
-    const collector = new Collector(looks);
+    // Whether TR4's script lets the first runs slide or not, they move.
+    const collector = new Collector(looks, new MovingTextures(level, true));
     const flipped = flippedRooms(level);
+    const alive = new Alive(level, flipped);
+    /** Up to TR3 all of a room under water sways and shimmers; TR4's corners say for themselves. */
+    const wet = (room: Room | undefined) => level.engine <= 3 && room !== undefined && (room.flags & ROOM_WATER) !== 0;
     for (const room of level.rooms) {
         if (flipped.has(room.index)) continue;
+        const under = wet(room);
         const point = (i: number) => {
             const v = room.vertices[i] ?? room.vertices[0]!;
             return [v.x, v.y, v.z] as const;
         };
-        const light = (i: number) => shadeValue((room.vertices[i] ?? room.vertices[0]!).shade);
+        const normals = level.engine === 4 ? cornerNormals(room, room.vertices.map((v) => new Vector3(v.x, v.y, v.z))) : null;
+        const lights = room.vertices.map((v, i) => alive.lit(shadeValue(v.shade), v.x, v.y, v.z, normals?.[i]));
+        const light = (i: number) => lights[i] ?? lights[0]!;
+        const waves = room.vertices.map((v) => level.engine >= 3 && roomWave(level.engine, v.attributes, room.waterScheme, v.x, v.y, v.z) !== STILL);
+        collector.ripples = (i) => under || waves[i] === true;
         collector.owner = room.index;
         collector.room = room.index;
         for (const face of [...room.quads, ...room.triangles]) collector.face(face, point, light, 0, false);
+        collector.ripples = () => under;
         for (const placed of room.statics) {
             const def = level.statics.get(placed.objectId);
             const mesh = def === undefined ? undefined : level.meshes[def.mesh];
             if (mesh === undefined) continue;
             collector.owner = 100000 + placed.objectId;
-            addMesh(collector, level, mesh, yawMatrix(placed.x, placed.y, placed.z, placed.rotation), placed.shade, shadeValue(placed.shade), DETAIL);
+            addMesh(collector, level, mesh, yawMatrix(placed.x, placed.y, placed.z, placed.rotation), placed.shade, shadeValue(placed.shade), DETAIL, alive);
         }
     }
     const passable = new Set(PASSABLE[level.engine] ?? []);
@@ -578,11 +605,13 @@ export function buildWorld(level: Level, sky?: boolean): World {
         const extra = DETAIL | (passable.has(item.objectId) ? PASS : 0);
         collector.owner = 200000 + item.objectId;
         collector.room = item.room;
+        const under = wet(level.rooms[item.room]);
+        collector.ripples = () => under;
         for (let i = 0; i < def.meshCount; i++) {
             const mesh = level.meshes[def.firstMesh + i];
-            if (mesh !== undefined) addMesh(collector, level, mesh, new Matrix4().fromArray(matrices[i]!), item.shade, light, extra);
+            if (mesh !== undefined) addMesh(collector, level, mesh, new Matrix4().fromArray(matrices[i]!), item.shade, light, extra, alive);
         }
     }
     const skybox = SKYBOX[level.engine];
-    return new World(collector, sky ?? ((level.engine === 2 || level.engine === 3) && skybox !== undefined && level.moveables.has(skybox)));
+    return new World(collector, sky ?? ((level.engine === 2 || level.engine === 3) && skybox !== undefined && level.moveables.has(skybox)), alive.places);
 }

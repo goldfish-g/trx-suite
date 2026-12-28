@@ -5,7 +5,7 @@
 
 import * as THREE from 'three';
 import { CLOUD_LENGTH, UNIT, WATER_TINT, type LevelScene, type SceneChunk } from './build/geometry';
-import { isAlive, MOST_LAMPS, SLIDE_PERIODS, TABLE_WIDTH } from './build/live';
+import { brightestLight, isAlive, MOST_LAMPS, SLIDE_PERIODS, TABLE_WIDTH } from './build/live';
 import { FRAMES_PER_SECOND, LampClock, roomFlicker, roomPulse, slideOffset, textureStep, waverPixels, waveTurn } from './clock';
 import type { PreparedLevel, RouteData } from './prepare';
 import { CameraAim, createPlayer, type RoutePlayer } from './route/player';
@@ -169,7 +169,7 @@ function liveUniforms(engine: number, corners: THREE.DataTexture, lamps: number)
         uTurn: { value: 0 },
         uWaterTint: { value: new THREE.Vector3(...WATER_TINT) },
         // TR3 never lights a texture above its own brightness; the others go up to twice that.
-        uBrightest: { value: engine === 3 ? 1 : 2 },
+        uBrightest: { value: brightestLight(engine) },
         uRoomLight: { value: new THREE.Vector2() },
         // Flat lists: three.js packs lists of vectors anew for every material and frame.
         uLamps: { value: new Float32Array(lamps * 4).fill(1) },
