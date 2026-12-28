@@ -10,6 +10,8 @@ import { FRAMES_PER_SECOND, LampClock, roomFlicker, roomPulse, slideOffset, text
 import type { PreparedLevel, RouteData } from './prepare';
 import { CameraAim, createPlayer, type RoutePlayer } from './route/player';
 import { RoomCuller } from './visibility';
+import { OpenAir, Weather, type WeatherKind } from './weather';
+import { WeatherMesh } from './WeatherMesh';
 
 const VERTEX = /* glsl */ `
 in vec3 shade;
@@ -110,12 +112,15 @@ void main() {
 
 export interface FlybyOptions {
     reducedMotion: boolean;
+    /** Rain or snow in the level's open rooms. */
+    weather?: WeatherKind | null;
 }
 
 const SPEED = 1.15; // squares a second
 const FADE_SECONDS = 1.4;
 const BASE_FOV = 78; // horizontal, degrees
 const WATERFALL_SLIDE = -7; // texels a frame, TR4's waterfall objects
+const WEATHER_BEFORE = 90; // frames of rain or snow before the camera arrives
 
 function chunkGeometry(chunk: SceneChunk): THREE.BufferGeometry {
     const geometry = new THREE.BufferGeometry();
@@ -143,8 +148,9 @@ function liveUniforms(engine: number, corners: THREE.DataTexture) {
         // TR3 never lights a texture above its own brightness; the others go up to twice that.
         uBrightest: { value: engine === 3 ? 1 : 2 },
         uRoomLight: { value: new THREE.Vector2() },
-        uLamps: { value: Array.from({ length: MOST_LAMPS }, () => new THREE.Vector4(0, 0, 0, 1)) },
-        uLampColours: { value: Array.from({ length: MOST_LAMPS }, () => new THREE.Vector3()) },
+        // Flat lists: three.js packs lists of vectors anew for every material and frame.
+        uLamps: { value: new Float32Array(MOST_LAMPS * 4).fill(1) },
+        uLampColours: { value: new Float32Array(MOST_LAMPS * 3) },
     };
 }
 
@@ -188,6 +194,9 @@ export class FlybyLayer {
     private readonly lamps: { room: number; clock: LampClock }[];
     /** The rooms water distorts, drawn once more as they are, behind themselves, where the distortion opens cracks. */
     private readonly backings = new Map<number, THREE.Mesh>();
+    private readonly weather: { falling: Weather; drawn: WeatherMesh } | null = null;
+    /** The camera is somewhere new, where it has rained all along. */
+    private arrived = true;
 
     constructor(prepared: PreparedLevel, options: FlybyOptions) {
         const { scene } = prepared;
@@ -203,7 +212,7 @@ export class FlybyLayer {
         this.corners.needsUpdate = true;
         this.moving = liveUniforms(scene.engine, this.corners);
         this.lamps = scene.lamps.map((lamp, i) => {
-            this.moving.uLamps.value[i]!.set(lamp.x * UNIT, -lamp.y * UNIT, -lamp.z * UNIT, 1);
+            this.moving.uLamps.value.set([lamp.x * UNIT, -lamp.y * UNIT, -lamp.z * UNIT], i * 4);
             return { room: lamp.room, clock: new LampClock(lamp.kind, Math.random) };
         });
 
@@ -282,6 +291,11 @@ export class FlybyLayer {
             this.sky = sky;
             this.scene.add(sky);
         }
+        if (options.weather && this.live) {
+            const falling = new Weather(options.weather, new OpenAir(scene.visibility));
+            this.weather = { falling, drawn: new WeatherMesh(falling, this.fade) };
+            this.scene.add(this.weather.drawn.mesh);
+        }
         bounds.getCenter(this.orbitCentre);
         this.nextRoute();
     }
@@ -326,6 +340,7 @@ export class FlybyLayer {
         this.player = createPlayer(route, this.speed);
         this.time = 0;
         this.aim.reset();
+        this.arrived = true;
     }
 
     update(dt: number, aspect: number): void {
@@ -377,6 +392,7 @@ export class FlybyLayer {
         const { moving, live, engine } = this;
         moving.uLive.value = live;
         for (const [room, mesh] of this.backings) mesh.visible = live && this.roomMeshes.get(room)!.visible;
+        if (this.weather !== null) this.weather.drawn.mesh.visible = live;
         if (!live) return;
         const before = Math.floor(this.frames);
         this.frames += dt * FRAMES_PER_SECOND;
@@ -395,15 +411,29 @@ export class FlybyLayer {
                 if (this.roomMeshes.get(room)?.visible !== true) return;
                 clock.step();
                 const { r, g, b, reach } = clock.light;
-                moving.uLamps.value[i]!.w = reach * UNIT;
-                moving.uLampColours.value[i]!.set(r, g, b);
+                moving.uLamps.value[i * 4 + 3] = reach * UNIT;
+                moving.uLampColours.value.set([r, g, b], i * 3);
             });
         }
+        if (this.weather !== null) this.fall(this.weather, Math.floor(this.frames) - before);
+    }
+
+    /** Lets it rain or snow for this many frames more. */
+    private fall({ falling, drawn }: { falling: Weather; drawn: WeatherMesh }, frames: number): void {
+        if (this.arrived) {
+            falling.clear();
+            frames = WEATHER_BEFORE;
+            this.arrived = false;
+        }
+        const { x, y, z } = this.camera.position;
+        for (let i = 0; i < frames; i++) falling.step(x / UNIT, -y / UNIT, -z / UNIT, this.target.y > y);
+        drawn.update(this.frames % 1);
     }
 
     render(renderer: THREE.WebGLRenderer): void {
         const [x, y] = waverPixels(this.engine, renderer.domElement.height);
         this.waver.value.set((2 * x) / renderer.domElement.width, (2 * y) / renderer.domElement.height);
+        this.weather?.drawn.resize(renderer.domElement.width, renderer.domElement.height);
         renderer.render(this.scene, this.camera);
     }
 
@@ -412,5 +442,6 @@ export class FlybyLayer {
         for (const material of this.materials) material.dispose();
         this.texture.dispose();
         this.corners.dispose();
+        this.weather?.drawn.dispose();
     }
 }

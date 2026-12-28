@@ -13,7 +13,7 @@ import { Matrix4, Vector3 } from 'three';
 import { poseMoveable as pose } from '../../../shared/level/pose.ts';
 import type { Face, Level, Mesh, MoveableDef, ObjectTexture, Room, Shade } from '../../../shared/level/types.ts';
 import type { Horizon } from './horizons';
-import { ROOM_LIGHT_FLICKER, ROOM_LIGHT_PULSE, ROOM_WATER } from '../../../shared/level/types.ts';
+import { ROOM_LIGHT_FLICKER, ROOM_LIGHT_PULSE, ROOM_OPEN, ROOM_WATER } from '../../../shared/level/types.ts';
 import { ATTRIBUTE_FIXED, causticWave, findLamps, lampAt, MovingTextures, packFlags, roomWave, STILL, textureCorners, type Lamp, type Wave } from './live';
 
 export const UNIT = 1 / 1024;
@@ -58,6 +58,9 @@ export interface LevelScene {
  */
 export interface RoomVisibility {
     index: number;
+    water: boolean;
+    /** Open to the wind, and so to rain and snow. */
+    open: boolean;
     x: number;
     z: number;
     sectorsX: number;
@@ -405,6 +408,8 @@ export function roomVisibility(level: Level): RoomVisibility[] {
     // camera must never think it is in one.
     return level.rooms.filter((room) => !flipped.has(room.index)).map((room) => ({
         index: room.index,
+        water: (room.flags & ROOM_WATER) !== 0,
+        open: (room.flags & ROOM_OPEN) !== 0,
         x: room.x,
         z: room.z,
         sectorsX: room.sectorsX,
