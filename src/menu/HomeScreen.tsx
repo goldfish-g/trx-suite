@@ -17,6 +17,7 @@ import { pushLayer } from '../input/controller';
 import { useStorageFull } from '../lib/mend';
 import { refreshLibrary, useLibrary } from '../library/store';
 import { applyUpdate, useInstall } from '../pwa/install';
+import { takeEndedGame } from '../play/ended';
 import { cameFromGame } from '../play/pages';
 import { reuniteProfiles } from '../profiles/reunite';
 import { settleProfileEngines } from '../profiles/store';
@@ -536,6 +537,7 @@ export function HomeScreen() {
 
             {/* Over the ring, so a click while the menu is hidden only brings it back. */}
             {flybyOnly ? <div className="home__flyby" aria-hidden="true" onClick={() => setFlybyOnly(false)} /> : null}
+            {full ? null : <EndedGame waiting={starting} />}
             {starting ? <StartScreen onContinue={() => setStarting(false)} /> : null}
             {sheet?.kind === 'game' ? (
                 <GameSheet
@@ -557,6 +559,24 @@ export function HomeScreen() {
                 />
             ) : null}
         </main>
+    );
+}
+
+/** How long the line shows, once the menu does. */
+const ENDED_NOTE_MS = 10_000;
+
+/** One line, once, about a game the browser ended with its page. */
+function EndedGame({ waiting }: { waiting: boolean }) {
+    const [name, setName] = useState(takeEndedGame);
+    useEffect(() => {
+        if (waiting) return;
+        const timer = setTimeout(() => setName(null), ENDED_NOTE_MS);
+        return () => clearTimeout(timer);
+    }, [waiting]);
+    return (
+        <div className="home__note" role="status">
+            {name !== null && <p className="play__note">{name} stopped unexpectedly.</p>}
+        </div>
     );
 }
 

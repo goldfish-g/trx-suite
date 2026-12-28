@@ -4,6 +4,7 @@ import { BrowserRouter, Navigate, Route, Routes, useNavigate } from 'react-route
 import '@fontsource-variable/alegreya/wght.css';
 import '@fontsource-variable/alegreya/wght-italic.css';
 import { installInput } from './input/controller';
+import { lookForEndedGame } from './play/ended';
 import { gameHost, setNavigator } from './play/pages';
 import { registerServiceWorker } from './pwa/install';
 import { keepScreenOn } from './pwa/wakeLock';
@@ -68,6 +69,9 @@ function LeaveFrame() {
     useEffect(() => gameHost()?.close(), []);
     return null;
 }
+
+// The menu tells of a game the browser ended with its page, also where the page would open into that game again.
+if (!framed && (await lookForEndedGame())) history.replaceState(null, '', '/');
 
 createRoot(document.getElementById('root')!).render(
     <StrictMode>

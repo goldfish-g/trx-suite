@@ -11,6 +11,9 @@ import { stopCloudSync } from '../cloud/sync';
 import { redownloadGameData, resumeInterruptedImports } from '../gamedata/imports';
 import { pushLayer } from '../input/controller';
 import { gameOpened } from '../lib/gameOpen';
+import { getGameData } from '../gamedata/store';
+import { getProfile } from '../profiles/store';
+import { gameInFront } from './ended';
 import { closeGame, noteGameShown, offerGameHost, switchGame } from './pages';
 
 /** How long a game waits for a cloud sync under way to end, which could write its saves as it reads them. */
@@ -86,6 +89,21 @@ export function GameHost() {
             }
         };
     }, []);
+
+    // What tells the player at the next start, should the browser end this page.
+    useEffect(() => {
+        let stop: (() => void) | undefined;
+        let over = false;
+        void (async () => {
+            const profile = await getProfile(pathname.slice(pathname.lastIndexOf('/') + 1));
+            const game = profile && (await getGameData(profile.gamedataId));
+            if (game !== undefined && !over) stop = gameInFront(game.name);
+        })();
+        return () => {
+            over = true;
+            stop?.();
+        };
+    }, [pathname]);
 
     // Keys and buttons go to the focused page: the game's.
     useEffect(() => {

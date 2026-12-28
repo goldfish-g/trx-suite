@@ -1467,6 +1467,7 @@ html[data-input='keyboard'] .source__repo:focus {
 
 /* A line over the game, below its touch buttons at the top. Every touch goes through to the game. */
 .play__notes,
+.home__note,
 .storage-full {
     position: absolute;
     top: calc(44px + var(--safe-top));
@@ -1486,6 +1487,7 @@ html[data-input='keyboard'] .source__repo:focus {
 }
 
 /* The same over the menu, whatever it shows. */
+.home__note,
 .storage-full {
     position: fixed;
     z-index: 100;
