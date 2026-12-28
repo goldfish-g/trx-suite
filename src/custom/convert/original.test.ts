@@ -674,9 +674,9 @@ describe('the pictures at the end of the game', () => {
     const LOOP = { type: 'loop_game' };
 
     /** What the last level goes on with, in short, and the pictures the game gets. The original's first credits are ORIGINAL. */
-    async function end(gameVersion: number, upload: Record<string, Uint8Array>, { complete = true, script = true, loads = [] as string[] } = {}) {
+    async function end(gameVersion: number, upload: Record<string, Uint8Array>, { complete = true, script = true, statistics = true, loads = [] as string[] } = {}) {
         const stats = { type: 'total_stats', background_path: gameVersion === 2 ? 'end.webp' : 'theend2.webp' };
-        const levels = [{ path: 'one.tr2', sequence: [LOOP, { type: 'level_complete' }] }, { path: 'two.tr2', sequence: [LOOP, { type: 'level_stats' }, ...(complete ? [stats] : [])] }];
+        const levels = [{ path: 'one.tr2', sequence: [LOOP, { type: 'level_complete' }] }, { path: 'two.tr2', sequence: [LOOP, { type: statistics ? 'level_stats' : 'level_complete' }, ...(complete ? [stats] : [])] }];
         const flow = { path: `games/${mod}/gameflow.json5`, data: text(JSON.stringify({ levels })) };
         const files: MappedFile[] = [flow, ...(script ? [{ path: `games/${mod}/tombpc.dat`, data: loads.length > 0 ? tomb3Script('pix\\title.bmp', loads, ['one', 'two'], [s16(9), s16(12, 0, 4, 0, 6, 9), s16(12, 1, 4, 1, 15, 9)]) : OTHER }] : [])];
         const ids = ORIGINAL_CREDITS[gameVersion]!['credit01.webp']!;
@@ -737,9 +737,22 @@ describe('the pictures at the end of the game', () => {
         expect((await end(3, { ...ends, 'My game/pix/castle.bmp': OTHER }, { loads })).shown).toEqual(['track 121', 'theend.bmp', 'castle.bmp', 'statistics on theend2.bmp']);
         expect((await end(3, { ...ends, 'My game/pix/castle.bmp': ORIGINAL }, { loads })).shown).toEqual(['track 121', 'theend.bmp', 'castle.webp', 'statistics on theend2.bmp']);
         expect((await end(3, { ...TOMB3, 'My game/pix/credit01.bmp': OTHER, 'My game/pix/castle.bmp': OTHER }, { loads })).shown.slice(0, 3)).toEqual(['track 121', 'black', 'credit01.bmp']);
-        const none = await end(3, { ...TOMB3, 'My game/pix/castle.bmp': OTHER }, { loads });
+        const none = await end(3, TOMB3, { loads });
         expect(none.shown).toEqual(['track 121', 'black', 'statistics on black.png']);
         expect(lasts(none.events[1]!)).toBeCloseTo(10 * 5.2);
+    });
+
+    it('are the picture of the last level in Tomb Raider III where none of them is there, behind the statistics of the level as well (seen on TRCustoms 2026, 2080)', async () => {
+        const loads = ['pix\\house.bmp', 'pix\\Castle.bmp'];
+        const upload = { ...TOMB3, 'My game/pix/castle.bmp': OTHER };
+        const after = await end(3, upload, { loads });
+        expect(after.shown).toEqual(['track 121', 'black', 'castle.bmp', 'statistics on castle.bmp']);
+        expect(after.events.slice(1, 3).map(lasts)).toEqual([expect.closeTo(5.2), expect.closeTo(9 * 5.2)]);
+        // Without those statistics it comes at once.
+        const at = await end(3, upload, { loads, statistics: false });
+        expect(at.shown).toEqual(['track 121', 'castle.bmp', 'statistics on castle.bmp']);
+        expect(lasts(at.events[1]!)).toBeCloseTo(10 * 5.2);
+        expect((await end(3, { ...TOMB3, 'My game/pix/castle.bmp': ORIGINAL }, { loads })).shown).toEqual(['track 121', 'black', 'castle.webp', 'statistics on castle.webp']);
     });
 
     it('are TRX\'s where they are the original\'s, and in a game that is played with the original\'s program', async () => {
