@@ -3,8 +3,8 @@
 // tombati.exe has built in, the frame of an animation that has none, the
 // colours of plain faces, a sound table longer than usual, a sunset the
 // script does not turn on, the light of objects TRX moves into another room,
-// cutscenes Lara acts in, films under another ending than the script gives, and
-// objects the original only draws.
+// cutscenes Lara acts in, films under another ending than the script gives, the
+// picture at the start, and objects the original only draws.
 import { describe, expect, it } from 'vitest';
 import { ORIGINAL_LEVELS } from '../../../converter/client/src/converter/basefiles.generated.ts';
 import { keepPlainColours } from '../../../converter/client/src/converter/colours.ts';
@@ -15,6 +15,7 @@ import { keepObjectLight } from '../../../converter/client/src/converter/objectl
 import { namePlainObjects } from '../../../converter/client/src/converter/plainobjects.ts';
 import { checkPlayable, UnplayableLevelError } from '../../../converter/client/src/converter/references.ts';
 import { settleSoundTables } from '../../../converter/client/src/converter/soundtable.ts';
+import { keepStartPicture, ORIGINAL_NOTICES } from '../../../converter/client/src/converter/startpicture.ts';
 import { blobId } from '../../../converter/client/src/converter/stock.ts';
 import { endSunsets } from '../../../converter/client/src/converter/sunset.ts';
 import type { MappedFile } from '../../../converter/client/src/converter/types.ts';
@@ -402,6 +403,61 @@ describe('a cutscene', () => {
         const crates = await convertOriginal(3, 'cut8.tr2', ['cut8.tr2']);
         expect(crates.scripts).toEqual(['cut8.lua']);
         expect(crates.text('scripts/cut8.lua')).toContain('trx.lara.set_mesh(hand, trx.catalog.objects.lara_pistols, hand)');
+    });
+});
+
+describe('the picture its own program shows when it starts', () => {
+    const text = (...words: string[]): Uint8Array => new TextEncoder().encode(words.join('\0'));
+    const TOMB2 = text('data\\title.pcx', 'data\\legal.pcx');
+    const TOMB3 = text('pix\\legal.bmp');
+    const TR2MAIN = text('pix', '.png', 'data\\legal.pcx');
+    const OWN = Uint8Array.of(1, 2, 3);
+    const OTHER = Uint8Array.of(4, 5, 6);
+
+    /** What the title begins with, and the picture it finds under that name. */
+    async function start(gameVersion: number, upload: Record<string, Uint8Array>, sequence: object[] = [{ type: 'exit_to_title' }]) {
+        const flow = { path: `games/${mod}/gameflow.json5`, data: text(JSON.stringify({ title: { sequence } })) };
+        const files: MappedFile[] = [flow, { path: `games/${mod}/images/legal.pcx`, data: OTHER }];
+        const all = { 'My game/data/one.tr2': OTHER, ...upload };
+        const notes = await keepStartPicture(files, mod, gameVersion, Object.entries(all).map(([path, data]) => ({ path, data })));
+        const events = JSON.parse(new TextDecoder().decode(flow.data)).title.sequence as { type: string; path?: string }[];
+        expect(events.slice(-sequence.length)).toEqual(sequence);
+        expect(notes).toHaveLength(events.length - sequence.length);
+        const [event] = events.slice(0, -sequence.length);
+        return event && { event, data: files.find((file) => file.path === `games/${mod}/images/${event.path}`)?.data };
+    }
+
+    it('is shown first, before the films, for as long as there', async () => {
+        const film = [{ type: 'play_fmv', fmv_id: 0 }, { type: 'exit_to_title' }];
+        expect(await start(2, { 'My game/Tomb2.exe': TOMB2, 'My game/data/LEGAL.PCX': OWN }, film))
+            .toEqual({ event: { type: 'display_picture', path: 'legal.pcx', display_time: 3, legal: true }, data: OWN });
+        expect(await start(3, { 'My game/tomb3.exe': TOMB3, 'My game/Pix/Legal.bmp': OWN }))
+            .toEqual({ event: { type: 'display_picture', path: 'legal.bmp', display_time: 5, legal: true }, data: OWN });
+    });
+
+    it('is the one TR2Main takes for a 16:9 window', async () => {
+        const all = { 'My game/Tomb2.exe': TOMB2, 'My game/data/legal.pcx': OTHER, 'My game/pix/legal.pcx': OTHER, 'My game/pix/4x3/legal.png': OTHER, 'My game/pix/16x9/legal.png': OWN };
+        expect((await start(2, { ...all, 'My game/TR2Main.dll': TR2MAIN }))).toMatchObject({ event: { path: 'legal.png' }, data: OWN });
+        expect((await start(2, { 'My game/TR2Main.dll': TR2MAIN, 'My game/data/legal.pcx': OTHER, 'My game/pix/legal.pcx': OWN }))).toMatchObject({ event: { path: 'legal.pcx' }, data: OWN });
+        // The original program, and the first builds of TR2Main, know no other place.
+        expect((await start(2, all))).toMatchObject({ event: { path: 'legal.pcx' }, data: OTHER });
+        expect((await start(2, { ...all, 'My game/TR2Main.dll': text('data\\legal.pcx') }))).toMatchObject({ event: { path: 'legal.pcx' }, data: OTHER });
+    });
+
+    it('is left out where it is the original game\'s, and where no program shows one', async () => {
+        const id = await blobId(OWN);
+        ORIGINAL_NOTICES.add(id);
+        try {
+            expect(await start(2, { 'My game/Tomb2.exe': TOMB2, 'My game/data/legal.pcx': OWN })).toBeUndefined();
+            // The builder's own that TR2Main passes over for the original's is not shown there either.
+            expect(await start(2, { 'My game/TR2Main.dll': TR2MAIN, 'My game/pix/16x9/legal.png': OWN, 'My game/data/legal.pcx': OTHER })).toBeUndefined();
+        } finally {
+            ORIGINAL_NOTICES.delete(id);
+        }
+        expect(await start(3, { 'My game/tomb3.exe': TOMB3, 'My game/data/legal.pcx': OWN })).toBeUndefined();
+        expect(await start(2, { 'My game/data/legal.pcx': OWN })).toBeUndefined();
+        expect(await start(2, { 'My game/Tomb2.exe': TOMB2, 'My game/data/legal.pcx': new Uint8Array() })).toBeUndefined();
+        expect(await start(2, { 'My game/Tomb2.exe': TOMB2, 'My game/data/legal.pcx': OWN, 'My game/cfg/TR2X_gameflow.json5': OWN })).toBeUndefined();
     });
 });
 
