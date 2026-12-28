@@ -28,17 +28,17 @@ function executable(version: string): Uint8Array {
     return Uint8Array.from([0x4d, 0x5a, 0, 0, ...utf16('ProductVersion\0'), 0, 0, ...utf16(version), 0, 0, 0, 0]);
 }
 
-async function convert(files: MappedFile[], mod: string) {
+async function convert(files: MappedFile[], mod: string, fetchBase = false) {
     const version = Number(detectGameVersion(files));
     const { mapped } = processFiles(files, mod);
     const flow = await setupCustomGameflow(mapped, mod, version, false, 'Test');
-    const { files: out, notes } = await migrateToCurrentTRX(flow, { modDir: mod, gameVersion: version, upload: files });
+    const { files: out, notes, needs } = await migrateToCurrentTRX(flow, { modDir: mod, gameVersion: version, upload: files, fetchBase });
     const byPath = new Map(out.map((file) => [file.path, file.data]));
     const read = (name: string) => {
         const data = byPath.get(`games/${mod}/${name}`);
         return data === undefined ? undefined : decoder.decode(data);
     };
-    return { byPath, notes, read, gameflow: JSON.parse(read('gameflow.json5') ?? 'null') };
+    return { byPath, notes, needs, read, gameflow: JSON.parse(read('gameflow.json5') ?? 'null') };
 }
 
 // A TR2 game laid out for TRX 1.0, as the Advent Calendar 2025's "A (Not So)
@@ -195,6 +195,53 @@ describe('a TR1X game', () => {
             { path: 'data/level1.phd', data: TR1_LEVEL },
         ], 'custom-tr1x-loading');
         expect(gameflow.enforced_config).toMatchObject({ loading_screens: 'always', look_mode: 'unrestricted', remember_gun_status: false });
+    });
+
+    // A level of one room of one square, whose floor ends the level, with the number a builder's tool left there.
+    const ending = (number: number): Uint8Array => {
+        const s16 = (...values: number[]) => values.flatMap((v) => [v & 255, (v >> 8) & 255]);
+        const none = (count: number) => new Array<number>(count).fill(0);
+        return Uint8Array.from([
+            0x20, 0, 0, 0, ...none(4 + 4), ...s16(1), ...none(16 + 4 + 2), ...s16(1, 1), ...s16(1), ...none(6), ...none(2 + 2 + 2 + 4), // one room
+            4, 0, 0, 0, ...s16(0, 0x8004, 0x3e00, 0x8000 | 7 << 10 | number), // its floor
+            ...none(1000),
+        ]);
+    };
+    // The number the converter leaves there: 0 for the next level of the list, else one more than the place of another.
+    const numberIn = (data: Uint8Array) => new DataView(data.buffer, data.byteOffset).getUint16(12 + 2 + 16 + 4 + 2 + 4 + 8 + 10 + 4 + 6, true) & 0x3ff;
+
+    it.each([
+        ['back to the first', [1, 2, 0], ['a', 'b', 'c'], { a: 0, b: 0, c: 1 }],
+        ['back to the first, past levels nobody comes to', [1, 0, 3], ['a', 'b'], { a: 0, b: 1 }],
+        ['over one', [2, 2, 3], ['a', 'b', 'c'], { a: 3, b: 0, c: 0 }],
+        ['straight on', [1, 2, 3], ['a', 'b', 'c'], { a: 0, b: 0, c: 0 }],
+    ])('leads from level to level as its list says: %s', async (_, ways, brings, numbers) => {
+        const files = ['a', 'b', 'c', 'level4'];
+        const { byPath, gameflow } = await convert([
+            { path: 'cfg/Tomb1Main_gameflow.json5', data: json({
+                levels: files.map((name, i) => ({ ...legacyLevel(`data/${name}.phd`), sequence: [{ type: 'loop_game' }, { type: 'exit_to_level', level_id: ways[i] ?? 4 }] })),
+            }) },
+            ...brings.map((name) => ({ path: `data/${name}.phd`, data: ending(name === 'a' ? 9 : 0) })),
+        ], 'custom-tr1x-ways');
+        expect(Object.fromEntries(brings.map((name) => [name, numberIn(byPath.get(`games/custom-tr1x-ways/levels/${name}.phd`)!)]))).toEqual(numbers);
+        expect(gameflow.levels[0].sequence).toEqual([{ type: 'loop_game' }, { type: 'level_complete' }]);
+    });
+
+    it('goes on from the cutscene a level ends with, and takes no level of the original its list never comes to', async () => {
+        const mod = 'custom-tr1x-cut-way';
+        const files: MappedFile[] = [
+            { path: 'cfg/Tomb1Main_gameflow.json5', data: json({ levels: [
+                { ...legacyLevel('data/a.phd'), sequence: [{ type: 'loop_game' }, { type: 'exit_to_cine', level_id: 2 }] },
+                legacyLevel('data/level4.phd'),
+                { ...legacyLevel('data/scene.phd'), type: 'cutscene', sequence: [{ type: 'loop_cine' }, { type: 'exit_to_level', level_id: 0 }] },
+            ] }) },
+            { path: 'data/a.phd', data: ending(0) },
+            { path: 'data/scene.phd', data: TR1_LEVEL },
+        ];
+        const { byPath, needs, gameflow } = await convert(files, mod, true);
+        expect(numberIn(byPath.get(`games/${mod}/levels/a.phd`)!)).toBe(1);
+        expect(needs.filter((need) => need.kind === 'level')).toEqual([]);
+        expect(gameflow.levels[1].type).toBe('dummy');
     });
 });
 
