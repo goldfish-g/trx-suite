@@ -77,6 +77,14 @@ describe('a sky', () => {
         expect(light(3, 355)).toEqual({ ring: even, cap: even, fan: 0 });
         expect(light(2, 254)).toEqual({ ring: 1, cap: 1, fan: 1 });
     });
+
+    it('has the camera in its middle, wherever its first frame moves it', () => {
+        const top = (y: number) => Math.max(...buildScene(level({
+            meshes: [dome], moveables: onlyMesh(355), frames: Int16Array.of(0, 0, 0, 0, 0, 0, 0, y, 0, 0, 0),
+        })).sky!.positions.filter((_, i) => i % 3 === 1));
+        expect(top(0)).toBeCloseTo(3000 / 1024, 5);
+        expect(top(-619)).toBeCloseTo(3000 / 1024, 5);
+    });
 });
 
 describe('TR4’s clouds', () => {

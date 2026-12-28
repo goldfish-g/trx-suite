@@ -382,11 +382,9 @@ function buildSky(level: Level, horizon: Horizon | null): SceneChunk | null {
     const def = id === undefined ? undefined : level.moveables.get(id);
     if (def === undefined) return null;
     const builder = new ChunkBuilder(level.objectTextures, false, null);
-    const matrices = poseMoveable(level, def, new Matrix4());
-    for (let i = 0; i < def.meshCount; i++) {
-        const mesh = level.meshes[def.firstMesh + i];
-        if (mesh !== undefined) addDome(builder, level, mesh, matrices[i]!);
-    }
+    const mesh = level.meshes[def.firstMesh];
+    // The camera is its middle: the games turn it as its first frame says, but leave out how far that frame moves it.
+    if (mesh !== undefined) addDome(builder, level, mesh, poseMoveable(level, def, new Matrix4())[0]!.setPosition(0, 0, 0));
     return builder.empty ? null : builder.build(-1);
 }
 
