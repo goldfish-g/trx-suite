@@ -71,12 +71,12 @@ describe('a game that is in its archive twice', () => {
     const MAC = files('Wolf/Wolf (mac)/Wolf (mac)/', ...GAME, 'data/house.tr2', 'data/main.sfx', 'pix/RUIN.PCX', 'audio/cdaudio.mp3');
     const WINDOWS = files('Wolf/Wolf (windows)/', 'tomb3.exe', ...GAME, 'pix/ruin.bmp');
 
-    it('is the one with the Windows program, whichever comes first, with nothing of the other', () => {
+    it('is the one with the Windows program, whichever comes first, with only a level of the other that it lacks', () => {
         for (const entries of [[...MAC, ...WINDOWS], [...WINDOWS, ...MAC]]) {
             expect(archiveRoot(entries)).toBe('Wolf/Wolf (windows)/');
             const used = from(entries);
             expect(used).toContain('Wolf/Wolf (windows)/data/ruin.tr2');
-            expect(used.filter((path) => path.includes('(mac)'))).toEqual([]);
+            expect(used.filter((path) => path.includes('(mac)'))).toEqual(['Wolf/Wolf (mac)/Wolf (mac)/data/house.tr2']);
         }
     });
 
