@@ -98,6 +98,10 @@ in float vFog;
 out vec4 fragColor;
 
 void main() {
+#ifdef VEIL
+    fragColor = vec4(vShade * uFade, vUv.x);
+    return;
+#endif
     vec4 texel = texture(uTiles, vec3(vUv, vLayer));
     if (texel.a < 0.5) discard;
     vec3 colour = min(texel.rgb * vShade, vec3(1.0));
@@ -131,7 +135,8 @@ function chunkGeometry(chunk: SceneChunk): THREE.BufferGeometry {
     geometry.setAttribute('wave', new THREE.BufferAttribute(chunk.waves, 4));
     geometry.setIndex(new THREE.BufferAttribute(chunk.indices, 1));
     geometry.addGroup(0, chunk.additiveStart, 0);
-    geometry.addGroup(chunk.additiveStart, chunk.indices.length - chunk.additiveStart, 1);
+    geometry.addGroup(chunk.additiveStart, chunk.veilStart - chunk.additiveStart, 1);
+    if (chunk.veilStart < chunk.indices.length) geometry.addGroup(chunk.veilStart, chunk.indices.length - chunk.veilStart, 2);
     geometry.computeBoundingSphere();
     return geometry;
 }
@@ -267,10 +272,16 @@ export class FlybyLayer {
             // Levels with a sky are outdoors: let the view reach further.
             for (const material of [...roomMaterials, ...aliveMaterials, backing]) {
                 material.uniforms.uFogNear!.value = 12;
-                material.uniforms.uFogFar!.value = 42;
+                material.uniforms.uFogFar!.value = scene.haze === null ? 42 : 24;
+                if (scene.haze !== null) material.uniforms.uFogColor!.value.setRGB(...scene.haze, THREE.LinearSRGBColorSpace);
             }
         }
-        const skyMaterials = [makeMaterial(false, false), makeMaterial(true, false)];
+        const skyMaterials = [makeMaterial(false, false), makeMaterial(true, false), makeMaterial(false, false)];
+        // Its last faces lay a colour over the others. three.js draws them last because
+        // their material is made last; "transparent" would put them over the level.
+        const veil = skyMaterials[2]!;
+        veil.defines.VEIL = '';
+        veil.blending = THREE.CustomBlending;
 
         const around = (chunk: SceneChunk, order: number): THREE.Object3D => {
             const geometry = chunkGeometry(chunk);

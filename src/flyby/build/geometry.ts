@@ -34,6 +34,8 @@ export interface SceneChunk {
     indices: Uint32Array;
     /** Indices from here on blend additively. */
     additiveStart: number;
+    /** Indices from here on lay a colour over what is behind them: its strength is in uvs, the colour in shades. */
+    veilStart: number;
     water: boolean;
 }
 
@@ -46,6 +48,8 @@ export interface LevelScene {
     sky: SceneChunk | null;
     /** TR4's sheet of clouds, behind the skybox, and how far it drifts in file units a frame. */
     clouds: { sheet: SceneChunk; drift: number } | null;
+    /** The colour of the haze in the distance, for TR4's desert. */
+    haze: Shade | null;
     /** What the camera needs to tell which rooms it can see. */
     visibility: RoomVisibility[];
     /** Where on the tiles the corners of the moving textures lie, in rows of 256: u, v, tile and nothing. */
@@ -109,6 +113,7 @@ class ChunkBuilder {
     waves: number[] = [];
     opaque: number[] = [];
     additive: number[] = [];
+    veils: number[] = [];
 
     readonly water: boolean;
     /** Water colours what is in it. */
@@ -156,11 +161,27 @@ class ChunkBuilder {
             );
             this.waves.push(...wave);
         }
-        const target = additive ? this.additive : this.opaque;
+        this.triangles(additive ? this.additive : this.opaque, base, count, face.doubleSided);
+    }
+
+    /** Lays a colour over what is behind a face, at each of its corners as strongly as `strengths` says, 0–1. */
+    veil(points: readonly Vector3[], strengths: readonly number[], colour: Shade): void {
+        const base = this.positions.length / 3;
+        points.forEach(({ x, y, z }, i) => {
+            this.positions.push(x, y, z);
+            this.uvs.push(strengths[i]!, 0);
+            this.shades.push(...colour);
+            this.turns.push(0, 0, 0, 0);
+            this.waves.push(...STILL);
+        });
+        this.triangles(this.veils, base, points.length, false);
+    }
+
+    private triangles(target: number[], base: number, count: number, doubleSided: boolean): void {
         const reversed = Array.from({ length: count }, (_, i) => base + count - 1 - i);
         const triangles = count === 4 ? [0, 1, 2, 0, 2, 3] : [0, 1, 2];
         for (const i of triangles) target.push(reversed[i]!);
-        if (face.doubleSided) {
+        if (doubleSided) {
             for (let i = triangles.length - 1; i >= 0; i--) target.push(reversed[triangles[i]!]!);
         }
     }
@@ -173,14 +194,15 @@ class ChunkBuilder {
             shades: new Float32Array(this.shades),
             turns: new Uint16Array(this.turns),
             waves: new Int8Array(this.waves),
-            indices: new Uint32Array([...this.opaque, ...this.additive]),
+            indices: new Uint32Array([...this.opaque, ...this.additive, ...this.veils]),
             additiveStart: this.opaque.length,
+            veilStart: this.opaque.length + this.additive.length,
             water: this.water,
         };
     }
 
     get empty(): boolean {
-        return this.opaque.length === 0 && this.additive.length === 0;
+        return this.positions.length === 0;
     }
 }
 
@@ -371,12 +393,20 @@ function skyLight(engine: number): Shade {
     return [light, light, light];
 }
 
+/** How many quads a TR4 skybox begins with that the desert's haze lies over: the ring at its foot. */
+const HAZY_QUADS = 16;
+/** From nothing along the upper edge of a skybox's quad to all of it along the lower. */
+const DOWNWARDS = [0, 0, 1, 1];
+
 /**
  * Adds the sky's dome. In TR3 its lowest part, a fan of one colour under the
  * ring of clouds, is black whatever colour the file gives it: the game paints
  * it over when the level starts.
+ *
+ * In TR4 marked quads show no texture: they fade the clouds into the black
+ * of the ring below them, except where the level's script makes them glow.
  */
-function addDome(builder: ChunkBuilder, level: Level, mesh: Mesh, matrix: Matrix4): void {
+function addDome(builder: ChunkBuilder, level: Level, horizon: Horizon | null, mesh: Mesh, matrix: Matrix4): void {
     if (mesh.empty) return;
     const points = mesh.vertices.map((v) => toThree(v.x, v.y, v.z).applyMatrix4(matrix));
     const light = skyLight(level.engine);
@@ -385,9 +415,24 @@ function addDome(builder: ChunkBuilder, level: Level, mesh: Mesh, matrix: Matrix
     const lowest = (face: Face) => Math.max(...face.vertices.map((vertex) => mesh.vertices[vertex]?.y ?? 0));
     const clouds = mesh.quads.filter((face) => !flat(face));
     const under = level.engine === 3 && clouds.length > 0 ? Math.max(...clouds.map(lowest)) : Infinity;
+    const at = (vertex: number) => points[vertex] ?? points[0]!;
     for (const face of [...mesh.quads, ...mesh.triangles]) {
+        const marked = horizon !== null && face.vertices.length === 4 && (face.effects & 1) !== 0;
+        if (marked && !horizon.glows) {
+            builder.veil(face.vertices.map(at), DOWNWARDS, BLACK);
+            continue;
+        }
         const shade = flat(face) && lowest(face) > under ? BLACK : light;
-        builder.face(face, (vertex) => ({ p: points[vertex] ?? points[0]!, shade }), level.engine === 4 && (face.effects & 1) !== 0);
+        builder.face(face, (vertex) => ({ p: at(vertex), shade }), marked);
+    }
+    if (horizon?.haze) {
+        const below = toThree(0, 1024, 0);
+        for (const face of mesh.quads.slice(0, HAZY_QUADS)) {
+            const corners = face.vertices.map(at);
+            builder.veil(corners, DOWNWARDS, horizon.haze);
+            // Nothing shows through under the ring either: the game begins every picture with the haze's colour.
+            builder.veil([corners[3]!, corners[2]!, below], [1, 1, 1], horizon.haze);
+        }
     }
 }
 
@@ -400,7 +445,7 @@ function buildSky(level: Level, horizon: Horizon | null): SceneChunk | null {
     const builder = new ChunkBuilder(level.objectTextures, false, null);
     const mesh = level.meshes[def.firstMesh];
     // The camera is its middle: the games turn it as its first frame says, but leave out how far that frame moves it.
-    if (mesh !== undefined) addDome(builder, level, mesh, poseMoveable(level, def, new Matrix4())[0]!.setPosition(0, 0, 0));
+    if (mesh !== undefined) addDome(builder, level, horizon, mesh, poseMoveable(level, def, new Matrix4())[0]!.setPosition(0, 0, 0));
     return builder.empty ? null : builder.build(-1);
 }
 
@@ -452,6 +497,7 @@ export function buildScene(level: Level, horizon: Horizon | null = null, slide =
         chunks,
         sky,
         clouds: sky === null || horizon === null ? null : buildClouds(level, horizon),
+        haze: horizon?.haze ?? null,
         visibility: roomVisibility(level),
         corners: life.textures.build(),
         slide,
