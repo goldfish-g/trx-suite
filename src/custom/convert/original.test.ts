@@ -527,6 +527,9 @@ describe('the picture its own program shows when it starts', () => {
             .toEqual({ event: { type: 'display_picture', path: 'legal.pcx', display_time: 3, legal: true }, data: OWN });
         expect(await start(3, { 'My game/tomb3.exe': TOMB3, 'My game/Pix/Legal.bmp': OWN }))
             .toEqual({ event: { type: 'display_picture', path: 'legal.bmp', display_time: 5, legal: true }, data: OWN });
+        // The program of Tomb Raider I adds the ending itself.
+        expect(await start(1, { 'My game/tombati.exe': text('data\\titleh', 'data\\eidospc', ''), 'My game/data/EIDOSPC.PCX': OWN }))
+            .toEqual({ event: { type: 'display_picture', path: 'eidospc.pcx', display_time: 1, legal: true }, data: OWN });
     });
 
     it('is the one TR2Main takes for a 16:9 window', async () => {
@@ -597,6 +600,30 @@ describe('the pictures of the builder behind the title menu and while a level lo
         expect((await keep(2, { 'My game/Tomb2.exe': TOMB2, 'My game/data/title.pcx': ORIGINAL })).flow.main_menu_picture).toBe('title_eu.webp');
         // What TR2Main shows in place of the builder's stays there as well.
         expect((await keep(2, { 'My game/Tomb2.exe': TOMB2, 'My game/TR2Main.dll': TR2MAIN, 'My game/data/title.pcx': OWN, 'My game/pix/title.png': ORIGINAL })).flow.main_menu_picture).toBe('title_eu.webp');
+    });
+
+    it('take the place of the original title in Tomb Raider I (TRCustoms 3207, 3223, 3246, 3257, 3316, 3381, 3591)', async () => {
+        const program = { 'My game/tombati.exe': text('data\\titleh', 'data\\eidospc', '') };
+        const { flow, images } = await keep(1, { ...program, 'My game/DATA/TITLEH.PCX': OWN });
+        expect(flow.main_menu_picture).toBe('titleh.pcx');
+        expect(images).toEqual({ 'titleh.pcx': OWN });
+        expect((await keep(1, { ...program, 'My game/data/titleh.pcx': ORIGINAL })).flow.main_menu_picture).toBe('title_eu.webp');
+        expect((await keep(1, { ...program, 'My game/data/titleh.pcx': OWN, 'My game/gameflow.json5': OTHER })).flow.main_menu_picture).toBe('title_eu.webp');
+    });
+
+    it('have the colours of the title level in Tomb Raider I, as its program shows them (TRCustoms 3207, 3223, 3246, 3257)', async () => {
+        const picture = Uint8Array.from([10, 5, 1, 8, 7, 7, 12, ...new Array<number>(768).fill(200)]);
+        const colours = [63, 0, 63, ...Array.from({ length: 765 }, (_, i) => i % 64)];
+        // Its items, the light map and the colours are all a level needs here.
+        const level = Uint8Array.from([...s32(0x20), ...zeros(86), ...s32(1), ...zeros(22), ...zeros(32 * 256), ...colours, ...zeros(8)]);
+        const program = { 'My game/tombati.exe': text('data\\titleh', 'data\\eidospc', ''), 'My game/data/titleh.pcx': picture };
+        const shown = (await keep(1, { ...program, 'My game/data/TITLE.PHD': level })).images['titleh.pcx']!;
+        expect([...shown.subarray(0, 7)]).toEqual([...picture.subarray(0, 7)]);
+        expect([...shown.subarray(7, 16)]).toEqual([0, 0, 0, 0, 4, 8, 12, 16, 20]);
+        expect(shown).toHaveLength(picture.length);
+        // Without a title level of its own, or with one that breaks off, it stays as it is.
+        expect((await keep(1, program)).images['titleh.pcx']).toEqual(picture);
+        expect((await keep(1, { ...program, 'My game/data/title.phd': level.slice(0, 5000) })).images['titleh.pcx']).toEqual(picture);
     });
 
     it('show for each shape of screen the builder drew one for, and win over an original in another', async () => {
