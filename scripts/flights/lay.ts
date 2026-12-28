@@ -7,7 +7,7 @@ import type { Level } from '../../shared/level/types.ts';
 import { flippedRooms, roomVisibility, type RoomVisibility } from '../../src/flyby/build/geometry';
 import { tr4Horizon } from '../../src/flyby/build/horizons';
 import { buildWorld, DETAIL, SOLID, type World } from '../../src/flyby/route/world';
-import type { StoredRoute } from '../../src/flyby/stored';
+import type { StoredFlight, StoredTake } from '../../src/flyby/stored';
 
 /** One flight as scripts/flights/<game>.json describes it. */
 export interface Flight {
@@ -17,7 +17,8 @@ export interface Flight {
     /**
      * The points it passes: "x up z", in squares, then where the camera looks
      * from there ("> x up z"; without it, ahead) and how fast it flies from
-     * there on ("@0.7": of the flight's own speed).
+     * there on ("@0.7": of the flight's own speed). A key "cut" ends a take:
+     * the flight goes on at the next one, for places no way leads between.
      */
     keys: string[];
     /** Squares a second where there is room. */
@@ -450,7 +451,17 @@ function turning(yaw: number[], pitch: number[]): number[] {
     });
 }
 
-export function layFlight(space: Space, flight: Flight): StoredRoute {
+export function layFlight(space: Space, flight: Flight): StoredFlight {
+    const takes: string[][] = [[]];
+    for (const key of flight.keys) {
+        if (key === 'cut') takes.push([]);
+        else takes.at(-1)!.push(key);
+    }
+    const laid = takes.map((keys) => layTake(space, { ...flight, keys }));
+    return laid.length === 1 ? laid[0]! : laid;
+}
+
+function layTake(space: Space, flight: Flight): StoredTake {
     const keys = readKeys(flight);
     const { points, marks } = drawLine(space, flight, keys);
     const along = [0];

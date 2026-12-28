@@ -17,7 +17,7 @@ import { parseLevel } from '../../../shared/level/parse.ts';
 import { listZip, readZipEntry } from '../../../server/src/zip.ts';
 import { tr4Horizon } from '../build/horizons';
 import type { RouteData } from '../prepare';
-import { loadRoute, type StoredGame } from '../stored';
+import { loadFlight, type StoredGame } from '../stored';
 import { BASE_SPEED, CameraAim, createPlayer } from './player';
 import { buildWorld, type World } from './world';
 
@@ -111,12 +111,12 @@ describe.skipIf(AVAILABLE.length === 0).concurrent('the flights the menu shows',
             if (stored.routes.length === 0) continue;
             const level = await parseLevel(await readZipEntry(zip, entry), file);
             const world = buildWorld(level, level.engine === 4 ? tr4Horizon(file) !== null : undefined);
-            for (const [index, route] of stored.routes.map(loadRoute).entries()) {
+            for (const [index, route] of stored.routes.map(loadFlight).entries()) {
                 const { duration } = createPlayer(route, BASE_SPEED);
                 if (duration < 9) problems.push(`${file} #${index}: only ${duration.toFixed(1)} s`);
                 const room = tightest(route, world);
                 if (room < 100) problems.push(`${file} #${index}: comes within ${room.toFixed(0)} units of something solid`);
-                flown.push(measure(route));
+                for (const take of [{ ...route, cutsTo: undefined }, ...(route.cutsTo ?? [])]) flown.push(measure(take));
             }
         }
         const smooth = {

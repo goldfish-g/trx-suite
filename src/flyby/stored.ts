@@ -2,8 +2,8 @@
 
 import type { RouteData } from './prepare';
 
-/** One flight: where the camera is and which way it looks, at even times. */
-export interface StoredRoute {
+/** One take: where the camera is and which way it looks, at even times. */
+export interface StoredTake {
     /** Places in the level's own units, x y z after one another. */
     e: number[];
     /** For each, how far the camera is turned (0: towards +z, on towards +x) and how far up it looks, in thousandths of a radian. */
@@ -12,10 +12,13 @@ export interface StoredRoute {
     k: number;
 }
 
+/** A flight: one take, or several with a cut from each to the next. */
+export type StoredFlight = StoredTake | StoredTake[];
+
 export interface StoredLevel {
     /** The size of the file the flights were laid through. */
     size: number;
-    routes: StoredRoute[];
+    routes: StoredFlight[];
 }
 
 /** src/flyby/planned/<game>.json */
@@ -31,7 +34,13 @@ const LOOK_AHEAD = 4;
 const LEG = 65536;
 const FRAMES = 30;
 
-export function loadRoute({ e, d, k }: StoredRoute): RouteData {
+export function loadFlight(flight: StoredFlight): RouteData {
+    if (!Array.isArray(flight)) return loadTake(flight);
+    const [first, ...others] = flight.map(loadTake);
+    return { ...first!, cutsTo: others };
+}
+
+function loadTake({ e, d, k }: StoredTake): RouteData {
     const points: number[] = [];
     const targets: number[] = [];
     for (let i = 0; i * 3 + 2 < e.length; i++) {

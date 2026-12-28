@@ -37,8 +37,10 @@ menu, store sign-in and offline support.
   lays a soft way through them, round walls and wide of everything solid,
   slower in narrow rooms and round corners, and never turning faster than 34
   degrees a second, and writes it to `src/flyby/planned/`, which ships with
-  the app. Each flight leads to something players remember of its level, and
-  a level with nothing to show has none and is skipped.
+  the app. Where no way leads from one place worth seeing to the next, a key
+  "cut" lets the picture go dark for a moment and the flight go on there. Each
+  flight leads to something players remember of its level, and a level with
+  nothing to show has none and is skipped.
   `src/flyby/route/planned.test.ts` flies every one against its level for
   room and jolts.
 - **The menu shows one flight after another** (`src/flyby/show.ts`), each

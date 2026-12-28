@@ -8,7 +8,7 @@ import { CLOUD_LENGTH, UNIT, WATER_TINT, type LevelScene, type SceneChunk } from
 import { isAlive, MOST_LAMPS, SLIDE_PERIODS, TABLE_WIDTH } from './build/live';
 import { FRAMES_PER_SECOND, LampClock, roomFlicker, roomPulse, slideOffset, textureStep, waverPixels, waveTurn } from './clock';
 import type { PreparedLevel, RouteData } from './prepare';
-import { CameraAim, createPlayer, type RoutePlayer } from './route/player';
+import { CameraAim, createPlayer, takeAt, type RoutePlayer } from './route/player';
 import { SparkMesh, type Surroundings } from './SparkMesh';
 import { Fires, MOST_SHARED_FIRES, MOST_SPARKS, SHARED_SPARKS, type FireLight, type Quad } from './sparks';
 import { RoomCuller } from './visibility';
@@ -139,6 +139,8 @@ export interface FlybyOptions {
 
 const SPEED = 1.15; // squares a second
 const FADE_SECONDS = 1.4;
+/** At a cut the picture goes dark, and comes back, in this time. */
+const CUT_FADE_SECONDS = 0.7;
 const ENDING_SECONDS = 15; // onEnding comes this long before a route is over
 const BASE_FOV = 78; // horizontal, degrees
 const WATERFALL_SLIDE = -7; // texels a frame, TR4's waterfall objects
@@ -228,6 +230,8 @@ export class FlybyLayer {
     /** How far the end of this route has been told. */
     private told: '' | 'ending' | 'end' = '';
     private time = 0;
+    /** Which take of the flight is on. */
+    private take = 0;
     private orbitCentre = new THREE.Vector3();
     private readonly position = new THREE.Vector3();
     private readonly target = new THREE.Vector3();
@@ -434,6 +438,12 @@ export class FlybyLayer {
         this.currentRooms = route.rooms;
         this.player = createPlayer(route, this.speed);
         this.time = 0;
+        this.arrive(0);
+    }
+
+    /** The camera is somewhere else all at once. */
+    private arrive(take: number): void {
+        this.take = take;
         this.aim.reset();
         this.arrived = true;
     }
@@ -462,13 +472,16 @@ export class FlybyLayer {
         let roll = 0;
         if (this.player !== null) this.tellEnd(this.player.duration - this.time);
         if (this.player !== null) {
-            const { duration } = this.player;
+            const { duration, cuts = [] } = this.player;
+            const take = takeAt(cuts, this.time);
+            if (take !== this.take) this.arrive(take);
             const sampled = this.player.sample(Math.min(this.time, duration), this.position, this.target);
             fov = sampled.fov;
             roll = this.reducedMotion ? 0 : sampled.roll;
             const fadeIn = Math.min(this.time / FADE_SECONDS, 1);
             const fadeOut = Math.min((duration - this.time) / FADE_SECONDS, 1);
-            this.fade.value = Math.max(0, Math.min(fadeIn, fadeOut));
+            const fromCut = Math.min(...cuts.map((cut) => Math.abs(this.time - cut))) / CUT_FADE_SECONDS;
+            this.fade.value = Math.max(0, Math.min(fadeIn, fadeOut, fromCut));
         } else {
             // Nowhere to fly: circle the middle of the level.
             const angle = this.time * 0.05;

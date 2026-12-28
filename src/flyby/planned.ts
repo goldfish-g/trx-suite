@@ -7,7 +7,7 @@
 // levels flies by; the service worker keeps them like the rest of the app.
 
 import type { RouteData } from './prepare';
-import { loadRoute, type StoredGame } from './stored';
+import { loadFlight, type StoredGame } from './stored';
 
 const files = import.meta.glob<StoredGame>('./planned/*.json', { import: 'default' });
 
@@ -26,5 +26,5 @@ export async function plannedRoutes(mod: string, fileName: string, size: number)
     if (load === undefined) return null;
     const level = (await load()).levels[fileName.toLowerCase()];
     if (level === undefined || level.size !== size) return null;
-    return level.routes.map(loadRoute);
+    return level.routes.map(loadFlight);
 }
