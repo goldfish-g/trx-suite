@@ -9,6 +9,6 @@ describe('the matte finish', () => {
         matte({}, 'test', () => {}).onBeforeCompile(shader, null as unknown as THREE.WebGLRenderer);
         expect(shader.fragmentShader).not.toContain('#include <lights_fragment');
         expect(shader.fragmentShader).toContain('* falling(');
-        expect(Object.keys(shader.uniforms)).toEqual(['uFinish', 'uBright']);
+        expect(Object.keys(shader.uniforms)).toEqual(['uBright']);
     });
 });

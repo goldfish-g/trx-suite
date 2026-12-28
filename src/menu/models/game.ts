@@ -1,6 +1,6 @@
 // The ring's artifacts made from the games themselves: an object cut out of
-// a level (shared/ring/extract.ts) and painted in plain colours
-// (shared/ring/paint.ts), with the ring's matte finish. A locked game's object turns to stone.
+// a level (shared/ring/extract.ts), with the ring's matte finish. A locked
+// game's object turns to stone.
 
 import * as THREE from 'three';
 import type { RingModelFile } from '../../../shared/api.ts';

@@ -21,7 +21,7 @@ export interface Subject {
 }
 
 /** How much is out of focus, and how far. */
-export const OPENING = {
+const OPENING = {
     /** Sharp is what is up to so many times as far away as what the lens is set to, and down to one in so many. */
     behind: 1.35,
     before: 1.55,
@@ -300,7 +300,6 @@ export class Lens {
     /** Draws the subject through the lens onto the canvas. */
     draw(renderer: THREE.WebGLRenderer, subject: Subject, dt: number): void {
         this.fit(renderer);
-        this.open();
         const { camera } = subject;
         this.shared.uThrough.value.set(1 / camera.near, 1 / camera.far);
 
@@ -342,12 +341,10 @@ export class Lens {
         for (const target of [this.small, this.softened]) target.setSize(Math.ceil(width / 2), Math.ceil(height / 2));
         this.quarter.setSize(Math.ceil(width / 4), Math.ceil(height / 4));
         this.eighth.setSize(Math.ceil(width / 8), Math.ceil(height / 8));
-    }
 
-    private open(): void {
         const { behind, before, reachBehind, reachBefore, widest } = OPENING;
         // As tall as a screen on its side would be: held upright, the same things are as small.
-        this.shared.uWidest.value = widest * 0.75 * Math.sqrt(this.size.x * this.size.y);
+        this.shared.uWidest.value = widest * 0.75 * Math.sqrt(width * height);
         this.shared.uKept.value.set(1 / behind, before);
         this.shared.uReach.value.set(reachBehind, reachBefore).divideScalar(widest);
         this.laying.uniforms.uSharp!.value.set(...SHARP).divideScalar(widest);

@@ -7,18 +7,13 @@ players rely on.
 
 ## 1.2.1 (2026-12-28)
 
-- New flights behind the menu, through every official game: longer, each to something
-  worth seeing, such as the Great Wall, the Sphinx or the rivers of gold. One follows
-  the other, mostly within one game and its expansion so that the music has time to
-  play, and none comes again before you have seen all others of its game. When the game
-  changes, the old music fades out with the picture and the new one starts with the next.
-- The levels behind the menu live: water and waterfalls, lamps, fires, smoke, clouds,
-  rain and snow move as they do in the games. Boats rock, washing sways, rotors turn,
-  and the desert runs past the train.
-- The picture behind the menu has depth of field, like a film camera's. A device that
-  is too slow for it goes without by itself.
-- The artifacts of the menu are painted in plain, matte colours instead of shiny ones, and
-  all face you.
+- New flights behind the menu through every official game, each to something worth
+  seeing, such as the Great Wall, the Sphinx or the rivers of gold. One follows the
+  other, with the music of its game.
+- On the way boats rock, washing sways, rotors turn, and the desert runs past the train.
+- The picture behind the menu has depth of field, like a film camera's. A device that is
+  too slow for it goes without.
+- The artifacts of the menu are matte instead of shiny, and all face you.
 - Title pictures, loading pictures, logos and credits show whole, with black bars
   where their shape differs from your screen. Tomb Raider's title comes in 4:3 on a
   screen of that shape.

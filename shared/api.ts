@@ -198,7 +198,7 @@ export interface RingManifest {
     models: Record<string, { url: string; name: string }>;
 }
 
-/** GET /ring/<item>.<version>.json: one object cut out of a level (shared/ring/extract.ts) and painted (shared/ring/paint.ts). */
+/** GET /ring/<item>.<version>.json: one object cut out of a level (shared/ring/extract.ts). */
 export interface RingModelFile {
     name: string;
     positions: number[];

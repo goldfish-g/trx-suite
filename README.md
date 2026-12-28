@@ -89,10 +89,9 @@ menu, store sign-in and offline support.
   Rathmore from The Lost Artifact, and The Last Revelation's compass for
   custom levels. Games the player has not unlocked show theirs turned to
   stone. Without the games on the server, the ring draws artifacts of its
-  own. All are painted in a few plain colours, taken from their pictures in
-  the games (`shared/ring/coats.ts`), and matte, so that nothing glints
-  (`src/menu/models/matte.ts`). They bring their own light and stand out in
-  front of a dark cave too.
+  own. All are matte, so that nothing glints as they turn, and bring their
+  own light, so that they stand out in front of a dark cave too
+  (`src/menu/models/matte.ts`).
 - **The games' own sound.** The menu plays the main theme of the game whose
   level flies by (`shared/themes.ts`: the title screens' tracks, but The
   Last Revelation's main theme rather than its title screen's ambience),
