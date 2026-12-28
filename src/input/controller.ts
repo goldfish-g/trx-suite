@@ -385,10 +385,15 @@ export function installInput(): void {
         }
     });
     window.addEventListener('keydown', onKeyDown);
-    window.addEventListener('pointerdown', (event) => noteDevice(event.pointerType === 'touch' ? 'touch' : 'mouse'), {
-        capture: true,
-        passive: true,
-    });
+    // Once the press is over, click included: a mouse and a finger need no key symbols,
+    // and a button that loses its symbol under the press gets no click in Chrome and Safari.
+    for (const over of ['pointerup', 'pointercancel'] as const) {
+        window.addEventListener(
+            over,
+            (event) => void setTimeout(() => noteDevice(event.pointerType === 'touch' ? 'touch' : 'mouse')),
+            { capture: true, passive: true },
+        );
+    }
     window.addEventListener('wheel', () => noteDevice('mouse'), { capture: true, passive: true });
     window.addEventListener('gamepadconnected', startPolling);
     // Some browsers report pads only after a button press, without the event.

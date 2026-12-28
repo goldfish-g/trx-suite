@@ -7,6 +7,8 @@ players rely on.
 
 ## Next
 
+- Four custom levels show Lara in the clothes their builder played them in, such as
+  the bomber jacket in The Celtic Valley. Choose Re-download on the level's page.
 - Old levels that begin with a scene Lara plays show the whole scene again, as their
   builder made it: the dinner in Winston in Trouble AGAIN, the start of Shattered
   Memories, the scenes between the levels of A Very Classic Christmas. Choose

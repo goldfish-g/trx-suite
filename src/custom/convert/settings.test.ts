@@ -27,11 +27,11 @@ function executable(version: string): Uint8Array {
     return Uint8Array.from([0x4d, 0x5a, 0, 0, ...utf16('ProductVersion\0'), 0, 0, ...utf16(version), 0, 0, 0, 0]);
 }
 
-async function convert(files: MappedFile[], mod: string) {
+async function convert(files: MappedFile[], mod: string, fetchBase = false) {
     const version = Number(detectGameVersion(files));
     const { mapped } = processFiles(files, mod);
     const flow = await setupCustomGameflow(mapped, mod, version, false, 'Test');
-    const { files: out, notes } = await migrateToCurrentTRX(flow, { modDir: mod, gameVersion: version, upload: files });
+    const { files: out, notes } = await migrateToCurrentTRX(flow, { modDir: mod, gameVersion: version, upload: files, fetchBase });
     const byPath = new Map(out.map((file) => [file.path, file.data]));
     const read = (name: string) => {
         const data = byPath.get(`games/${mod}/${name}`);
@@ -131,6 +131,43 @@ describe('the settings a game came with', () => {
     it('are left alone where a game has none', async () => {
         const { read } = await convert(wholeTRX().filter((f) => !f.path.endsWith('TR3X.json5')), 'custom-nolook');
         expect(read('starting_settings.json5')).toBeUndefined();
+    });
+});
+
+describe('the outfit picked in the settings a game came with', () => {
+    const other = (name: string): MappedFile => ({ path: `CAC/games/tr3/levels/${name}`, data: TR3_LEVEL });
+    const levels = [
+        { path: 'house.tr2', type: 'gym', lara_outfit: 'tr3_gym', sequence: [{ type: 'loop_game' }] },
+        { path: 'antarc.tr2', lara_outfit: 'tr3_antarctica_beta', sequence: [{ type: 'loop_game' }, { type: 'play_cutscene', cutscene_id: 0 }, { type: 'level_complete' }] },
+        { path: 'shore.tr2', lara_outfit: 'tr3_south_pacific', sequence: [{ type: 'loop_game' }, { type: 'level_complete' }] },
+    ];
+    const worn = async (settings: object, flow: Record<string, unknown> = {}, extra: MappedFile[] = []) => {
+        const files = wholeTRX([other('title.tr2'), other('house.tr2'), ...extra], { levels, ...flow }).map((file) => (file.path.endsWith('TR3X.json5') ? { ...file, data: json({ ...BUILDER_SETTINGS, ...settings }) } : file));
+        const { read, notes } = await convert(files, 'custom-worn', true);
+        const { title, levels: out } = JSON.parse(read('gameflow.json5')!) as { title: { lara_outfit?: string }; levels: { lara_outfit?: string }[] };
+        return { title: title.lara_outfit, levels: out.map((level) => level.lara_outfit), settings: read('starting_settings.json5')!, notes };
+    };
+
+    it('is on her in every level the game brings, and in none of the original (TRCustoms 3951, 3959)', async () => {
+        const { title, levels: out, settings, notes } = await worn({ lara_outfit: 'tr3_classic' });
+        expect(title).toBe('tr3_classic');
+        expect(out).toEqual(['tr3_classic', 'tr3_classic', 'tr3_south_pacific']);
+        // As a setting it would be the player's own.
+        expect(settings).not.toContain('outfit');
+        expect(notes.filter((note) => note.includes('outfit tr3_classic'))).toHaveLength(1);
+    });
+
+    it('may be one the game brings itself (TRCustoms 3986)', async () => {
+        const own = { outfits: { tr3_classic: { name_gs: 'LARA_OUTFIT_TR3_CLASSIC', mesh_object: 'lara_skin_swap_40' }, green: { name_gs: 'GREEN', mesh_object: 'lara_skin_swap_40' } } };
+        const outfits = { path: 'CAC/games/tr3/outfits.json5', data: json(own) };
+        expect((await worn({ lara_outfit: 'green' }, {}, [outfits])).levels[1]).toBe('green');
+    });
+
+    it('is what each level asks for where TRX does not know it, the game forces one, or nobody picked any (TRCustoms 3976)', async () => {
+        const asked = levels.map((level) => level.lara_outfit);
+        expect((await worn({ lara_outfit: 'of_another_game' })).levels).toEqual(asked);
+        expect((await worn({ lara_outfit: 'tr3_classic' }, { enforced_config: { lara_outfit: 'tr3_catsuit' } })).levels).toEqual(asked);
+        expect((await worn({ lara_outfit: undefined })).levels).toEqual(asked);
     });
 });
 
