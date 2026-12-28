@@ -16,6 +16,7 @@ import { keepObjectLight } from '../../../converter/client/src/converter/objectl
 import { namePlainObjects } from '../../../converter/client/src/converter/plainobjects.ts';
 import { checkPlayable, UnplayableLevelError } from '../../../converter/client/src/converter/references.ts';
 import { settleSoundTables } from '../../../converter/client/src/converter/soundtable.ts';
+import { keepEndPictures, ORIGINAL_CREDITS } from '../../../converter/client/src/converter/endpictures.ts';
 import { keepStartPicture, ORIGINAL_NOTICES } from '../../../converter/client/src/converter/startpicture.ts';
 import { blobId } from '../../../converter/client/src/converter/stock.ts';
 import { endSunsets } from '../../../converter/client/src/converter/sunset.ts';
@@ -530,6 +531,77 @@ describe('the pictures of the builder behind the title menu and while a level lo
         expect(inData.shown).toEqual(out.shown);
         const none = await convert('pix\\titleuk.bmp', pictures, { 'My game/pix/titleuk.bmp': ORIGINAL, 'My game/Pix/HOUSE.bmp': ORIGINAL });
         expect(none).toEqual({ title: 'title_eu.webp', shown: [['loop_game'], ['play_fmv', 'loop_game'], ['loop_game']], images: {}, always: false });
+    });
+});
+
+describe('the pictures at the end of the game', () => {
+    const text = (...words: string[]): Uint8Array => new TextEncoder().encode(words.join('\0'));
+    const TOMB2 = { 'My game/Tomb2.exe': text('data\\credit0?.pcx') };
+    const TR2MAIN = { ...TOMB2, 'My game/TR2Main.dll': text('.png', 'data\\credit%02d.pcx', 'data\\end.pcx') };
+    const TOMB3 = { 'My game/tomb3.exe': text('pix\\theend.bmp', 'pix\\credit0?.bmp') };
+    const [OWN, OTHER, ORIGINAL] = [Uint8Array.of(1, 2, 3), Uint8Array.of(4, 5, 6), Uint8Array.of(7, 8, 9)];
+    const LOOP = { type: 'loop_game' };
+
+    /** What the last level goes on with, in short, and the pictures the game gets. The original's first credits are ORIGINAL. */
+    async function end(gameVersion: number, upload: Record<string, Uint8Array>, { complete = true, script = true } = {}) {
+        const stats = { type: 'total_stats', background_path: gameVersion === 2 ? 'end.webp' : 'theend2.webp' };
+        const levels = [{ path: 'one.tr2', sequence: [LOOP, { type: 'level_complete' }] }, { path: 'two.tr2', sequence: [LOOP, { type: 'level_stats' }, ...(complete ? [stats] : [])] }];
+        const flow = { path: `games/${mod}/gameflow.json5`, data: text(JSON.stringify({ levels })) };
+        const files: MappedFile[] = [flow, ...(script ? [{ path: `games/${mod}/tombpc.dat`, data: OTHER }] : [])];
+        const ids = ORIGINAL_CREDITS[gameVersion]!['credit01.webp']!;
+        ids.push(await blobId(ORIGINAL));
+        let notes: string[];
+        try {
+            notes = await keepEndPictures(files, mod, gameVersion, Object.entries({ 'My game/data/one.tr2': OTHER, ...upload }).map(([path, data]) => ({ path, data })));
+        } finally {
+            ids.pop();
+        }
+        const made = JSON.parse(new TextDecoder().decode(flow.data)).levels as { sequence: Record<string, unknown>[] }[];
+        expect(made[0]).toEqual(levels[0]);
+        const events = made[1]!.sequence.slice(2);
+        const images = Object.fromEntries(files.filter(({ path }) => path.includes('/images/')).map(({ path, data }) => [path.split('/images/')[1], data]));
+        const shown = events.map((event) => (event.type === 'play_music' ? `track ${event.music_track}` : event.type === 'total_stats' ? `statistics on ${event.background_path}` : event.path ?? 'black'));
+        return { events, shown, images, notes };
+    }
+
+    it('are the builder\'s, in the order of the program, and then the final statistics on black in Tomb Raider II', async () => {
+        const { events, shown, images, notes } = await end(2, { ...TOMB2, 'My game/data/CREDIT02.pcx': OTHER, 'My game/data/credit01.pcx': OWN, 'My game/data/credit04.pcx': new Uint8Array(), 'My game/data/end.pcx': OWN });
+        expect(shown).toEqual(['track 48', 'credit01.pcx', 'credit02.pcx', 'black', 'statistics on black.png']);
+        expect(images).toMatchObject({ 'credit01.pcx': OWN, 'credit02.pcx': OTHER });
+        expect([...images['black.png']!.slice(1, 4)]).toEqual([...text('PNG')]);
+        for (const event of events.slice(1, -1)) expect(event).toMatchObject({ type: 'display_picture', credit: true });
+        expect(notes).toEqual(['Shows the 2 pictures of its own at the end of the game, as on a PC.']);
+    });
+
+    it('end on a picture with TR2Main, which has them for each shape of screen', async () => {
+        const all = { ...TR2MAIN, 'My game/data/credit01.pcx': OTHER, 'My game/pix/16x9/credit01.png': OWN, 'My game/pix/4x3/credit01.png': OTHER, 'My game/pix/credit03.jpg': OTHER, 'My game/pix/end.png': OWN };
+        const { shown, images } = await end(2, all);
+        expect(shown).toEqual(['track 48', 'credit01.png', 'credit03.jpg', 'statistics on end.png']);
+        expect(images).toEqual({ 'credit01.png': OWN, '4x3/credit01.png': OTHER, 'credit03.jpg': OTHER, 'end.png': OWN });
+        // Its first builds leave the end to the original program.
+        expect((await end(2, { ...all, 'My game/TR2Main.dll': text('Direct3D') })).shown).toEqual(['track 48', 'credit01.pcx', 'black', 'statistics on black.png']);
+    });
+
+    it('begin and end with one more in Tomb Raider III', async () => {
+        const { shown, events } = await end(3, { ...TOMB3, 'My game/Pix/TheEnd.bmp': OWN, 'My game/pix/credit01.bmp': ORIGINAL, 'My game/pix/credit09.bmp': OTHER, 'My game/pix/theend2.bmp': OWN });
+        expect(shown).toEqual(['track 121', 'theend.bmp', 'credit01.webp', 'credit09.bmp', 'statistics on theend2.bmp']);
+        const [, first] = events as { fade_in_time: number; display_time: number; fade_out_time: number }[];
+        expect(first!.fade_in_time + first!.display_time + first!.fade_out_time).toBeCloseTo(5.1);
+    });
+
+    it('are TRX\'s where they are the original\'s, and in a game that is played with the original\'s program', async () => {
+        expect((await end(2, { ...TOMB2, 'My game/data/credit01.pcx': ORIGINAL })).shown).toEqual(['track 48', 'credit01.webp', 'black', 'statistics on black.png']);
+        const bare = await end(2, { 'My game/data/credit02.pcx': OWN });
+        expect(bare.shown).toEqual(['track 48', 'credit01.webp', 'credit02.pcx', ...[3, 4, 5, 6, 7, 8].map((n) => `credit0${n}.webp`), 'end.webp', 'black', 'statistics on black.png']);
+        expect((await end(3, {})).shown).toEqual(['track 121', 'theend.webp', ...[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => `credit0${n}.webp`), 'statistics on theend2.webp']);
+        expect(bare.notes).toEqual(['Shows the picture of its own at the end of the game, as on a PC.']);
+    });
+
+    it('do not come where the script does not end the game, nor in a game made with TRX', async () => {
+        const all = { ...TOMB2, 'My game/data/credit01.pcx': OWN };
+        expect((await end(2, all, { complete: false })).shown).toEqual([]);
+        expect((await end(2, all, { script: false })).shown).toEqual(['statistics on end.webp']);
+        expect((await end(2, { ...all, 'My game/cfg/TR2X_gameflow.json5': OWN })).shown).toEqual(['statistics on end.webp']);
     });
 });
 
