@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { KEY_LABELS, KEYS, padStyleOf } from './controller';
+import { describe, expect, it, vi } from 'vitest';
+import { installInput, KEY_LABELS, KEYS, padStyleOf, useInputDevice } from './controller';
 import { stepScore } from './spatial';
 
 const box = (left: number, top: number, width: number, height: number) => ({ left, top, right: left + width, bottom: top + height });
@@ -59,5 +59,29 @@ describe('keys', () => {
         }
         expect(KEYS.Enter).toBe('confirm');
         expect(KEYS.Escape).toBe('back');
+    });
+});
+
+describe('the device in hand', () => {
+    it('changes once a press is over, so that a button keeps its key symbol and gets its click', () => {
+        vi.useFakeTimers();
+        const page = Object.assign(new EventTarget(), { setTimeout, clearTimeout });
+        vi.stubGlobal('window', page);
+        vi.stubGlobal('document', { documentElement: { dataset: {} }, hidden: false, addEventListener: () => {} });
+        vi.stubGlobal('navigator', { getGamepads: () => [] });
+        vi.stubGlobal('requestAnimationFrame', () => 0);
+        useInputDevice.setState({ device: 'keyboard' });
+        installInput();
+        const press = (type: string) => page.dispatchEvent(Object.assign(new Event(type), { pointerType: 'mouse' }));
+
+        press('pointerdown');
+        vi.runAllTimers();
+        expect(useInputDevice.getState().device).toBe('keyboard');
+        press('pointerup');
+        expect(useInputDevice.getState().device).toBe('keyboard');
+        vi.runAllTimers();
+        expect(useInputDevice.getState().device).toBe('mouse');
+        vi.useRealTimers();
+        vi.unstubAllGlobals();
     });
 });
