@@ -7,6 +7,11 @@ players rely on.
 
 ## 1.2.1 (2026-12-28)
 
+- New flights behind the menu, through every official game: longer, each to something
+  worth seeing, such as the Great Wall, the Sphinx or the rivers of gold. One follows
+  the other, and none comes again before you have seen all others of its game.
+- The levels behind the menu live: water and waterfalls, lamps, fires, smoke, clouds,
+  rain and snow move as they do in the games.
 - Title pictures, loading pictures, logos and credits show whole, with black bars
   where their shape differs from your screen. Tomb Raider's title comes in 4:3 on a
   screen of that shape.

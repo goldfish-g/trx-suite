@@ -129,10 +129,17 @@ export interface FlybyOptions {
     reducedMotion: boolean;
     /** Rain or snow in the level's open rooms. */
     weather?: WeatherKind | null;
+    /** Which of the level's routes to fly first. */
+    route?: number;
+    /** A route is over in a few seconds. */
+    onEnding?: () => void;
+    /** A route is over: the background stays dark until fly() or flyOn(). Without it, the next route follows. */
+    onEnd?: () => void;
 }
 
 const SPEED = 1.15; // squares a second
 const FADE_SECONDS = 1.4;
+const ENDING_SECONDS = 15; // onEnding comes this long before a route is over
 const BASE_FOV = 78; // horizontal, degrees
 const WATERFALL_SLIDE = -7; // texels a frame, TR4's waterfall objects
 const WEATHER_BEFORE = 90; // frames of rain or snow before the camera arrives
@@ -211,12 +218,15 @@ export class FlybyLayer {
     private readonly fade = { value: 0 };
     private readonly routes: RouteData[];
     private readonly speed: number;
+    private readonly options: FlybyOptions;
     private readonly reducedMotion: boolean;
     private readonly sky: THREE.Object3D | null = null;
     /** TR4's clouds, and how far they drift in file units a frame. */
     private readonly clouds: { sheet: THREE.Object3D; drift: number } | null = null;
     private player: RoutePlayer | null = null;
-    private routeOrder: number[] = [];
+    private route = 0;
+    /** How far the end of this route has been told. */
+    private told: '' | 'ending' | 'end' = '';
     private time = 0;
     private orbitCentre = new THREE.Vector3();
     private readonly position = new THREE.Vector3();
@@ -250,6 +260,7 @@ export class FlybyLayer {
     private arrived = true;
 
     constructor(prepared: PreparedLevel, options: FlybyOptions) {
+        this.options = options;
         const { scene } = prepared;
         this.reducedMotion = options.reducedMotion;
         this.speed = options.reducedMotion ? SPEED * 0.5 : SPEED;
@@ -374,7 +385,7 @@ export class FlybyLayer {
         }
         bounds.getCenter(this.orbitCentre);
         if (options.reducedMotion) this.standStill();
-        this.nextRoute();
+        this.fly(options.route ?? 0);
     }
 
     /** Moves nothing but the camera from now on: the level as its file has it. */
@@ -388,8 +399,7 @@ export class FlybyLayer {
 
     /** Holds the camera at a moment of a route, for previews and screenshots. */
     debugJump(route: number, time: number): void {
-        this.routeOrder = [route];
-        this.nextRoute();
+        this.fly(route);
         this.time = Math.min(time, (this.player?.duration ?? 0) / 2);
         this.update(0, 1);
         this.aim.reset();
@@ -400,8 +410,7 @@ export class FlybyLayer {
      * there from the start, so the camera has turned as it would have.
      */
     debugFrame(route: number, time: number, aspect = 16 / 9): void {
-        this.routeOrder = [route];
-        this.nextRoute();
+        this.fly(route);
         const step = 1 / 30;
         this.update(0, aspect);
         while (this.time + step < time) this.update(step, aspect);
@@ -413,15 +422,15 @@ export class FlybyLayer {
         return this.routes.length;
     }
 
-    private nextRoute(): void {
-        if (this.routes.length === 0) {
+    /** Flies one of the level's routes, from its start. */
+    fly(index: number): void {
+        const route = this.routes[index];
+        if (route === undefined) {
             this.player = null;
             return;
         }
-        if (this.routeOrder.length === 0) {
-            this.routeOrder = this.routes.map((_, i) => i).sort(() => Math.random() - 0.5);
-        }
-        const route = this.routes[this.routeOrder.pop()!]!;
+        this.route = index;
+        this.told = '';
         this.currentRooms = route.rooms;
         this.player = createPlayer(route, this.speed);
         this.time = 0;
@@ -429,18 +438,34 @@ export class FlybyLayer {
         this.arrived = true;
     }
 
+    /** Flies the next of the level's routes, or its only one again. */
+    flyOn(): void {
+        this.fly((this.route + 1) % this.routes.length);
+    }
+
+    private tellEnd(left: number): void {
+        const { onEnding, onEnd } = this.options;
+        if (left < ENDING_SECONDS && this.told === '') {
+            this.told = 'ending';
+            onEnding?.();
+        }
+        if (left < 0 && this.told === 'ending') {
+            this.told = 'end';
+            if (onEnd === undefined) this.flyOn();
+            else onEnd();
+        }
+    }
+
     update(dt: number, aspect: number): void {
         this.time += dt;
         let fov: number | null = null;
         let roll = 0;
+        if (this.player !== null) this.tellEnd(this.player.duration - this.time);
         if (this.player !== null) {
-            if (this.time > this.player.duration) this.nextRoute();
-        }
-        if (this.player !== null) {
-            const sampled = this.player.sample(this.time, this.position, this.target);
+            const { duration } = this.player;
+            const sampled = this.player.sample(Math.min(this.time, duration), this.position, this.target);
             fov = sampled.fov;
             roll = this.reducedMotion ? 0 : sampled.roll;
-            const { duration } = this.player;
             const fadeIn = Math.min(this.time / FADE_SECONDS, 1);
             const fadeOut = Math.min((duration - this.time) / FADE_SECONDS, 1);
             this.fade.value = Math.max(0, Math.min(fadeIn, fadeOut));
