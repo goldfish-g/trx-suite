@@ -3,6 +3,7 @@
 // GPU context.
 
 import * as THREE from 'three';
+import { LOWEST, Sharpness, SLOWEST_PACE } from './sharpness';
 
 export interface Viewport {
     width: number;
@@ -25,8 +26,6 @@ export interface BackgroundLayer {
     dispose(): void;
 }
 
-const LOWEST_RATIO = 0.6;
-
 export class Stage {
     readonly renderer: THREE.WebGLRenderer;
     background: BackgroundLayer | null = null;
@@ -41,10 +40,7 @@ export class Stage {
     private readonly canvas: HTMLCanvasElement;
     private readonly observer: ResizeObserver;
     private viewport: Viewport = { width: 1, height: 1, aspect: 1 };
-    private readonly maxRatio: number;
-    private ratio: number;
-    private slowFrames = 0;
-    private fastFrames = 0;
+    private readonly sharpness: Sharpness;
     /** Seconds spent drawing too slowly at the lowest sharpness. */
     private crawling = 0;
     /** Drawing a level that lives is too much for this device. */
@@ -64,9 +60,8 @@ export class Stage {
         this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
         this.renderer.toneMappingExposure = 1.05;
         // A backdrop doesn't need every pixel of a phone's dense screen.
-        this.maxRatio = Math.min(window.devicePixelRatio, 1.5);
-        this.ratio = this.maxRatio;
-        this.renderer.setPixelRatio(this.ratio);
+        this.sharpness = new Sharpness(Math.min(window.devicePixelRatio, 1.5));
+        this.renderer.setPixelRatio(this.sharpness.ratio);
         this.observer = new ResizeObserver(() => this.resize());
         this.observer.observe(canvas);
         this.resize();
@@ -87,7 +82,11 @@ export class Stage {
             const elapsed = (now - this.last) / 1000;
             const dt = Math.min(elapsed, 0.1);
             this.last = now;
-            this.adapt(elapsed);
+            if (this.sharpness.frame(elapsed)) {
+                this.renderer.setPixelRatio(this.sharpness.ratio);
+                this.resize();
+            }
+            this.mind(elapsed);
             this.draw(dt);
         };
         this.frame = requestAnimationFrame(tick);
@@ -99,35 +98,16 @@ export class Stage {
     }
 
     /**
-     * Trades sharpness for smoothness: when frames keep coming slower than
-     * 45 a second, draw fewer pixels; when they come easily again, more.
+     * Under 28 a second at the lowest sharpness: the water and weather have to
+     * go. (A phone that saves power draws an even 30, and may keep them.)
      */
-    private adapt(elapsed: number): void {
+    private mind(elapsed: number): void {
         if (elapsed > 0.5) return; // the tab was in the background
-        if (elapsed > 1 / 45) {
-            this.slowFrames++;
-            this.fastFrames = 0;
-        } else if (elapsed < 1 / 58) {
-            this.fastFrames++;
-            this.slowFrames = Math.max(0, this.slowFrames - 1);
-        }
-        // Under 28 a second at the lowest sharpness: the water and weather have
-        // to go. (A phone that saves power draws an even 30, and may keep them.)
-        const crawls = this.ratio < LOWEST_RATIO + 0.05 && elapsed > 1 / 28;
+        const crawls = this.sharpness.ratio < LOWEST + 0.05 && elapsed > SLOWEST_PACE;
         this.crawling = Math.max(0, this.crawling + (crawls ? elapsed : -elapsed));
         if (this.crawling > 3 && !this.weak) {
             this.weak = true;
             this.background?.standStill();
-        }
-        let next = this.ratio;
-        if (this.slowFrames > 45 && this.ratio > LOWEST_RATIO) next = Math.max(LOWEST_RATIO, this.ratio - 0.2);
-        else if (this.fastFrames > 600 && this.ratio < this.maxRatio) next = Math.min(this.maxRatio, this.ratio + 0.2);
-        if (next !== this.ratio) {
-            this.ratio = next;
-            this.slowFrames = 0;
-            this.fastFrames = 0;
-            this.renderer.setPixelRatio(next);
-            this.resize();
         }
     }
 

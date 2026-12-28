@@ -4,6 +4,7 @@
 
 const MANIFEST_URL = '/engines/manifest.json';
 const CACHE_KEY = 'trx-suite:engine-versions';
+const DATA_KEY = 'trx-suite:engine-data';
 
 let versions: Promise<string[]> | null = null;
 
@@ -31,15 +32,59 @@ function remembered(): string[] | null {
     }
 }
 
+/** The builds whose TRX.data is an older build's, as the manifest lists them: see dataBuildOf. */
+let dataBuilds: Record<string, string> | null = null;
+
+function knownDataBuilds(): Record<string, string> {
+    if (dataBuilds !== null) return dataBuilds;
+    try {
+        const kept = JSON.parse(localStorage.getItem(DATA_KEY) ?? 'null') as unknown;
+        dataBuilds = kept !== null && typeof kept === 'object' ? (kept as Record<string, string>) : {};
+    } catch {
+        dataBuilds = {};
+    }
+    return dataBuilds;
+}
+
+/** Adds to what is known already: a build the server no longer offers may still have to start offline. */
+function learnDataBuilds(listed: unknown): void {
+    if (listed === null || typeof listed !== 'object') return;
+    dataBuilds = { ...knownDataBuilds(), ...(listed as Record<string, string>) };
+    try {
+        localStorage.setItem(DATA_KEY, JSON.stringify(dataBuilds));
+    } catch {
+        // Not remembered; fine while online.
+    }
+}
+
+/**
+ * The build at whose address a build's TRX.data lies: its own, or an older
+ * one's where the manifest says that both have the same file. A player who
+ * has the older build then downloads only the new program, 34 MB of 385. The
+ * file is never copied or renamed, so it belongs to the address it came from,
+ * for the way back to the older build too. scripts/offer-engine.mjs writes the
+ * manifest, once it has compared the files byte for byte.
+ */
+export function dataBuildOf(version: string): string {
+    const other = knownDataBuilds()[version];
+    return typeof other === 'string' ? other : version;
+}
+
+/** What the addresses of everything a build plays from begin with. */
+export function engineAddresses(version: string): string[] {
+    return [`/engines/${version}/`, `/engines/${dataBuildOf(version)}/TRX.data`].map((path) => new URL(path, location.href).href);
+}
+
 async function fetchVersions(): Promise<string[]> {
     for (let attempt = 1; ; attempt++) {
         try {
             const response = await fetch(MANIFEST_URL, { cache: 'no-store' });
             if (!response.ok) throw new Error(`the server answered ${response.status}`);
-            const body = (await response.json()) as { versions?: unknown };
+            const body = (await response.json()) as { versions?: unknown; data?: unknown };
             const list = (Array.isArray(body.versions) ? body.versions : [])
                 .filter((v): v is string => typeof v === 'string')
                 .sort(compareDescending);
+            learnDataBuilds(body.data);
             try {
                 localStorage.setItem(CACHE_KEY, JSON.stringify(list));
             } catch {
