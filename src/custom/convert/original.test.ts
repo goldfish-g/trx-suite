@@ -19,6 +19,7 @@ import { nameAsProgram } from '../../../converter/client/src/converter/programna
 import { checkPlayable, UnplayableLevelError } from '../../../converter/client/src/converter/references.ts';
 import { settleSoundTables } from '../../../converter/client/src/converter/soundtable.ts';
 import { keepEndPictures, ORIGINAL_CREDITS } from '../../../converter/client/src/converter/endpictures.ts';
+import { countSecretsAsProgram } from '../../../converter/client/src/converter/secretcounts.ts';
 import { keepStartPicture, ORIGINAL_NOTICES } from '../../../converter/client/src/converter/startpicture.ts';
 import { blobId } from '../../../converter/client/src/converter/stock.ts';
 import { endSunsets } from '../../../converter/client/src/converter/sunset.ts';
@@ -57,6 +58,63 @@ describe('a Tomb Raider I game without a script', () => {
         const flow = JSON.parse(new TextDecoder().decode(out.find((file) => file.path === `games/${mod}/gameflow.json5`)!.data));
         expect(flow.title.music_track).toBe(2);
         expect(flow.levels.map((level: { music_track: number }) => level.music_track)).toEqual([0, 57, 58, 60, 60, 0]);
+    });
+});
+
+describe('the secrets in the statistics of a Tomb Raider I game', () => {
+    const STOCK = [0, 3, 3, 5, 3, 4, 3, 3, 3, 2, 3, 3, 1, 3, 3, 3];
+    const text = (words: string): Uint8Array => new TextEncoder().encode(words);
+
+    /** A program for Windows with these numbers, as bytes, or as longs in the one of the add-on. */
+    function program(numbers: number[], addOn = false): Uint8Array {
+        const table = numbers.flatMap((number) => (addOn ? s32(number) : [number]));
+        const code = [0x66, 0xd1, 0x2d, ...s32(0x45bb12), 0x49, 0x75, 0xed, ...(addOn ? [0x8b, 0x0c, 0xad] : [0x0f, 0xbe, 0x8d]), ...s32(0x453000 + 8)];
+        const header = [0x4d, 0x5a, ...zeros(58), ...s32(64), ...s32(0x4550), ...s16(0x14c, 2), ...zeros(12), ...s16(56, 0), ...zeros(28), ...s32(0x400000), ...zeros(24)];
+        const section = (at: number, size: number, file: number): number[] => [...zeros(8), ...s32(size), ...s32(at), ...s32(size), ...s32(file), ...zeros(16)];
+        const start = header.length + 80;
+        return Uint8Array.from([...header, ...section(0x1000, code.length, start), ...section(0x53000, 8 + table.length, start + code.length), ...code, ...zeros(8), ...table]);
+    }
+
+    /** A level with so many secrets, the last of them counted by two triggers. */
+    const level = (secrets: number): Uint8Array => {
+        const floor = Array.from({ length: secrets + 1 }, (_, i) => [0x8004, 0, 0x8000 | (secrets === 0 ? 0 : 10 << 10 | Math.min(i, secrets - 1))]);
+        const sectors = floor.flatMap((_, i) => [...s16(1 + i * 3), ...zeros(6)]);
+        const room = [...zeros(16), ...s32(0), ...s16(0), ...s16(floor.length, 1), ...sectors, ...zeros(2), ...s16(0), ...s16(0), ...zeros(4)];
+        return Uint8Array.from([...s32(0x20), ...zeros(8), ...s16(1), ...room, ...s32(1 + floor.length * 3), ...s16(0), ...s16(...floor.flat()), ...zeros(72), ...s32(0), ...zeros(64)]);
+    };
+
+    /** What the game's script says in place of TRX's own count. */
+    async function said(programs: Record<string, Uint8Array>, secrets: Record<string, number>, gameVersion = 1): Promise<Record<string, number> | null> {
+        const levels = Object.entries(secrets).map(([name, count]) => ({ name: `${name}.phd`, data: level(count) }));
+        const files: MappedFile[] = [
+            { path: `games/${mod}/gameflow.json5`, data: text(JSON.stringify({ levels: levels.map(({ name }) => ({ path: name, type: name === 'gym.phd' ? 'gym' : undefined })) })) },
+            ...levels.map(({ name, data }) => ({ path: `games/${mod}/levels/${name}`, data })),
+        ];
+        const upload = [...Object.entries(programs).map(([path, data]) => ({ path, data })), ...levels.map(({ name, data }) => ({ path: `data/${name}`, data }))];
+        const notes = countSecretsAsProgram(files, mod, gameVersion, upload, '-- as shipped\n');
+        const script = files.find(({ path }) => path === `games/${mod}/scripts/_game.lua`);
+        expect(notes).toHaveLength(script === undefined ? 0 : 1);
+        if (script === undefined) return null;
+        const lua = new TextDecoder().decode(script.data);
+        expect(lua).toMatch(/^-- as shipped\ndo\n/);
+        return Object.fromEntries([...lua.matchAll(/^ {4}\["([^"]+)"\] = (-?\d+),$/gm)].map(([, name, number]) => [name, Number(number)]));
+    }
+
+    it('are as many as the original program has for that file, however many lie there (TRCustoms 2235, 2242)', async () => {
+        for (const programs of [{ 'tombati.exe': program(STOCK) }, { 'tomb.exe': text('MZ for DOS') }, {}] as Record<string, Uint8Array>[]) {
+            expect(await said(programs, { gym: 1, level1: 0, level2: 4, level3a: 5, own: 2 })).toEqual({ level1: 3, level2: 3 });
+        }
+    });
+
+    it('are as many as the author wrote into the program, and none as well, which TRX says nothing of (TRCustoms 3316, 3358)', async () => {
+        const own = [0, 0, 21, 0, ...STOCK.slice(4)];
+        expect(await said({ 'tombati.exe': program(own) }, { level1: 0, level2: 21, level3a: 1, level3b: 3 })).toEqual({ level1: 0, level3a: 0 });
+        expect(await said({ 'tombati.exe': program(own), 'tombub.exe': program([3, 4, 6, 1], true) }, { level1: 1, end: 2, end2: 1 })).toEqual({ level1: 0, end: 6 });
+    });
+
+    it('are left alone where the level has that many, and in the other games', async () => {
+        expect(await said({ 'tombati.exe': program(STOCK) }, { level1: 3, level3a: 5 })).toBeNull();
+        expect(await said({ 'tomb2.exe': program(STOCK) }, { level1: 0 }, 2)).toBeNull();
     });
 });
 
