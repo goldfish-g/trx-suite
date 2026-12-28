@@ -10,6 +10,7 @@ import type { SaveNews } from '../engine/keeping';
 import type { SessionStage } from '../engine/session';
 import { getGameData, listGameDataFiles } from '../gamedata/store';
 import type { RetryNotice } from '../lib/download';
+import { isOutOfMemory, OUT_OF_MEMORY } from '../lib/memory';
 import { askToKeepStorageAgain, makeRoom } from '../lib/room';
 import { markProfilePlayed, noteStorageMod, profileStoragePath, updateProfile } from '../profiles/store';
 import type { TenProfile } from '../profiles/types';
@@ -109,9 +110,11 @@ export async function runTenSession({ profile, resume, canvas, signal, onStage, 
         console.error(`[engine] ${message}`);
         fail(playing ? new TenGameStoppedError(message, storage?.newestSave() ?? null) : new Error(message));
     };
+    // One of the engine's threads fell, or all of it: mostly where the browser refused it memory.
+    const crashed = () => stopped(engine?._TENWebWasMemoryRefused?.() === 1 ? OUT_OF_MEMORY : 'The engine stopped working.');
 
     const gameRoot = `/games/${own.mod}`;
-    const files = new TenGameFiles(() => engine!.FS, gameRoot, kept, fail);
+    const files = new TenGameFiles(() => engine!.FS, gameRoot, kept, (error) => (isOutOfMemory(error) ? stopped(OUT_OF_MEMORY) : fail(error)));
     engine = await Promise.race([
         loaded.create({
             canvas,
@@ -126,9 +129,9 @@ export async function runTenSession({ profile, resume, canvas, signal, onStage, 
             printErr: (text) => {
                 console.warn(text);
                 // One of its threads fell, the one the game runs in among them: nothing moves after that.
-                if (text.startsWith('worker sent an error!')) stopped('The engine stopped working.');
+                if (text.startsWith('worker sent an error!')) crashed();
             },
-            onAbort: () => stopped('The engine stopped working.'),
+            onAbort: crashed,
             onEngineError: (message) => stopped(message),
             onEngineExit: end,
         }),

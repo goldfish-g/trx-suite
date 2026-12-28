@@ -8,6 +8,7 @@ import { redownloadGameData } from '../gamedata/imports';
 import { DamagedGameDataError, getGameData } from '../gamedata/store';
 import { KEYS, pushLayer } from '../input/controller';
 import type { RetryNotice } from '../lib/download';
+import { isOutOfMemory, OUT_OF_MEMORY } from '../lib/memory';
 import { getProfile } from '../profiles/store';
 import { runTenSession, TenGameStoppedError } from '../ten/session';
 import { formatBytes } from '../ui/format';
@@ -189,6 +190,7 @@ export function PlayScreen() {
                 return;
             }
             if (!(error instanceof Error)) return fail(String(error));
+            if (isOutOfMemory(error)) return setState({ kind: 'error', heading: step.kind === 'running' ? 'The game stopped' : undefined, message: OUT_OF_MEMORY });
             if (error instanceof EngineStoppedError) return fail(error.message);
             if (error instanceof UnplayableError) return setState({ kind: 'error', message: error.message, final: true });
             // The kind of error and the step tell more than a browser's message alone.

@@ -5,9 +5,13 @@ import type { SessionStage } from '../engine/session';
 import type { TenProfile } from '../profiles/types';
 import { runTenSession } from './session';
 
-const engine = { callMain: vi.fn(), _TENWebGetFrameCount: () => 1, _TENWebGetFrameStat: () => 1 };
+const engine = { callMain: vi.fn(), _TENWebGetFrameCount: () => 1, _TENWebGetFrameStat: () => 1, _TENWebWasMemoryRefused: () => refused };
+/** Whether the browser refused the engine memory. */
+let refused = 0;
 let onEngineExit: () => void;
 let onEngineError: (message: string) => void;
+let onAbort: () => void;
+let onFileFailed: (error: unknown) => void;
 let gameflow = '';
 /** Whether the saves are on the device in the end. */
 let keeping: Promise<boolean>;
@@ -23,14 +27,21 @@ vi.mock('../lib/room', () => ({ askToKeepStorageAgain: async () => {}, makeRoom:
 vi.mock('../profiles/store', () => ({ markProfilePlayed: async () => {}, noteStorageMod: async () => {}, profileStoragePath: () => '/profiles/ten-p1/custom-t-7', updateProfile: async () => {} }));
 vi.mock('../stats/report', () => ({ playedLabel: () => ({}), startPlayClock: () => () => {} }));
 vi.mock('./escape', () => ({ passEscapeOn: () => () => {} }));
-vi.mock('./files', () => ({ TenGameFiles: class { placeStart = async () => {}; } }));
+vi.mock('./files', () => ({
+    TenGameFiles: class {
+        constructor(...[, , , onFailed]: [unknown, unknown, unknown, (error: unknown) => void]) {
+            onFileFailed = onFailed;
+        }
+        placeStart = async () => {};
+    },
+}));
 vi.mock('./storage', () => ({ openTenStorage: async () => ({ keepNow: () => keeping, newestSave: () => null }) }));
 vi.mock('./engine', () => ({
     loadTenEngine: async () => ({
         version: '2.0.2',
         cacheForNextStart: () => {},
-        create: async (options: { onEngineExit: () => void; onEngineError: (message: string) => void }) => {
-            ({ onEngineExit, onEngineError } = options);
+        create: async (options: { onEngineExit: () => void; onEngineError: (message: string) => void; onAbort: () => void }) => {
+            ({ onEngineExit, onEngineError, onAbort } = options);
             return engine;
         },
     }),
@@ -62,6 +73,7 @@ beforeEach(() => {
     vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => {} });
     engine.callMain.mockClear();
     push.mockClear();
+    refused = 0;
     keeping = Promise.resolve(false);
     gameflow = 'level.loadScreenFile = "Screens/Load.png"';
 });
@@ -114,6 +126,17 @@ describe('a game made with TombEngine', () => {
         vi.mocked(pullSavesForSession).mockResolvedValue(false);
         await play();
         expect(push).not.toHaveBeenCalled();
+    });
+
+    it('says that the device ran out of memory when that stopped it', async () => {
+        vi.mocked(pullSavesForSession).mockResolvedValue(false);
+        vi.spyOn(console, 'error').mockImplementation(() => {});
+        const memory = expect.objectContaining({ name: 'TenGameStoppedError', message: 'This device ran out of memory.' });
+        const none = () => {};
+        await expect(play(undefined, none, () => onAbort())).rejects.toEqual(expect.objectContaining({ message: 'The engine stopped working.' }));
+        await expect(play(undefined, none, () => onFileFailed(new RangeError('Array buffer allocation failed')))).rejects.toEqual(memory);
+        refused = 1;
+        await expect(play(undefined, none, () => onAbort())).rejects.toEqual(memory);
     });
 
     it('does not say that it saves when the game stopped by itself', async () => {

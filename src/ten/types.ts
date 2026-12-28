@@ -26,6 +26,8 @@ export interface TombEngineModule {
     _TENWebGetFrameCount(): number;
     /** Figures about the drawing; 24 is the share of the screen's size the 3D scene is drawn at now. */
     _TENWebGetFrameStat(stat: number): number;
+    /** 1 when the browser refused it memory since the last level began to load. Engines before 2.0.2-78 have no word of it. */
+    _TENWebWasMemoryRefused?(): number;
 }
 
 export interface TombEngineOptions {
