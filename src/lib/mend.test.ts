@@ -166,8 +166,9 @@ describe('storage after a full device', () => {
         expect(await settled(library, 100)).toBe('waiting');
         expect(useStorageFull.getState().full).toBe(true);
         expect(await settled(library, 10_000)).toBe('waiting');
+        // Looked twice, so the next look comes after twice the time.
         Object.assign(device, { free: 100 * MB, broken: false });
-        expect(await settled(library, 10_000)).toBe('done');
+        expect(await settled(library, 20_000)).toBe('done');
     });
 
     it('looks for room less and less often', async () => {
