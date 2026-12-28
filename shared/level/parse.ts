@@ -61,6 +61,13 @@ function shadeFromColour15(colour: number, engine: LevelEngine): Shade {
     return [((colour >> 10) & 0x1f) / neutral, ((colour >> 5) & 0x1f) / neutral, (colour & 0x1f) / neutral];
 }
 
+/** The light of a thing placed in a level. In TR3 and TR4 its colour has red and blue the other way round from a room's. */
+export function shadeOfThing(light: number, engine: LevelEngine): Shade {
+    if (engine <= 2) return shadeFromDarkness(light);
+    const [blue, green, red] = shadeFromColour15(light, engine);
+    return [red, green, blue];
+}
+
 // ---------------------------------------------------------------- textures
 
 function tilesFrom8Bit(texels: Uint8Array, count: number, palette: Uint8Array): Uint8Array {
@@ -254,10 +261,10 @@ function readRoom(r: Reader, engine: LevelEngine, index: number): Room {
         const sz = r.i32();
         const rotation = r.u16();
         const intensity = r.u16();
-        if (engine !== 1) r.skip(2);
+        const second = engine === 1 ? intensity : r.u16();
         const objectId = r.u16();
-        const shade = engine >= 3 ? shadeFromColour15(intensity, engine) : shadeFromDarkness(intensity);
-        statics.push({ x: sx, y: sy, z: sz, rotation, shade, objectId });
+        const dims = engine === 2 ? second - intensity : 0;
+        statics.push({ x: sx, y: sy, z: sz, rotation, shade: shadeOfThing(intensity, engine), dims, objectId });
     }
 
     const alternateRoom = r.i16();
@@ -509,12 +516,11 @@ function readBody(r: Reader, engine: LevelEngine, tub: boolean): Body {
         const z = r.i32();
         const angle = r.u16();
         const intensity = r.i16();
-        if (engine !== 1) r.skip(2); // second intensity, or TR4's code bits
+        const second = engine === 1 ? intensity : r.i16(); // TR4's code bits
         const flags = r.u16();
-        let shade: Shade | null = null;
-        if (engine === 1 || engine === 2) shade = intensity < 0 ? null : shadeFromDarkness(intensity);
-        else if (engine === 3) shade = intensity < 0 ? null : shadeFromColour15(intensity, engine);
-        items.push({ objectId, room, x, y, z, angle, shade, flags });
+        const shade = engine === 4 || intensity < 0 ? null : shadeOfThing(intensity, engine);
+        const dims = engine === 2 && shade !== null ? second - intensity : 0;
+        items.push({ objectId, room, x, y, z, angle, shade, dims, flags });
     }
 
     if (engine === 1 && !tub) {

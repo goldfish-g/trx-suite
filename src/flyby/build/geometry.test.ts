@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Face, Item, Level, Mesh, MoveableDef, ObjectTexture, Room } from '../../../shared/level/types.ts';
-import { ROOM_WATER } from '../../../shared/level/types.ts';
+import { ROOM_LIGHT_PULSE, ROOM_WATER } from '../../../shared/level/types.ts';
 import { buildScene, CLOUD_LENGTH } from './geometry';
 
 const corners = [{ u: 0, v: 0 }, { u: 64, v: 0 }, { u: 64, v: 64 }, { u: 0, v: 64 }];
@@ -56,6 +56,26 @@ describe('the colour of water', () => {
     it('lies over the water rooms of the first three games, and not over TR4’s, whose light has it already', () => {
         expect(light(3)).toEqual([0.55, 0.85, 1].map((n) => expect.closeTo(n, 5)));
         expect(light(4)).toEqual([1, 1, 1]);
+    });
+});
+
+describe('things that stand in a room', () => {
+    const block: Mesh = { ...mesh([[0, 0, 0], [512, 0, 0], [512, -512, 0], [0, -512, 0]], [face([0, 1, 2, 3])], []), shades: [4096, 4096, 6144, 6144] };
+    const placed = { x: 0, y: 0, z: 0, rotation: 0, shade: [0.75, 0.75, 0.75] as const, dims: 2048, objectId: 7 };
+    const statics = new Map([[7, { objectId: 7, mesh: 0 }]]) as unknown as Level['statics'];
+    const drawn = (changes: Partial<Room>, engine: 1 | 2 | 3 | 4 = 2) => buildScene(level({ engine, meshes: [block], statics, rooms: [room({ statics: [placed], ...changes })] })).chunks[0]!;
+
+    it('are lit by their corners’ own light and the one they are placed in', () => {
+        const reds = [...drawn({}).shades].filter((_, i) => i % 3 === 0);
+        expect(reds).toEqual([0.75, 0.75, 0.25, 0.25]);
+        expect([...drawn({}, 4).shades].filter((_, i) => i % 3 === 0)).toEqual([0.375, 0.375, 0.1875, 0.1875]);
+    });
+
+    it('change with the light of a TR2 room by what the file says', () => {
+        const light = (changes: Partial<Room>) => drawn(changes).turns[3]! >> 6;
+        expect(light({})).toBe(0);
+        expect(light({ lightMode: ROOM_LIGHT_PULSE })).toBe(1 | ((ROOM_LIGHT_PULSE - 1) << 1) | (20 << 2));
+        expect(light({ lightMode: ROOM_LIGHT_PULSE, statics: [{ ...placed, dims: 0 }] })).toBe(0);
     });
 });
 

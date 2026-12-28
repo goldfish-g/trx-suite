@@ -4,7 +4,7 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { levelEngine, parseLevel, readAnimatedTextures } from './parse.ts';
+import { levelEngine, parseLevel, readAnimatedTextures, shadeOfThing } from './parse.ts';
 import { LevelFormatError } from './reader.ts';
 
 const LEVELS_DIR = process.env.TRX_LEVELS_DIR;
@@ -47,6 +47,19 @@ describe('readAnimatedTextures', () => {
 
     it('moves nothing when the table is damaged', () => {
         expect(readAnimatedTextures(new Uint16Array([2, 1, 10, 11, 5, 7]))).toEqual([]);
+    });
+});
+
+describe('the light a thing is placed in', () => {
+    it('is a darkness in TR1 and TR2', () => {
+        expect(shadeOfThing(4096, 1)).toEqual([1, 1, 1]);
+        expect(shadeOfThing(6144, 2)).toEqual([0.5, 0.5, 0.5]);
+    });
+
+    it('is a colour with red in the lowest bits in TR3 and TR4', () => {
+        expect(shadeOfThing(0x001f, 3)).toEqual([1, 0, 0]);
+        expect(shadeOfThing(0x7c00, 3)).toEqual([0, 0, 1]);
+        expect(shadeOfThing(16 | (8 << 5), 4)).toEqual([1, 0.5, 0]);
     });
 });
 

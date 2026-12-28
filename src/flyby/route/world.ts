@@ -9,8 +9,9 @@
 
 import { Matrix4, Vector3 } from 'three';
 import { poseMoveable } from '../../../shared/level/pose.ts';
-import type { Face, Level, Mesh, Room } from '../../../shared/level/types.ts';
+import type { Face, Level, Mesh, Room, Shade } from '../../../shared/level/types.ts';
 import { flippedRooms } from '../build/geometry';
+import { cornerLight } from '../build/light';
 
 /** The camera may not pass the triangle. */
 export const SOLID = 1;
@@ -503,18 +504,18 @@ function shadeValue(shade: readonly number[]): number {
     return (shade[0]! + shade[1]! + shade[2]!) / 3;
 }
 
-function addMesh(collector: Collector, level: Level, mesh: Mesh, matrix: Matrix4, light: number, extra: number): void {
+function addMesh(collector: Collector, level: Level, mesh: Mesh, matrix: Matrix4, placed: Shade | null, light: number, extra: number): void {
     if (mesh.empty) return;
     const scratch = new Vector3();
     const points = mesh.vertices.map((v) => toFile(scratch.set(v.x / 1024, -v.y / 1024, -v.z / 1024).applyMatrix4(matrix)));
     const point = (i: number) => points[i] ?? points[0]!;
-    // Lit as the background draws it (build/geometry.ts): by the mesh's own
-    // shades where it has them, else by the light around it and a fixed lamp.
+    // Lit as the background draws it (build/geometry.ts): by its corners' own
+    // light and the one it is placed in, else by the light around it and a fixed lamp.
     const normalMatrix = new Matrix4().extractRotation(matrix);
     const normal = new Vector3();
     const lights = mesh.vertices.map((_, i) => {
         const own = mesh.shades?.[i];
-        if (own !== undefined) return Math.max(0, Math.min(2, (8192 - (own & 0x1fff)) / 4096));
+        if (own !== undefined) return shadeValue(cornerLight(own, placed, level.engine));
         const n = mesh.normals?.[i];
         if (n === undefined) return light;
         normal.set(n.x, -n.y, -n.z).applyMatrix4(normalMatrix).normalize();
@@ -562,7 +563,7 @@ export function buildWorld(level: Level, sky?: boolean): World {
             const mesh = def === undefined ? undefined : level.meshes[def.mesh];
             if (mesh === undefined) continue;
             collector.owner = 100000 + placed.objectId;
-            addMesh(collector, level, mesh, yawMatrix(placed.x, placed.y, placed.z, placed.rotation), shadeValue(placed.shade), DETAIL);
+            addMesh(collector, level, mesh, yawMatrix(placed.x, placed.y, placed.z, placed.rotation), placed.shade, shadeValue(placed.shade), DETAIL);
         }
     }
     const passable = new Set(PASSABLE[level.engine] ?? []);
@@ -579,7 +580,7 @@ export function buildWorld(level: Level, sky?: boolean): World {
         collector.room = item.room;
         for (let i = 0; i < def.meshCount; i++) {
             const mesh = level.meshes[def.firstMesh + i];
-            if (mesh !== undefined) addMesh(collector, level, mesh, new Matrix4().fromArray(matrices[i]!), light, extra);
+            if (mesh !== undefined) addMesh(collector, level, mesh, new Matrix4().fromArray(matrices[i]!), item.shade, light, extra);
         }
     }
     const skybox = SKYBOX[level.engine];
