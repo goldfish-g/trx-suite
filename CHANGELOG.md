@@ -14,27 +14,40 @@ players rely on.
 - The picture behind the menu has depth of field, like a film camera's. A device that is
   too slow for it goes without.
 - The artifacts of the menu are matte instead of shiny, and all face you.
-- Title pictures, loading pictures, logos and credits show whole, with black bars
-  where their shape differs from your screen. Tomb Raider's title comes in 4:3 on a
-  screen of that shape.
+- The levels behind the menu are alive: water flows, lamps flicker, fires burn, it
+  rains and snows.
+- The menu stays sharp on a phone that saves power.
+- Old levels show the pictures their builder made: at the start, behind the title,
+  while a level loads, and with the credits at the end, as in The Chalice III.
+- Old levels use the words their builder wrote for the menus, the items and the
+  statistics.
+- The statistics of old Tomb Raider III levels have their tune, and music that was
+  silent in some old levels plays.
+- After the last level a builder sent, you see the statistics and the game closes, as
+  on a PC.
+- Pictures show whole, with black bars where their shape differs from your screen.
+- A tap anywhere on the screen ends a picture.
+- Large touch buttons and the stick no longer lie on top of each other.
 - On a phone the heading of the item ring stands below the two buttons at the top,
   and turning the phone no longer squeezes the picture behind the ring.
-- Four custom levels show Lara in the clothes their builder played them in, such as
-  the bomber jacket in The Celtic Valley.
-- Old levels that begin with a scene Lara plays show the whole scene, such as the
-  dinner in Winston in Trouble (Again).
-- Lara changes her look during a level where its builder made her do it, such as at
-  the wardrobe in Lara Croft Returns Remake.
+- Old levels that begin with a scene show the whole scene, such as the dinner in
+  Winston in Trouble (Again).
+- Lara wears the clothes the builder gave her in more levels, such as the bomber
+  jacket in The Celtic Valley, and changes them where the builder made her do it.
 - Old Tomb Raider II levels show as far as their builder saw them, such as the
   castle across the lake in Tomb Raider II Silver.
-- Custom levels that change say "New conversion available" in your library, and only
-  those: choose Re-download on the level's page. The saves stay.
+- Levels made with an older TRX keep the volume, the view and the health bar their
+  builder chose.
+- Most custom levels say "New conversion available" in your library: choose
+  Re-download on the level's page. The saves stay.
 - If you have the engine of 1.2, the new one is a small download of about 34 MB.
 - The account page says when the cloud refused a save, and why.
 - In Firefox, profiles and saves from another device appear right after a download.
-- Smaller repairs: a press exactly on a key symbol was lost, some levels wrote
-  program messages on the picture, a nearly full device downloaded a new engine over
-  and over, and a full one showed an internal error after a restart of the browser.
+- Smaller repairs: a press exactly on a key symbol was lost, Lara could not draw her
+  pistols in some levels, floors were blurred in the distance in some levels, some
+  levels wrote program messages on the picture, a nearly full device downloaded a new
+  engine over and over, and a full one showed an internal error after a restart of
+  the browser.
 
 ## 1.2 (2026-12-27)
 
