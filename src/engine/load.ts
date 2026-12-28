@@ -3,9 +3,9 @@
 // the network is down.
 
 import { downloadStored, forgetStored, type DownloadProgress, type RetryNotice, type StoredDownload } from '../lib/download';
-import { EnginePackage } from './package';
+import { EnginePackage, packageFits } from './package';
 import type { CreateTrx } from './types';
-import { loadEngineVersions } from './versions';
+import { dataBuildOf, engineAddresses, loadEngineVersions } from './versions';
 
 /** Where earlier versions of the app kept engine builds: Cache Storage, which Safari reads into memory whole. */
 const LEGACY_CACHE = 'trx-engines';
@@ -107,21 +107,25 @@ export async function loadEngine(version: string, options: LoadEngineOptions = {
         options.onProgress?.({ received: done, total: received.size === FILES.length ? total : null });
     };
 
-    const files = await Promise.all(
-        FILES.map((name) =>
-            downloadStored(`/engines/${version}/${name}`, {
-                legacyCache: LEGACY_CACHE,
-                signal: options.signal,
-                onRetry: options.onRetry,
-                onProgress: (progress) => {
-                    received.set(name, progress);
-                    reportTotal();
-                },
-                httpCache: name === 'TRX.wasm',
-            }),
-        ),
-    );
-    const [adapter, script, wasm, data] = files as [StoredDownload, StoredDownload, StoredDownload, StoredDownload];
+    const fetchFile = (name: (typeof FILES)[number], build: string) =>
+        downloadStored(`/engines/${build}/${name}`, {
+            legacyCache: LEGACY_CACHE,
+            signal: options.signal,
+            onRetry: options.onRetry,
+            onProgress: (progress) => {
+                received.set(name, progress);
+                reportTotal();
+            },
+            httpCache: name === 'TRX.wasm',
+        });
+    // The list of builds also says whose TRX.data this one plays with.
+    await loadEngineVersions().catch(() => []);
+    const dataBuild = dataBuildOf(version);
+    const files = await Promise.all(FILES.map((name) => fetchFile(name, name === 'TRX.data' ? dataBuild : version)));
+    const [adapter, script, wasm] = files as [StoredDownload, StoredDownload, StoredDownload];
+    // Never the wrong file, whatever the manifest says: the build's own, then.
+    if (dataBuild !== version && !(await packageFits(script.blob, files[3]!.blob))) files[3] = await fetchFile('TRX.data', version);
+    const data = files[3]!;
     // Every file is stored anew, so the copies an earlier version of the app kept can go.
     if (files.every((file) => file.reachable) && typeof caches !== 'undefined') await caches.delete(LEGACY_CACHE).catch(() => false);
     // Builds the server no longer offers only take up room, 385 MB each.
@@ -165,6 +169,6 @@ export async function loadEngine(version: string, options: LoadEngineOptions = {
 async function forgetOtherEngines(version: string): Promise<void> {
     const offered = await loadEngineVersions();
     const root = new URL('/engines/', location.href).href;
-    const keep = [...offered, version].map((name) => new URL(`/engines/${name}/`, location.href).href);
+    const keep = [...offered, version].flatMap(engineAddresses);
     await forgetStored((url) => !url.startsWith(root) || keep.some((prefix) => url.startsWith(prefix)));
 }
