@@ -8,6 +8,7 @@
 import type { ArchiveEntry } from '../lib/archive';
 import { findGame, GAMES, type EngineNumber, type Game } from './catalog';
 import { GAME_LEVELS } from './levels';
+import { ORIGINAL_LEVELS } from './originals';
 
 export type Detection =
     /** One of the games, with how many of its level files are there. */
@@ -21,6 +22,7 @@ export type Detection =
     | { kind: 'unknown'; reason: string };
 
 const LEVEL_FILE = /\.(phd|tub|tr2|tr4)$/i;
+const PROGRAM = /\.exe$/i;
 
 function basename(path: string): string {
     return path.slice(path.lastIndexOf('/') + 1).toLowerCase();
@@ -171,6 +173,34 @@ export async function detectGame(entries: readonly ArchiveEntry[]): Promise<Dete
     if (best !== null && isMostOf(best.found, best.expected)) {
         return { kind: 'game', ...best };
     }
+    // A classic level for the first game has no script: its levels, music and
+    // names are built into the program that comes with it.
+    if (engine !== 4 && entries.some((entry) => PROGRAM.test(entry.path))) {
+        reason ??= 'It is a classic custom level, which comes with the program of the original game.';
+    }
     if (reason !== null) return { kind: 'convert', reason };
     return { kind: 'level', engine, levels: levels.map((entry) => entry.path).sort() };
+}
+
+/** The id git gives a file's contents, cut to the 16 hex digits ORIGINAL_LEVELS keeps. */
+async function levelId(entry: ArchiveEntry): Promise<string> {
+    const blob = await entry.read();
+    const digest = await crypto.subtle.digest('SHA-1', await new Blob([`blob ${blob.size}\0`, blob]).arrayBuffer());
+    return Array.from(new Uint8Array(digest, 0, 8), (byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+
+/**
+ * What files picked as a custom level are. Many builders gave their levels
+ * the names of the original's, so by those names they are that game: they
+ * are it only while every level is the original's own.
+ */
+export async function detectCustomLevel(entries: readonly ArchiveEntry[]): Promise<Detection> {
+    const detection = await detectGame(entries);
+    if (detection.kind !== 'game' || detection.game.engine === 4) return detection;
+    for (const entry of entries) {
+        if (LEVEL_FILE.test(entry.path) && !ORIGINAL_LEVELS.has(await levelId(entry))) {
+            return { kind: 'convert', reason: `It is a custom level whose files are named like those of ${detection.game.title}.` };
+        }
+    }
+    return detection;
 }
