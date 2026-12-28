@@ -9,6 +9,8 @@ players rely on.
 
 - Old Tomb Raider II levels show as far as their builder saw them, such as the
   castle across the lake in Tomb Raider II Silver.
+- Lara changes her look during a level where its builder made her do it, such as at
+  the wardrobe in Lara Croft Returns Remake.
 
 ## 1.2 (2026-12-27)
 
