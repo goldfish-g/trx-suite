@@ -61,7 +61,7 @@ async function convert(files: MappedFile[], mod: string) {
         const data = byPath.get(`games/${mod}/${name}`);
         return data === undefined ? undefined : decoder.decode(data);
     };
-    return { notes, read, paths: [...byPath.keys()] };
+    return { notes, read, data: (path: string) => byPath.get(path), paths: [...byPath.keys()] };
 }
 
 // TR3's scripts as TRX 1.10.2-304-g1f5f941 shipped them.
@@ -198,6 +198,30 @@ describe('a game laid out as a whole TRX', () => {
         expect(paths).toContain(mod + '4x3/house.webp');
         expect(paths).toContain(mod + '3x2/india.webp');
         expect(notes.join('\n')).toContain("Left out 1 of TRX's own pictures for other screen shapes (4x3)");
+    });
+
+    it('shows a picture it brings for one screen shape alone on every screen, in place of TRX\'s', async () => {
+        const { stockPicture } = await known;
+        const own = Uint8Array.from([1, 2, 3, 4]);
+        const wider = Uint8Array.from([5, 6, 7, 8]);
+        const { data, paths, notes } = await convert(wholeTRX([
+            { path: 'CAC/games/tr3/images/antarc.webp', data: stockPicture },
+            { path: 'CAC/games/tr3/images/4x3/Antarc.webp', data: own },
+            { path: 'CAC/games/tr3/images/3x2/antarc.webp', data: stockPicture },
+            // Not in images/ at all, where TRX's would show, and in two shapes.
+            { path: 'CAC/games/tr3/images/4x3/house.webp', data: own },
+            { path: 'CAC/games/tr3/images/3x2/house.webp', data: wider },
+            // No picture of TRX's: the builder's engine showed none.
+            { path: 'CAC/games/tr3/images/4x3/mine.webp', data: own },
+        ]), 'custom-shapes');
+        const mod = 'games/custom-shapes/images/';
+        const shown = (name: string) => paths.filter((path) => path.toLowerCase() === mod + name).map(data);
+        expect(shown('antarc.webp')).toEqual([own]);
+        expect(paths).not.toContain(mod + '3x2/antarc.webp');
+        expect(shown('house.webp')).toEqual([wider]);
+        expect(shown('4x3/house.webp')).toEqual([own]);
+        expect(shown('mine.webp')).toEqual([]);
+        expect(notes.join('\n')).toContain("Shows 2 of the game's own pictures on every screen");
     });
 
     it('shows no picture where its own install has none, as its TRX did', async () => {
