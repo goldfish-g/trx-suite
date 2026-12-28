@@ -79,6 +79,27 @@ describe('things that stand in a room', () => {
         expect(light({ lightMode: ROOM_LIGHT_PULSE, statics: [{ ...placed, dims: 0 }] })).toBe(0);
     });
 });
+describe('an object without a light of its own', () => {
+    const block: Mesh = mesh([[0, 0, 0], [512, 0, 0], [512, -512, 0], [0, -512, 0]], [face([0, 1, 2, 3])], []);
+    const corner = (x: number, light: number) => ({ x, y: 0, z: 0, shade: [light, light, light] as const, attributes: 0 });
+    const hanging = { objectId: 119, room: 0, x: 0, y: -20000, z: 0, angle: 0, shade: null, dims: 0, flags: 0, code: 0 } as Item;
+    const brightest = (changes: Partial<Room>, item = hanging) => {
+        const vertices = [corner(0, 0.5), corner(1024, 0.5), corner(8192, 0.1)] as unknown as Room['vertices'];
+        const scene = buildScene(level({ meshes: [block], moveables: onlyMesh(119), items: [item], rooms: [room({ vertices, ...changes })] }));
+        return Math.max(...scene.chunks.flatMap((chunk) => [...chunk.shades]));
+    };
+
+    it('has the light of the corners near it', () => {
+        const near = brightest({ ambient: [0, 0, 0] }, { ...hanging, y: 0 });
+        expect(near).toBeGreaterThan(0);
+    });
+
+    it('is lit by the whole room when no corner is near, and by the room’s own light if that is brighter', () => {
+        const far = brightest({ ambient: [0, 0, 0] });
+        expect(far).toBeGreaterThan(0);
+        expect(brightest({ ambient: [1, 1, 1] })).toBeGreaterThan(far);
+    });
+});
 
 describe('a sky', () => {
     // A dome: a cap of one colour, a ring of clouds, and a fan of one colour under it. The last tile holds the colours.

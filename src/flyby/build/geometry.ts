@@ -355,19 +355,23 @@ function isMarker(mesh: Mesh): boolean {
  * meaning differs per game; the baked vertex light is what the player sees
  * around the object, which is what matters for the background.
  */
-function localShade(room: Room, x: number, y: number, z: number): Shade {
+function localShade(room: Room, x: number, y: number, z: number, reach = 3072): Shade {
     let weight = 0;
     const sum = [0, 0, 0];
     for (const vertex of room.vertices) {
         const distance = Math.hypot(vertex.x - x, vertex.y - y, vertex.z - z);
-        if (distance > 3072) continue;
+        if (distance > reach) continue;
         const w = 1 / (1 + distance / 512);
         sum[0]! += vertex.shade[0] * w;
         sum[1]! += vertex.shade[1] * w;
         sum[2]! += vertex.shade[2] * w;
         weight += w;
     }
-    if (weight === 0) return room.ambient;
+    if (weight === 0) {
+        // What hangs far from every wall, like the meteorite of TR3: the whole room lights it, or the light the file gives the room if that is brighter.
+        const whole = reach === Infinity ? room.ambient : localShade(room, x, y, z, Infinity);
+        return Math.max(...whole) > Math.max(...room.ambient) ? whole : room.ambient;
+    }
     return [sum[0]! / weight, sum[1]! / weight, sum[2]! / weight];
 }
 
