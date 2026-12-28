@@ -84,7 +84,7 @@ const WASHING: Blows = { way: 'blows', swing: 7, seconds: 3.1 };
 const BANNER: Blows = { way: 'blows', swing: 6, seconds: 3.4 };
 const LANTERN: Hangs = { way: 'hangs', swing: 2.5, seconds: 3.2 };
 
-/** By the level's file, with the numbers the game gives its things there. */
+/** By the level's file, with the numbers the game gives its things there: what the flights come past. */
 const RULES: Record<string, readonly Rule[]> = {
     // Venice: gondolas, motor boats, washing, the edges of the awnings, lanterns.
     'boat.tr2': [
@@ -111,14 +111,10 @@ const RULES: Record<string, readonly Rule[]> = {
             move: { way: 'rocks', swing: 0.9, cross: 0.5, lift: 0.025, seconds: 5.2 },
         },
     ],
-    // The rotors of the helicopters: two on one mast, or one and a small one at the tail.
+    // The two rotors of the helicopter, on one mast.
     'platform.tr2': [
         { items: [228], parts: [1], move: { way: 'turns', turns: 2.3, axis: [0, 1, 0] } },
         { items: [228], parts: [2], move: { way: 'turns', turns: -2.3, axis: [0, 1, 0] } },
-    ],
-    'wall.tr2': [
-        { items: [259], parts: [1], move: { way: 'turns', turns: 2.3, axis: [0, 1, 0] } },
-        { items: [259], parts: [2], move: { way: 'turns', turns: 2.9, axis: [1, 0, 0] } },
     ],
     // Barkhang: banners, pennants on their poles, two kinds of lantern.
     'monastry.tr2': [
@@ -148,15 +144,8 @@ const RULES: Record<string, readonly Rule[]> = {
         { items: [431], parts: [1], move: { way: 'turns', turns: 0.55, axis: [0, 1, 0] } },
         { statics: [19], move: BANNER },
     ],
-    // The Lost Library: torn banners and lamps on chains.
-    'library.tr4': [
-        { items: [443], move: BANNER },
-        { items: [445], move: { ...LANTERN, swing: 2, from: [0, 1.11, 0], reach: 9 } },
-    ],
-    // Washing over the streets of Cairo.
-    'bikebit.tr4': [{ items: [437], move: WASHING }],
     // The locomotive's driving wheels, as fast as the ground runs past.
-    'train.tr4': [{ statics: [34], move: { way: 'turns', turns: 0.84, axis: [1, 0, 0], centre: [0, 0, -0.5], half: true } }],
+    'train.tr4': [{ statics: [34], move: { way: 'turns', turns: -1.68, axis: [1, 0, 0], centre: [0, 0, -0.5], half: true } }],
 };
 
 /** In rooms the wind does not reach, cloth and lanterns sway this much of it. */

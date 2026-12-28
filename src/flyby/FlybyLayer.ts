@@ -412,12 +412,14 @@ export class FlybyLayer {
                 this.geometries.push(geometry);
                 return geometry;
             });
-            const put = (geometry: THREE.BufferGeometry): THREE.Object3D => {
+            // After the train, and the ground last: what hides them is not drawn twice.
+            const put = (geometry: THREE.BufferGeometry, order: number): THREE.Object3D => {
                 const mesh = new THREE.Mesh(geometry, roomMaterials);
+                mesh.renderOrder = order;
                 this.scene.add(mesh);
                 return mesh;
             };
-            this.land = { ground: put(bare!), sides: [put(posts!), put(posts!)], speed };
+            this.land = { ground: put(bare!, 0.2), sides: [put(posts!, 0.1), put(posts!, 0.1)], speed };
         }
         if (scene.clouds !== null) this.clouds = { sheet: around(scene.clouds.sheet, -2), drift: scene.clouds.drift };
         if (scene.sky !== null) this.sky = around(scene.sky, -1);
