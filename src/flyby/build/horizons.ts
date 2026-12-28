@@ -34,6 +34,21 @@ const COLOURS: Record<string, string> = {
     'train.tr4': '#C0A0C0',
 };
 
+/** How far the script slides the textures it lets slide (UVRotate): waterfalls, and the ground beside the train, in texels a frame. */
+const SLIDES: Record<string, number> = {
+    'angkor1.tr4': 4,
+    'csplit2.tr4': -2,
+    'joby5a.tr4': 5,
+    'joby5b.tr4': 5,
+    'joby5c.tr4': 5,
+    'train.tr4': 11,
+};
+
+/** How fast a TR4 level's sliding textures slide, by its file name; at 0 they change like any others. */
+export function tr4Slide(fileName: string): number {
+    return SLIDES[fileName.toLowerCase()] ?? 0;
+}
+
 /** The sky a TR4 level shows, by its file name, or null for none. */
 export function tr4Horizon(fileName: string): Horizon | null {
     const colour = COLOURS[fileName.toLowerCase()];

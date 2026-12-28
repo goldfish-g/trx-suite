@@ -228,11 +228,13 @@ function readRoom(r: Reader, engine: LevelEngine, index: number): Room {
     }
 
     let ambient: Shade;
+    let lightMode = 0;
     if (engine === 1) {
         ambient = shadeFromDarkness(r.i16());
     } else if (engine === 2) {
         ambient = shadeFromDarkness(r.i16());
-        r.skip(4); // second ambient, light mode
+        r.skip(2); // second ambient
+        lightMode = r.i16();
     } else if (engine === 3) {
         ambient = shadeFromDarkness(r.i16());
         r.skip(2);
@@ -260,7 +262,8 @@ function readRoom(r: Reader, engine: LevelEngine, index: number): Room {
 
     const alternateRoom = r.i16();
     const flags = r.u16();
-    if (engine >= 3) r.skip(3); // water scheme, reverb, alternate group
+    const waterScheme = engine >= 3 ? r.u8() : 0;
+    if (engine >= 3) r.skip(2); // reverb, alternate group
 
     return {
         index,
@@ -279,6 +282,8 @@ function readRoom(r: Reader, engine: LevelEngine, index: number): Room {
         statics,
         alternateRoom,
         flags,
+        lightMode,
+        waterScheme,
     };
 }
 
@@ -335,6 +340,25 @@ function readMesh(r: Reader, engine: LevelEngine): Mesh {
 
 const EMPTY_MESH: Mesh = { vertices: [], normals: null, shades: null, quads: [], triangles: [], empty: true };
 
+// ---------------------------------------------------------------- moving textures
+
+/**
+ * The runs of textures that take each other's place in turn: how many runs,
+ * then each as its length less one and its textures. A damaged table moves
+ * nothing, rather than costing the level.
+ */
+export function readAnimatedTextures(words: Uint16Array): number[][] {
+    const runs: number[][] = [];
+    let at = 1;
+    for (let i = 0; i < (words[0] ?? 0); i++) {
+        const length = (words[at] ?? 0) + 1;
+        if (at + 1 + length > words.length) return [];
+        runs.push(Array.from(words.subarray(at + 1, at + 1 + length)));
+        at += 1 + length;
+    }
+    return runs;
+}
+
 // ---------------------------------------------------------------- the file
 
 interface Body {
@@ -348,6 +372,8 @@ interface Body {
     items: Item[];
     floorData: Uint16Array;
     flybyCameras: FlybyCamera[];
+    animatedTextures: number[][];
+    slidingRuns: number;
     /** TR1's palette, which comes near the end of the file. */
     palette8: Uint8Array | null;
     /** Where the reader stopped. */
@@ -462,11 +488,13 @@ function readBody(r: Reader, engine: LevelEngine, tub: boolean): Body {
     r.skip(boxCount * boxBytes);
     r.skip(r.count32(2, 'overlaps') * 2);
     r.skip(boxCount * (engine === 1 ? 12 : 20)); // zones
-    r.skip(r.count32(2, 'animated texture words') * 2);
+    const animatedTextures = readAnimatedTextures(r.u16Array(r.count32(2, 'animated texture words')));
+    let slidingRuns = 0;
 
     if (engine === 3) readObjectTextures();
     if (engine === 4) {
-        r.skip(1 + 3); // UV rotation count, "TEX"
+        slidingRuns = Math.min(r.u8(), animatedTextures.length);
+        r.skip(3); // "TEX"
         readObjectTextures();
     }
 
@@ -494,7 +522,7 @@ function readBody(r: Reader, engine: LevelEngine, tub: boolean): Body {
         palette8 = r.take(768);
     }
 
-    return { rooms, floorData, meshes, meshTree, frames, moveables, statics, objectTextures, items, flybyCameras, palette8, end: r.pos };
+    return { rooms, floorData, meshes, meshTree, frames, moveables, statics, objectTextures, items, flybyCameras, animatedTextures, slidingRuns, palette8, end: r.pos };
 }
 
 /** Swaps flat-coloured faces for textured ones on the palette tile. */
