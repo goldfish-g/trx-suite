@@ -20,6 +20,7 @@ import { shownObject } from './objects';
 import { LAND_PIECE, LAND_SPEED, railwayOf } from './railway';
 import { ROOM_LIGHT_FLICKER, ROOM_LIGHT_PULSE, ROOM_OPEN, ROOM_WATER } from '../../../shared/level/types.ts';
 import { ATTRIBUTE_FIXED, causticWave, findLamps, lampsAt, MOST_LAMPS, MovingTextures, packFlags, roomWave, SLIDE_PERIODS, slidingWindow, STILL, textureCorners, UNLIT, type Lamp, type Wave } from './live';
+import { roomTones } from './tones';
 
 export const UNIT = 1 / 1024;
 
@@ -71,6 +72,8 @@ export interface LevelScene {
     lamps: Lamp[];
     /** What burns, smokes and sprays. */
     fires: LevelFires | null;
+    /** The light each chunk throws on what stands in it (tones.ts). */
+    tones: Float32Array;
 }
 
 /**
@@ -598,6 +601,7 @@ export function buildScene(level: Level, horizon: Horizon | null = null, slide =
         slide,
         lamps,
         fires,
+        tones: roomTones(chunks, sky, level.tiles),
     };
 }
 
@@ -628,7 +632,7 @@ export function roomVisibility(level: Level): RoomVisibility[] {
 
 /** The buffers of a scene, to hand to another thread without copying. */
 export function sceneTransferables(scene: LevelScene): ArrayBuffer[] {
-    const buffers: ArrayBuffer[] = [scene.tiles.buffer as ArrayBuffer, scene.corners.buffer as ArrayBuffer];
+    const buffers: ArrayBuffer[] = [scene.tiles.buffer as ArrayBuffer, scene.corners.buffer as ArrayBuffer, scene.tones.buffer as ArrayBuffer];
     for (const chunk of [...scene.chunks, scene.sky, scene.clouds?.sheet, scene.land?.ground, scene.land?.sides]) {
         if (!chunk) continue;
         buffers.push(

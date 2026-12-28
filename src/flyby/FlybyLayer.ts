@@ -8,6 +8,7 @@ import { CLOUD_LENGTH, UNIT, WATER_TINT, type LevelScene, type SceneChunk } from
 import { isAlive, MOST_LAMPS, SLIDE_PERIODS, TABLE_WIDTH } from './build/live';
 import type { Mover } from './build/moves';
 import { LAND_LENGTH } from './build/railway';
+import { TONE_LENGTH } from './build/tones';
 import { FRAMES_PER_SECOND, LampClock, roomFlicker, roomPulse, slideOffset, textureStep, waverPixels, waveTurn } from './clock';
 import { fillMovers, MOVER_TEXELS, moverTable } from './movers';
 import type { PreparedLevel, RouteData } from './prepare';
@@ -168,6 +169,7 @@ const WATERFALL_SLIDE = -7; // texels a frame, TR4's waterfall objects
 const WEATHER_BEFORE = 90; // frames of rain or snow before the camera arrives
 const LAMP_SIZES = [0, 4, 16, MOST_LAMPS]; // how many lamps a level's shaders are ready for
 const MOST_PICTURES = 4096; // of TR1's and TR2's flames and splashes at once
+const SIDES = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]] as const;
 const FIRE_BEFORE = 110; // and of fires and smoke: as long as the longest puff lasts
 
 function chunkGeometry(chunk: SceneChunk): THREE.BufferGeometry {
@@ -236,6 +238,10 @@ export class FlybyLayer {
     readonly camera = new THREE.PerspectiveCamera(60, 1, 0.03, 80);
     /** The rooms the current route passes, for tests and diagnostics. */
     currentRooms: number[] = [];
+    /** How often the camera was somewhere else all at once. */
+    jumps = 0;
+    /** The light of the rooms around the camera, for what stands before it (Stage.ts). */
+    readonly light = new Float32Array(TONE_LENGTH);
 
     private readonly texture: THREE.DataArrayTexture;
     private readonly materials: THREE.ShaderMaterial[] = [];
@@ -257,11 +263,13 @@ export class FlybyLayer {
     private time = 0;
     /** Which take of the flight is on. */
     private take = 0;
+    private readonly summed = new Float32Array(TONE_LENGTH);
     private orbitCentre = new THREE.Vector3();
     private readonly position = new THREE.Vector3();
     private readonly target = new THREE.Vector3();
     private readonly aim = new CameraAim();
     private readonly roomMeshes = new Map<number, THREE.Mesh>();
+    private readonly tones: Float32Array;
     private readonly culler: RoomCuller;
     /** How many rooms the last frame drew, for diagnostics. */
     visibleCount = 0;
@@ -299,6 +307,7 @@ export class FlybyLayer {
         this.culler = new RoomCuller(scene.visibility);
         this.engine = scene.engine;
         this.slide = scene.slide;
+        this.tones = scene.tones;
         this.corners = new THREE.DataTexture(scene.corners as Float32Array<ArrayBuffer>, TABLE_WIDTH, scene.corners.length / 4 / TABLE_WIDTH, THREE.RGBAFormat, THREE.FloatType);
         this.corners.needsUpdate = true;
         // One of a few sizes, so that levels share their shaders.
@@ -492,6 +501,7 @@ export class FlybyLayer {
     private arrive(take: number): void {
         this.take = take;
         this.aim.reset();
+        this.jumps++;
         this.arrived = true;
     }
 
@@ -559,6 +569,7 @@ export class FlybyLayer {
             mesh.visible = visible === null || visible.has(room);
             if (mesh.visible) this.visibleCount++;
         }
+        this.gatherLight();
         this.move(dt);
         if (this.clouds !== null) {
             const { sheet, drift } = this.clouds;
@@ -566,6 +577,34 @@ export class FlybyLayer {
             sheet.position.x -= slideOffset(drift, CLOUD_LENGTH, this.frames) * UNIT;
         }
         this.layLand();
+    }
+
+    /** Sums up the light of the rooms in view, the nearest the most, and turns it as the camera is turned. */
+    private gatherLight(): void {
+        const { position } = this.camera;
+        const summed = this.summed.fill(0);
+        let whole = 0;
+        let n = 0;
+        for (const mesh of this.roomMeshes.values()) {
+            const from = n++ * TONE_LENGTH;
+            if (!mesh.visible) continue;
+            const weight = 1 / (1 + mesh.geometry.boundingBox!.distanceToPoint(position) ** 2);
+            whole += weight;
+            for (let i = 0; i < TONE_LENGTH; i++) summed[i]! += weight * this.tones[from + i]!;
+        }
+        if (whole === 0) return;
+        // Only round: the ring's floor is always below.
+        const { elements } = this.camera.matrixWorld;
+        const [cos, sin] = [elements[0]!, elements[2]!].map((part) => part / (Math.hypot(elements[0]!, elements[2]!) || 1)) as [number, number];
+        for (let side = 0; side < TONE_LENGTH / 3; side++) {
+            const [x, y, z] = SIDES[side]!;
+            const seen = [x * cos - z * sin, y, x * sin + z * cos];
+            for (let c = 0; c < 3; c++) {
+                let sum = 0;
+                seen.forEach((along, axis) => (sum += along * along * summed[(axis * 2 + (along > 0 ? 0 : 1)) * 3 + c]!));
+                this.light[side * 3 + c] = sum / whole;
+            }
+        }
     }
 
     /** Lays the land around the camera, as far as it has run past by now. */

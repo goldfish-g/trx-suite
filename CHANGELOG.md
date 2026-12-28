@@ -15,6 +15,10 @@ players rely on.
 - The levels behind the menu live: water and waterfalls, lamps, fires, smoke, clouds,
   rain and snow move as they do in the games. Boats rock, washing sways, rotors turn,
   and the desert runs past the train.
+- The picture behind the menu has depth of field, like a film camera's. A device that
+  is too slow for it goes without by itself.
+- The artifacts of the menu look like worn metal and stone instead of plastic, stand in
+  the light of the level behind them, and all face you.
 - Title pictures, loading pictures, logos and credits show whole, with black bars
   where their shape differs from your screen. Tomb Raider's title comes in 4:3 on a
   screen of that shape.

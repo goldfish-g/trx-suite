@@ -1,11 +1,10 @@
 // The ring of games: one artifact per game on a slowly turning circle, the
-// chosen one in front, lit like a museum piece. The player turns it with
-// arrows, a d-pad, a swipe, the mouse wheel or a click.
+// chosen one in front, in the light of the level behind them. The player
+// turns it with arrows, a d-pad, a swipe, the mouse wheel or a click.
 
 import * as THREE from 'three';
-import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import type { Layer, Viewport } from '../stage/Stage';
-import type { Artifact } from './models';
+import { LevelLight, type Artifact } from './models';
 
 export interface RingEntry {
     locked: boolean;
@@ -30,7 +29,7 @@ export class RingLayer implements Layer {
     readonly camera = new THREE.PerspectiveCamera(VERTICAL_FOV, 1, 0.1, 100);
 
     private readonly slots: Slot[] = [];
-    private environment: THREE.Texture | null = null;
+    private readonly light = new LevelLight();
     /** Whether every model's shaders are built. */
     private compiled = false;
     /** Where the ring is turned to, in slots; not wrapped, so turns stay smooth. */
@@ -50,12 +49,7 @@ export class RingLayer implements Layer {
             this.slots.push({ group, artifact: null, appear: 0, locked: entry.locked, focus: 0, spin: 0 });
         }
 
-        const key = new THREE.DirectionalLight(0xffe0b4, 2.4);
-        key.position.set(3, 5, 7);
-        const rim = new THREE.DirectionalLight(0x8fb2ff, 1.3);
-        rim.position.set(-5, 3, -4);
-        const fill = new THREE.HemisphereLight(0xfff1dc, 0x1a1410, 0.35);
-        this.scene.add(key, rim, fill);
+        this.scene.add(...this.light.lights);
     }
 
     get count(): number {
@@ -122,8 +116,9 @@ export class RingLayer implements Layer {
         return ((resting % n) + n) % n;
     }
 
-    update(dt: number, viewport: Viewport): void {
+    update(dt: number, viewport: Viewport, light: Float32Array | null): void {
         this.time += dt;
+        this.light.follow(light, dt);
         const ease = 1 - Math.exp(-dt * (this.reducedMotion ? 14 : 7));
         this.position += (this.target - this.position) * ease;
         if (Math.abs(this.target - this.position) < 1e-4) this.position = this.target;
@@ -170,12 +165,6 @@ export class RingLayer implements Layer {
     }
 
     render(renderer: THREE.WebGLRenderer): void {
-        if (this.environment === null) {
-            const pmrem = new THREE.PMREMGenerator(renderer);
-            this.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-            pmrem.dispose();
-            this.scene.environment = this.environment;
-        }
         if (!this.compiled) {
             this.compiled = true;
             // Build every artifact's shaders now, hidden ones too, so turning
@@ -225,6 +214,5 @@ export class RingLayer implements Layer {
 
     dispose(): void {
         for (const slot of this.slots) slot.artifact?.dispose();
-        this.environment?.dispose();
     }
 }

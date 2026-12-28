@@ -2,7 +2,8 @@
 //
 // Every artifact is built from a handful of presets (gold, brass, bronze,
 // steel, obsidian, lapis, meteoric rock, glow) so the eight read as one set:
-// polished warm metals, deep glossy stones, and a single emissive accent each.
+// old warm metals, stones with little polish left, and a single emissive
+// accent each, all in the light of the level behind them (light.ts).
 //
 // Each material can be "petrified" for the locked state: a shader patch blends
 // the albedo (after maps and vertex colours) towards a dark, grainy, weathered
@@ -11,12 +12,13 @@
 // Only uniforms change, so locking never rebuilds geometry or recompiles.
 
 import * as THREE from 'three';
+import { GRAIN, withPlace } from './grain';
+import { lightByLevel } from './light';
 
 /** Parameters that are interpolated between the lit and the petrified look. */
 interface Look {
     metalness: number;
     roughness: number;
-    envMapIntensity: number;
     clearcoat: number;
 }
 
@@ -26,24 +28,7 @@ const STONE_TINT = new THREE.Color('#3f3b36');
 const PETRIFY_COMMON = /* glsl */ `
 uniform float uLock;
 uniform vec3 uStone;
-varying vec3 vArtifactPos;
-float artifactHash(vec3 p) {
-    p = fract(p * 0.3183099 + 0.1);
-    p *= 17.0;
-    return fract(p.x * p.y * p.z * (p.x + p.y + p.z));
-}
-float artifactValueNoise(vec3 x) {
-    vec3 i = floor(x);
-    vec3 f = fract(x);
-    f = f * f * (3.0 - 2.0 * f);
-    return mix(
-        mix(mix(artifactHash(i), artifactHash(i + vec3(1, 0, 0)), f.x),
-            mix(artifactHash(i + vec3(0, 1, 0)), artifactHash(i + vec3(1, 1, 0)), f.x), f.y),
-        mix(mix(artifactHash(i + vec3(0, 0, 1)), artifactHash(i + vec3(1, 0, 1)), f.x),
-            mix(artifactHash(i + vec3(0, 1, 1)), artifactHash(i + vec3(1, 1, 1)), f.x), f.y),
-        f.z);
-}
-`;
+${GRAIN}`;
 
 // Blend the albedo towards stone. The source luminance is kept (compressed) so
 // a gold collar on a black body still separates as light-on-dark stone, and a
@@ -51,8 +36,7 @@ float artifactValueNoise(vec3 x) {
 const PETRIFY_FRAGMENT = /* glsl */ `
 if (uLock > 0.0) {
     float lum = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722));
-    float grain = 0.65 * artifactValueNoise(vArtifactPos * 18.0)
-                + 0.35 * artifactValueNoise(vArtifactPos * 55.0);
+    float grain = artifactGrain();
     vec3 stone = uStone * (0.5 + 0.9 * sqrt(lum)) * (0.78 + 0.44 * grain);
     diffuseColor.rgb = mix(diffuseColor.rgb, stone, uLock);
 }
@@ -61,17 +45,17 @@ if (uLock > 0.0) {
 function patchPetrify(material: THREE.MeshStandardMaterial, lock: { value: number }): void {
     const stone = { value: STONE_TINT };
     material.onBeforeCompile = (shader) => {
+        lightByLevel(shader);
         shader.uniforms.uLock = lock;
         shader.uniforms.uStone = stone;
-        shader.vertexShader = shader.vertexShader
-            .replace('#include <common>', '#include <common>\nvarying vec3 vArtifactPos;')
-            .replace('#include <begin_vertex>', '#include <begin_vertex>\nvArtifactPos = position;');
+        shader.vertexShader = withPlace(shader.vertexShader);
         shader.fragmentShader = shader.fragmentShader
             .replace('#include <common>', `#include <common>\n${PETRIFY_COMMON}`)
-            .replace('#include <color_fragment>', `#include <color_fragment>\n${PETRIFY_FRAGMENT}`);
+            .replace('#include <color_fragment>', `#include <color_fragment>\n${PETRIFY_FRAGMENT}`)
+            .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = clamp(roughnessFactor + 0.3 * (artifactGrain() - 0.5), 0.05, 1.0);');
     };
     // Every artifact material shares the same patch, so they can share programs.
-    material.customProgramCacheKey = () => 'artifact-petrify-v1';
+    material.customProgramCacheKey = () => 'artifact-petrify-v2';
 }
 
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
@@ -96,13 +80,11 @@ export class ArtifactMaterial {
         this.lit = {
             metalness: material.metalness,
             roughness: material.roughness,
-            envMapIntensity: material.envMapIntensity,
             clearcoat,
         };
         this.stone = {
             metalness: 0,
             roughness: 0.9,
-            envMapIntensity: 0.3,
             // Never cross zero: three.js recompiles when clearcoat toggles on/off.
             clearcoat: clearcoat > 0 ? 0.02 : 0,
             ...stone,
@@ -114,10 +96,8 @@ export class ArtifactMaterial {
     /** `lock` and `select` are smoothed blend factors in [0, 1]. */
     apply(lock: number, select: number): void {
         const m = this.material;
-        const sheen = 1 + 0.1 * select * (1 - lock);
         m.metalness = lerp(this.lit.metalness, this.stone.metalness, lock);
         m.roughness = lerp(this.lit.roughness, this.stone.roughness, lock);
-        m.envMapIntensity = lerp(this.lit.envMapIntensity, this.stone.envMapIntensity, lock) * sheen;
         if (m instanceof THREE.MeshPhysicalMaterial && this.lit.clearcoat > 0) {
             m.clearcoat = lerp(this.lit.clearcoat, this.stone.clearcoat, lock);
         }
@@ -140,16 +120,13 @@ interface PresetOptions {
     flatShading?: boolean;
 }
 
-/** Polished yellow gold: the family's signature metal. */
+/** Old yellow gold: the family's signature metal. */
 export function gold(o: PresetOptions = {}): ArtifactMaterial {
     return new ArtifactMaterial(
         new THREE.MeshStandardMaterial({
             color: o.color ?? '#e2a548',
             metalness: 1,
-            roughness: o.roughness ?? 0.28,
-            // A touch dimmer than the studio environment gives, so the key
-            // light's highlights stand out and the gold reads saturated.
-            envMapIntensity: 0.7,
+            roughness: o.roughness ?? 0.48,
             vertexColors: o.vertexColors ?? false,
             flatShading: o.flatShading ?? false,
         }),
@@ -158,7 +135,7 @@ export function gold(o: PresetOptions = {}): ArtifactMaterial {
 
 /** Slightly paler, more worn brass for instruments. */
 export function brass(o: PresetOptions = {}): ArtifactMaterial {
-    return gold({ color: '#d9b27a', roughness: 0.32, ...o });
+    return gold({ color: '#d9b27a', roughness: 0.52, ...o });
 }
 
 /** Old bronze; meant to be used with vertex colours that add verdigris. */
@@ -167,35 +144,35 @@ export function bronze(o: PresetOptions = {}): ArtifactMaterial {
         new THREE.MeshStandardMaterial({
             color: o.color ?? '#ffffff',
             metalness: 0.85,
-            roughness: o.roughness ?? 0.42,
+            roughness: o.roughness ?? 0.6,
             vertexColors: o.vertexColors ?? true,
             flatShading: o.flatShading ?? false,
         }),
     );
 }
 
-/** Bright, slightly cool blade steel. */
+/** Slightly cool blade steel, no longer bright. */
 export function steel(o: PresetOptions = {}): ArtifactMaterial {
     return new ArtifactMaterial(
         new THREE.MeshStandardMaterial({
             color: o.color ?? '#d6dbe2',
             metalness: 1,
-            roughness: o.roughness ?? 0.2,
+            roughness: o.roughness ?? 0.42,
             flatShading: o.flatShading ?? false,
             vertexColors: o.vertexColors ?? false,
         }),
     );
 }
 
-/** Black volcanic glass: near-black base under a mirror clearcoat. */
+/** Black volcanic glass, its polish dulled. */
 export function obsidian(o: PresetOptions = {}): ArtifactMaterial {
     return new ArtifactMaterial(
         new THREE.MeshPhysicalMaterial({
             color: o.color ?? '#111014',
             metalness: 0.1,
-            roughness: o.roughness ?? 0.32,
-            clearcoat: 1,
-            clearcoatRoughness: 0.06,
+            roughness: o.roughness ?? 0.55,
+            clearcoat: 0.35,
+            clearcoatRoughness: 0.35,
             vertexColors: o.vertexColors ?? false,
             flatShading: o.flatShading ?? false,
         }),
@@ -208,36 +185,36 @@ export function basalt(o: PresetOptions = {}): ArtifactMaterial {
         new THREE.MeshStandardMaterial({
             color: o.color ?? '#1d1a18',
             metalness: 0,
-            roughness: o.roughness ?? 0.5,
+            roughness: o.roughness ?? 0.7,
             flatShading: o.flatShading ?? false,
         }),
         { roughness: 0.9 },
     );
 }
 
-/** Polished lapis lazuli; `map` carries the blue mottling and pyrite flecks. */
+/** Lapis lazuli; `map` carries the blue mottling and pyrite flecks. */
 export function lapis(map: THREE.Texture): ArtifactMaterial {
     return new ArtifactMaterial(
         new THREE.MeshPhysicalMaterial({
             map,
             color: '#ffffff',
             metalness: 0,
-            roughness: 0.42,
-            clearcoat: 0.9,
-            clearcoatRoughness: 0.12,
+            roughness: 0.6,
+            clearcoat: 0.25,
+            clearcoatRoughness: 0.4,
         }),
     );
 }
 
-/** Polished turquoise inlay. */
+/** Turquoise inlay. */
 export function turquoise(o: PresetOptions = {}): ArtifactMaterial {
     return new ArtifactMaterial(
         new THREE.MeshPhysicalMaterial({
             color: o.color ?? '#169c92',
             metalness: 0,
-            roughness: o.roughness ?? 0.38,
-            clearcoat: 0.6,
-            clearcoatRoughness: 0.2,
+            roughness: o.roughness ?? 0.6,
+            clearcoat: 0.2,
+            clearcoatRoughness: 0.4,
         }),
     );
 }
@@ -248,7 +225,7 @@ export function rock(o: PresetOptions = {}): ArtifactMaterial {
         new THREE.MeshStandardMaterial({
             color: o.color ?? '#2c2723',
             metalness: 0.6,
-            roughness: o.roughness ?? 0.48,
+            roughness: o.roughness ?? 0.7,
             flatShading: o.flatShading ?? true,
             vertexColors: o.vertexColors ?? false,
         }),
@@ -261,7 +238,7 @@ export function leather(o: PresetOptions = {}): ArtifactMaterial {
         new THREE.MeshStandardMaterial({
             color: o.color ?? '#6b1a17',
             metalness: 0,
-            roughness: o.roughness ?? 0.62,
+            roughness: o.roughness ?? 0.8,
             vertexColors: o.vertexColors ?? false,
         }),
     );
@@ -316,8 +293,7 @@ export function glass(): ArtifactMaterial {
             depthWrite: false,
             clearcoat: 1,
             clearcoatRoughness: 0,
-            envMapIntensity: 1.4,
         }),
-        { roughness: 0.3, envMapIntensity: 0.6 },
+        { roughness: 0.3 },
     );
 }

@@ -3,6 +3,7 @@
 // GPU context.
 
 import * as THREE from 'three';
+import { Lens, type Subject } from './Lens';
 import { LOWEST, Sharpness, SLOWEST_PACE } from './sharpness';
 
 export interface Viewport {
@@ -12,17 +13,19 @@ export interface Viewport {
 }
 
 export interface Layer {
-    update(dt: number, viewport: Viewport): void;
+    /** `light`: what the level behind it shows on each side of the camera, once there is one. */
+    update(dt: number, viewport: Viewport, light: Float32Array | null): void;
     render(renderer: THREE.WebGLRenderer): void;
     dispose(): void;
 }
 
 /** The flyby: it only needs the screen's aspect ratio. */
-export interface BackgroundLayer {
+export interface BackgroundLayer extends Subject {
+    /** Which colour comes from the camera's right, left, above, below, behind and ahead: red, green and blue for each, in amounts of light. */
+    readonly light: Float32Array;
     update(dt: number, aspect: number): void;
     /** Moves nothing but the camera from now on. */
     standStill(): void;
-    render(renderer: THREE.WebGLRenderer): void;
     dispose(): void;
 }
 
@@ -41,6 +44,8 @@ export class Stage {
     private readonly observer: ResizeObserver;
     private viewport: Viewport = { width: 1, height: 1, aspect: 1 };
     private readonly sharpness: Sharpness;
+    /** What the level is drawn through, where the device can afford it. */
+    private lens: Lens | null = null;
     /** Seconds spent drawing too slowly at the lowest sharpness. */
     private crawling = 0;
     /** Drawing a level that lives is too much for this device. */
@@ -116,14 +121,30 @@ export class Stage {
         renderer.clear(true, true, false);
         if (this.background !== null) {
             this.background.update(dt, this.viewport.aspect);
-            this.background.render(renderer);
+            this.look(this.background, dt);
             renderer.clearDepth();
         }
         if (this.foreground !== null && this.showForeground) {
-            this.foreground.update(dt, this.viewport);
+            this.foreground.update(dt, this.viewport, this.background?.light ?? null);
             this.foreground.render(renderer);
         }
         this.onFrame?.(this.viewport);
+    }
+
+    /** Draws the level through the lens, or as it is while there is none. */
+    private look(level: BackgroundLayer, dt: number): void {
+        if (this.sharpness.lens) this.lens ??= new Lens();
+        if (this.lens?.ease(dt, this.sharpness.lens)) {
+            this.lens.draw(this.renderer, level, dt);
+        } else {
+            level.render(this.renderer);
+            if (!this.sharpness.lens) this.dropLens();
+        }
+    }
+
+    private dropLens(): void {
+        this.lens?.dispose();
+        this.lens = null;
     }
 
     setBackground(layer: Stage['background']): void {
@@ -138,6 +159,7 @@ export class Stage {
         this.observer.disconnect();
         this.background?.dispose();
         this.foreground?.dispose();
+        this.dropLens();
         this.renderer.dispose();
         // A menu that went for good (a game took its place) gives the graphics
         // memory back now, not whenever its canvas is collected. A canvas

@@ -38,6 +38,12 @@ menu, store sign-in and offline support.
   they move. A ship built of the level's own walls moves as one with all that
   stands on it. The land that runs past the train of the Desert Railroad is
   the original program's, laid from the level's pieces (`build/railway.ts`).
+- **The picture has depth of field** (`src/stage/Lens.ts`), like a film
+  camera's: what stands in the middle of the picture is sharp, what is far
+  behind it or very near goes softly out of focus, and the focus glides to
+  the next thing. The menu in front stays sharp. It is the first thing to go
+  where a device can not hold the frame rate, before the picture gets coarser
+  (`sharpness.ts`), and comes back once at most.
 - **Every flyby of the official games is laid by hand** (`scripts/flights/`):
   a few points chosen while looking at the level, what the camera looks at
   from each, and how fast it goes on from there. `node scripts/lay-flybys.mjs`
@@ -83,7 +89,11 @@ menu, store sign-in and offline support.
   Rathmore from The Lost Artifact, and The Last Revelation's compass for
   custom levels. Games the player has not unlocked show theirs turned to
   stone. Without the games on the server, the ring draws artifacts of its
-  own.
+  own. They are of what they show, worn metal, stone or leather, told from
+  the colours of their own pictures (`src/menu/models/game.ts`, `grain.ts`),
+  and stand in the light of the place behind them: how bright and of what
+  colour each room of a level is, from every side, is worked out as the level
+  is read (`src/flyby/build/tones.ts`, `src/menu/models/light.ts`).
 - **The games' own sound.** The menu plays the main theme of the game whose
   level flies by (`shared/themes.ts`: the title screens' tracks, but The
   Last Revelation's main theme rather than its title screen's ambience),
