@@ -14,7 +14,7 @@ export interface Job {
     /** A zip and the entry in it, or a plain file. */
     zip: string | null;
     path: string;
-    /** What the app has for this level, whose routes stay unless there are better ones. */
+    /** What the app has for this level, whose routes stay. */
     known?: StoredLevel;
 }
 

@@ -18,9 +18,8 @@
 //    two about as good, the one that passes a fire, a waterfall or moving
 //    water. The light fires throw counts as light (alive.ts), and in a level
 //    with fires, smoke or mist every second tour heads for one and turns to
-//    it. Routes the level has already are checked again and stay; only one
-//    about as good that passes something alive takes the place of one that
-//    passes nothing, or joins them where there is room.
+//    it. Routes the level has already are checked again and stay; only what
+//    passes something alive joins them, where there is room.
 //
 // TR4's own flyby paths are checked the same way.
 
@@ -30,6 +29,7 @@ import type { RouteData } from '../prepare';
 import { BASE_SPEED, CameraAim, createPlayer, panSpeed, turnAbout } from './player';
 import { PlayArea, spotKey, type Spot } from './reach';
 import { scriptedRoutes } from './route';
+import type { AlivePlace } from './alive';
 import { buildWorld, DETAIL, type RayHit, type World } from './world';
 import { roomVisibility, type RoomVisibility } from '../build/geometry';
 import { RoomCuller } from '../visibility';
@@ -68,6 +68,12 @@ const SHOWN_UPWARD = 0.36;
 const ALIVE_SECONDS = 3;
 const WATER_SHARE = 0.1;
 const ALIVE = 1.1;
+/** The least light a view may have, and one with flames in it, which are worth seeing in the dark: anywhere in the picture, as slopes from its middle, and from this near, in squares. */
+const DARK = 0.22;
+const DARK_BY_FIRE = 0.12;
+const PICTURE_ACROSS = 0.8;
+const PICTURE_UPWARD = 0.45;
+const FLAME_IN_PICTURE = 14;
 /** One tour in this many heads for a fire, smoke or mist, where there is any, and looking at one counts for this much there. */
 const PAST_FIRES = 2;
 const FIRE_LOOK = 0.3;
@@ -355,19 +361,19 @@ function firesAround(world: World, from: Point): { x: number; z: number }[] {
     });
 }
 
-/** Whether something burns, smokes or sprays in the view checked last, near enough and with nothing in front. */
-function showsFire(world: World, ox: number, oy: number, oz: number, visible: Set<number> | null): boolean {
-    return world.alive.some(({ room, x, y, z }) => {
+/** Whether something burns, smokes or sprays in the view checked last, near enough, near enough to its middle and with nothing in front. */
+function showsFire(world: World, places: readonly AlivePlace[], ox: number, oy: number, oz: number, visible: Set<number> | null, near: number, acrossMost: number, upwardMost: number): boolean {
+    return places.some(({ room, x, y, z }) => {
         if (visible !== null && !visible.has(room)) return false;
         // A little over the ground, where the flames and the mist are.
         const [dx, dy, dz] = [x - ox, y - 200 - oy, z - oz];
         const distance = Math.hypot(dx, dy, dz);
-        if (distance > FIRE_IN_SIGHT * SQUARE || distance < 1) return false;
+        if (distance > near * SQUARE || distance < 1) return false;
         // The files' y and z point the other way from the camera's.
         const ahead = dx * forward.x - dy * forward.y - dz * forward.z;
         if (ahead <= 0) return false;
-        if (Math.abs(dx * right.x - dy * right.y - dz * right.z) > SHOWN_ACROSS * ahead) return false;
-        if (Math.abs(dx * up.x - dy * up.y - dz * up.z) > SHOWN_UPWARD * ahead) return false;
+        if (Math.abs(dx * right.x - dy * right.y - dz * right.z) > acrossMost * ahead) return false;
+        if (Math.abs(dx * up.x - dy * up.y - dz * up.z) > upwardMost * ahead) return false;
         // What it stands on or hangs from may hide its very middle.
         world.raycast(ox, oy, oz, dx / distance, dy / distance, dz / distance, distance, HIT);
         return HIT.distance > distance - 300;
@@ -462,6 +468,8 @@ export function checkView(
     for (const depth of depths) if (Math.abs(depth - median) < median * 0.2) level++;
     const flat = level / rays;
     const brightness = light / rays;
+    const flames = world.alive.filter((place) => place.flame);
+    const least = brightness < DARK && showsFire(world, flames, ox, oy, oz, visible, FLAME_IN_PICTURE, PICTURE_ACROSS, PICTURE_UPWARD) ? DARK_BY_FIRE : DARK;
     let fault: FrameCheck['fault'] = null;
     // A surface right in front, one filling much of the view from a square
     // or so away, or one plain face of wall at one distance.
@@ -480,7 +488,7 @@ export function checkView(
         count('wall:screen');
     }
     else if (holes / rays > 0.08) fault = 'hole';
-    else if (brightness < 0.22) fault = 'dark';
+    else if (brightness < least) fault = 'dark';
     else if (skyward / rays > 0.45 || night / rays > 0.3) fault = 'sky';
     const score =
         0.25 * clamp01((median - 1) / 5) +
@@ -510,7 +518,7 @@ export function checkView(
         screens: screens / rays,
         hidden: hidden / rays,
         hole,
-        fire: showsFire(world, ox, oy, oz, visible),
+        fire: showsFire(world, world.alive, ox, oy, oz, visible, FIRE_IN_SIGHT, SHOWN_ACROSS, SHOWN_UPWARD),
         water: water / shown,
     };
 }
@@ -1149,40 +1157,24 @@ export function chooseRoutes(candidates: readonly PlannedRoute[], keep: number):
     return chosen.map((entry) => entry.c);
 }
 
-/**
- * The routes a level has, with the ones that pass something alive: each
- * joins where there is room for it, or else takes the place of one about as
- * good that passes nothing. No route goes without another in its place.
- */
+/** The routes a level has, all of them, and the ones that pass something alive there is still room for. */
 function joined(known: readonly Shown[], alive: readonly Shown[], keep: number): Shown[] {
     const chosen = [...known];
     // Fires are rarer than water: they go first.
     for (const kind of ['fire', 'water'] as const) {
         const pool = alive.filter((entry) => entry.c.alive === kind);
-        for (;;) {
-            let best: { entry: Shown; place: number } | null = null;
+        while (chosen.length < keep) {
+            let best: Shown | null = null;
             let bestValue = -Infinity;
             for (const entry of pool) {
-                if (chosen.includes(entry)) continue;
-                const { score, duration } = entry.c;
-                const least = chosen.length < 3 ? SHORT_SECONDS : MIN_SECONDS;
-                const free = chosen.length < keep && duration >= least ? shared(entry, chosen) : null;
-                if (free !== null) {
-                    // Joining beats taking a place.
-                    const value = 1 + score * (1 - 0.6 * free);
-                    if (value > bestValue) [best, bestValue] = [{ entry, place: chosen.length }, value];
-                    continue;
-                }
-                for (const [place, { c }] of chosen.entries()) {
-                    if (c.alive !== null || score * ALIVE < c.score || duration < Math.min(MIN_SECONDS, c.duration)) continue;
-                    const share = shared(entry, chosen.filter((_, i) => i !== place));
-                    // Of the places it could take, the one of the weakest.
-                    const value = share === null ? -Infinity : score * (1 - 0.6 * share) - 0.1 * c.score;
-                    if (value > bestValue) [best, bestValue] = [{ entry, place }, value];
-                }
+                if (chosen.includes(entry) || entry.c.duration < (chosen.length < 3 ? SHORT_SECONDS : MIN_SECONDS)) continue;
+                const share = shared(entry, chosen);
+                if (share === null) continue;
+                const value = entry.c.score * (1 - 0.6 * share);
+                if (value > bestValue) [best, bestValue] = [entry, value];
             }
             if (best === null) break;
-            chosen[best.place] = best.entry;
+            chosen.push(best);
         }
     }
     return chosen;
@@ -1335,6 +1327,12 @@ export function planRoutes(level: Level, options: PlanOptions = {}): LevelPlan {
     lap('scripted');
 
     const chosen = chooseRoutes(candidates, keep);
+    // A level that stands still shows no fires and none of their light.
+    const added = world.alive.some((place) => place.flame) ? chosen.filter((c) => !c.known) : [];
+    if (added.length > 0) {
+        const still = buildWorld(level, options.sky, true);
+        for (const { route } of added) if (checkFrames(route, still, fog, sky, visibility).some((f) => f.fault === 'dark')) route.byFire = true;
+    }
     lap('choose');
     return Object.assign({ routes: chosen, timing, stats: STATS, rejected }, (options as { debugSpots?: boolean }).debugSpots ? { spots, candidates } : {});
 }

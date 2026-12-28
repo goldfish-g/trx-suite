@@ -5,7 +5,8 @@
 //
 //   node scripts/plan-flybys.mjs [--jobs 8] [--attempts 1000] [--only tr1,tr4/karnak1.tr4] [--fresh]
 //
-// The routes the app ships already stay, unless new ones are better;
+// The routes the app ships already stay, and only ones that pass something
+// alive join them, where there is room;
 // --fresh plans as if there were none.
 // Levels are planned in parallel, in child processes of this script.
 

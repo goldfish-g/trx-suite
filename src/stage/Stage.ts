@@ -48,7 +48,7 @@ export class Stage {
     /** Seconds spent drawing too slowly at the lowest sharpness. */
     private crawling = 0;
     /** Drawing a level that lives is too much for this device. */
-    private weak = false;
+    weak = false;
 
     constructor(canvas: HTMLCanvasElement) {
         this.canvas = canvas;

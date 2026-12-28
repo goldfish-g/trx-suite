@@ -561,12 +561,13 @@ function roomLightAt(room: Room | undefined, x: number, y: number, z: number): n
     return weight === 0 ? shadeValue(room.ambient) : sum / weight;
 }
 
-export function buildWorld(level: Level, sky?: boolean): World {
+/** The level as the background draws it, or with `still` as it does where nothing moves: without its fires. */
+export function buildWorld(level: Level, sky?: boolean, still = false): World {
     const looks = textureLooks(level);
     // Whether TR4's script lets the first runs slide or not, they move.
     const collector = new Collector(looks, new MovingTextures(level, true));
     const flipped = flippedRooms(level);
-    const alive = new Alive(level, flipped);
+    const alive = new Alive(level, flipped, still);
     /** Up to TR3 all of a room under water sways and shimmers; TR4's corners say for themselves. */
     const wet = (room: Room | undefined) => level.engine <= 3 && room !== undefined && (room.flags & ROOM_WATER) !== 0;
     for (const room of level.rooms) {

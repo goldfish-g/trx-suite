@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { ROOM_WATER, type Item, type Level, type Room } from '../../../shared/level/types.ts';
 import { checkView, chooseRoutes, fogFor, passesAlive, type FrameCheck, type PlannedRoute } from './plan';
+import { loadRoute, storeRoute } from '../stored';
 import { buildWorld, WATER } from './world';
 
 const FLAMES: Record<number, number> = { 1: 178, 2: 252, 3: 296, 4: 463 };
@@ -92,6 +93,40 @@ describe('a view that shows something alive', () => {
     });
 });
 
+describe('how dark a view may be', () => {
+    // A grey wall twelve squares wide and high, five squares off, seen from its middle.
+    const wall = (shade: number) => {
+        const far = room(5120);
+        far.vertices = [[-6144, -7168], [6144, -7168], [6144, 5120], [-6144, 5120]].map(([x, y]) => ({ x: x!, y: y!, z: 5120, shade: [shade, shade, shade] as const, attributes: 0 }));
+        return far;
+    };
+    const fault = (shade: number, items: Partial<Item>[] = [], still = false) => {
+        const world = buildWorld(level(1, [wall(shade)], items), undefined, still);
+        return checkView(world, new THREE.Vector3(0.5, 1, 0), new THREE.Quaternion(), fogFor(false), false).fault;
+    };
+    const flame = [{ objectId: 179, z: 4608 }];
+
+    it('is less where a flame is in the picture, but not black', () => {
+        expect(fault(0.13)).not.toBe('dark');
+        expect(fault(0.09)).toBe('dark');
+        expect(fault(0.09, flame)).not.toBe('dark');
+        expect(fault(0.05, flame)).toBe('dark');
+    });
+
+    it('is not for smoke and mist, nor for a level that stands still', () => {
+        expect(fault(0.09, [{ objectId: 170, z: 4608 }])).toBe('dark');
+        expect(fault(0.09, flame, true)).toBe('dark');
+    });
+});
+
+describe('a flight that needs its fires for light', () => {
+    it('is stored as one', () => {
+        const route = { kind: 'generated' as const, points: [1, -2, -3], targets: null, fov: null, roll: null, speeds: null, holds: null, look: null, rooms: [4] };
+        expect(loadRoute(storeRoute(route)).byFire).toBeUndefined();
+        expect(loadRoute(storeRoute({ ...route, byFire: true })).byFire).toBe(true);
+    });
+});
+
 describe('a flight', () => {
     const frames = (fire: number, water: number, share: number): FrameCheck[] => Array.from({ length: 60 }, (_, i) => ({ time: i / 2, score: 1, fault: null, fire: i < fire, water: i < water ? share : 0 }));
 
@@ -122,7 +157,7 @@ describe('the choice of flights', () => {
         expect(choice(1, flight(1, { score: 0.8 }), flight(2, fire))).toEqual([0]);
     });
 
-    it('keeps the ones a level has, however good a new one is that passes nothing', () => {
+    it('keeps the ones a level has, and takes no new one that passes nothing', () => {
         expect(choice(6, flight(1, known), flight(2, known), flight(1, { score: 0.8 }), flight(3, { score: 0.8 }))).toEqual([0, 1]);
     });
 
@@ -131,16 +166,10 @@ describe('the choice of flights', () => {
         expect(choice(6, flight(1, known), flight(2, { ...water, duration: 20 }))).toEqual([0, 1]);
     });
 
-    it('lets one take the place of one through the same part, or of the weakest when the level is full', () => {
-        expect(choice(6, flight(1, known), flight(2, known), flight(2, fire))).toEqual([0, 2]);
-        expect(choice(2, flight(1, { ...known, score: 0.75 }), flight(2, known), flight(3, fire))).toEqual([0, 2]);
-        expect(choice(6, flight(1, { ...known, score: 0.8 }), flight(1, fire))).toEqual([0]);
-        expect(choice(6, flight(1, { ...known, ...water }), flight(1, { ...fire, score: 0.8 }))).toEqual([0]);
-    });
-
-    it('never drops two for one', () => {
-        const both = flight(1, fire);
-        both.route.rooms = [1, 2];
-        expect(choice(6, flight(1, known), flight(2, known), both)).toEqual([0, 1]);
+    it('never lets one take a place', () => {
+        // Through the same part of the level.
+        expect(choice(6, flight(1, known), flight(2, known), flight(2, { ...fire, score: 0.9 }))).toEqual([0, 1]);
+        // The level is full.
+        expect(choice(2, flight(1, known), flight(2, known), flight(3, { ...fire, score: 0.9 }))).toEqual([0, 1]);
     });
 });

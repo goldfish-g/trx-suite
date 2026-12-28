@@ -199,7 +199,7 @@ export function HomeScreen() {
                     const choice = await candidate.load();
                     if (choice === null || cancelled) continue;
                     // Routes planned ahead for this very file, when it is one of the official games' own.
-                    const planned = await plannedRoutes(choice.mod, choice.fileName, choice.bytes.length).catch(() => null);
+                    const planned = await plannedRoutes(choice.mod, choice.fileName, choice.bytes.length, reducedMotion() || stageRef.current?.weak).catch(() => null);
                     if (cancelled) return;
                     // Some levels have nothing worth flying through (all dark, cramped or open to the void).
                     if (planned !== null && planned.length === 0) continue;

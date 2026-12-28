@@ -419,7 +419,9 @@ export class FlybyLayer {
             return;
         }
         if (this.routeOrder.length === 0) {
-            this.routeOrder = this.routes.map((_, i) => i).sort(() => Math.random() - 0.5);
+            const all = this.routes.map((_, i) => i);
+            const fit = this.live ? all : all.filter((i) => !this.routes[i]!.byFire);
+            this.routeOrder = (fit.length > 0 ? fit : all).sort(() => Math.random() - 0.5);
         }
         const route = this.routes[this.routeOrder.pop()!]!;
         this.currentRooms = route.rooms;

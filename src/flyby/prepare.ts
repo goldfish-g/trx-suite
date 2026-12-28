@@ -20,6 +20,8 @@ export interface RouteData {
     /** For made-up routes, how far to turn from the way ahead at each point, in radians (positive: left): toward the best view. */
     look?: number[] | null;
     rooms: number[];
+    /** Too dark in places but for the flames in view: not for a level that stands still, which shows none. */
+    byFire?: boolean;
 }
 
 export interface PreparedLevel {

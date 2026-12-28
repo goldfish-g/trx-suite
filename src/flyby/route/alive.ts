@@ -3,7 +3,7 @@
 // are moving water, world.ts marks on the triangles themselves.)
 
 import type { Level } from '../../../shared/level/types.ts';
-import { findEmitters, fireLamps } from '../build/emitters';
+import { findEmitters, fireLamps, type EmitterKind } from '../build/emitters';
 import { brightestLight, lampsAt, type Lamp } from '../build/live';
 import { Fires } from '../sparks';
 
@@ -13,8 +13,11 @@ export interface AlivePlace {
     x: number;
     y: number;
     z: number;
+    /** It burns: no smoke, steam or mist. */
+    flame: boolean;
 }
 
+const SMOKE: ReadonlySet<EmitterKind> = new Set(['splash', 'white', 'black', 'steam', 'mist']);
 /** Fires flicker, and jets come and go: their light is averaged over this many frames, ten seconds. */
 const FRAMES = 300;
 /** Too far from any camera for a fire to make sparks: only its light is wanted. */
@@ -32,11 +35,11 @@ export class Alive {
     /** Light falls by the way a corner faces, as in TR4. */
     private readonly faced: boolean;
 
-    constructor(level: Level, flipped: ReadonlySet<number>) {
+    constructor(level: Level, flipped: ReadonlySet<number>, none = false) {
         this.brightest = brightestLight(level.engine);
         this.faced = level.engine === 4;
-        const found = findEmitters(level, flipped);
-        this.places = found?.emitters.map(({ room, x, y, z }) => ({ room, x, y, z })) ?? [];
+        const found = none ? null : findEmitters(level, flipped);
+        this.places = found?.emitters.map(({ kind, room, x, y, z }) => ({ room, x, y, z, flame: !SMOKE.has(kind) })) ?? [];
         const lamps = found === null ? [] : fireLamps(found);
         if (found === null || lamps.length === 0) {
             this.lamps = [];

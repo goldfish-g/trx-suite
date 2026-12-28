@@ -9,6 +9,8 @@ interface StoredTour {
     l?: number[];
     /** The rooms it passes, for diagnostics. */
     r?: number[];
+    /** 1: too dark in places but for the flames in view. */
+    f?: 1;
 }
 
 /** One of TR4's own flyby paths, as the background plays it. */
@@ -49,7 +51,7 @@ export function storeRoute(route: RouteData): StoredRoute {
     for (let i = 0; i + 2 < route.points.length; i += 3) {
         p.push(Math.round(route.points[i]! * 1024), Math.round(-route.points[i + 1]! * 1024), Math.round(-route.points[i + 2]! * 1024));
     }
-    return { p, r: route.rooms, ...(route.look ? { l: route.look.map((turn) => Math.round(turn * 1000)) } : {}) };
+    return { p, r: route.rooms, ...(route.look ? { l: route.look.map((turn) => Math.round(turn * 1000)) } : {}), ...(route.byFire ? { f: 1 as const } : {}) };
 }
 
 export function loadRoute(stored: StoredRoute): RouteData {
@@ -66,5 +68,6 @@ export function loadRoute(stored: StoredRoute): RouteData {
         holds: null,
         look: stored.l?.map((turn) => turn / 1000) ?? null,
         rooms: stored.r ?? [],
+        ...(stored.f ? { byFire: true } : {}),
     };
 }
