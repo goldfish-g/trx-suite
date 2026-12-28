@@ -4,7 +4,8 @@
 // colours of plain faces, a sound table longer than usual, a sunset the
 // script does not turn on, the light of objects TRX moves into another room,
 // cutscenes Lara acts in, films under another ending than the script gives, the
-// picture at the start, and objects the original only draws.
+// picture at the start, the names its program has built in, and objects the
+// original only draws.
 import { describe, expect, it } from 'vitest';
 import { ORIGINAL_LEVELS } from '../../../converter/client/src/converter/basefiles.generated.ts';
 import { keepPlainColours } from '../../../converter/client/src/converter/colours.ts';
@@ -14,6 +15,7 @@ import { setupCustomGameflow } from '../../../converter/client/src/converter/gam
 import { showLara } from '../../../converter/client/src/converter/larashown.ts';
 import { keepObjectLight } from '../../../converter/client/src/converter/objectlight.ts';
 import { namePlainObjects } from '../../../converter/client/src/converter/plainobjects.ts';
+import { nameAsProgram } from '../../../converter/client/src/converter/programnames.ts';
 import { checkPlayable, UnplayableLevelError } from '../../../converter/client/src/converter/references.ts';
 import { settleSoundTables } from '../../../converter/client/src/converter/soundtable.ts';
 import { keepEndPictures, ORIGINAL_CREDITS } from '../../../converter/client/src/converter/endpictures.ts';
@@ -55,6 +57,86 @@ describe('a Tomb Raider I game without a script', () => {
         const flow = JSON.parse(new TextDecoder().decode(out.find((file) => file.path === `games/${mod}/gameflow.json5`)!.data));
         expect(flow.title.music_track).toBe(2);
         expect(flow.levels.map((level: { music_track: number }) => level.music_track)).toEqual([0, 57, 58, 60, 60, 0]);
+    });
+});
+
+describe('the names in a Tomb Raider I game', () => {
+    const TITLES = ["Lara's Home", 'Caves', 'City of Vilcabamba', 'Lost Valley', 'Tomb of Qualopec', "St. Francis' Folly", 'Colosseum', 'Palace Midas', 'The Cistern',
+        'Tomb of Tihocan', 'City of Khamoon', 'Obelisk of Khamoon', 'Sanctuary of the Scion', "Natla's Mines", 'Atlantis', 'The Great Pyramid'];
+    const SCENES = ['Cut Scene 1', 'Cut Scene 2', 'Cut Scene 3', 'Cut Scene 4', 'Title', 'Current Position'];
+    const THINGS = ['Gold Idol', 'Machine Cog', 'Gold Bar', 'Eye of Horus', 'Ankh', 'Fuse', 'Scarab', 'Pyramid Key', 'Seal of Anubis', 'Silver Key', 'Neptune Key',
+        'Rusty Key', 'Gold Key', 'Saphire Key', 'Atlas Key', 'Damocles Key', 'Thor Key'];
+    const CARRIED = ['Compass', 'Pistols', 'Shotgun', 'Magnums', 'Uzis', 'Pistol Clips', 'Shotgun Shells', 'Magnum Clips', 'Uzi Clips', 'Grenade', 'Small Medi Pack',
+        'Large Medi Pack', 'Lead Bar', 'Pickup', 'Scion', 'Puzzle', 'Key', 'Game', 'Detail Levels', 'Demo Mode', 'Sound', 'Controls', 'Gamma', "Lara's Home"];
+
+    /** A program with these names, each with the room the original's has, and the author's written over some of them. */
+    function program(windows: boolean, own: Record<string, string>): Uint8Array {
+        const names = (list: string[], step: number): string => list.map((name) => {
+            const room = Math.ceil((name.length + 1) / step) * step;
+            return ((list === CARRIED && TITLES.includes(name) ? undefined : own[name]) ?? name).padEnd(room, '\0').slice(0, room);
+        }).join('');
+        const levels = [...TITLES, ...SCENES, '', ...THINGS];
+        const text = windows
+            ? `MZ\x90\0Inventory\0${names(CARRIED, 8)}\0\x24\x45\0${names(levels.filter((name) => name !== '').reverse(), 4)}%5d A\0`
+            : `MZ\x90\0${names(CARRIED, 1)}savegame.%d\0rb\0${names(levels, 4)}%5d B\0`;
+        return Uint8Array.from(text, (sign) => sign.charCodeAt(0));
+    }
+
+    /** A level with these things in it: 110 and 111 are puzzle pieces, 129 to 132 keys, 141 a pickup. */
+    const level = (...things: number[]): Uint8Array => Uint8Array.from([...s32(0x20), ...zeros(86), ...s32(things.length), ...things.flatMap((thing) => [...s16(thing), ...zeros(20)]), ...zeros(64)]);
+
+    /** What the strings files say of the levels and of what Lara carries, one after another in every language. */
+    async function named(programs: Record<string, Uint8Array>, levels: Record<string, Uint8Array>): Promise<{ notes: string[]; says: string[][] }> {
+        const upload = Object.entries({ ...programs, ...Object.fromEntries(Object.entries(levels).map(([name, data]) => [`data/${name}`, data])) }).map(([path, data]): MappedFile => ({ path, data }));
+        const out = await setupCustomGameflow(Object.entries(levels).map(([name, data]) => ({ path: `games/${mod}/levels/${name}`, data })), mod, 1, false, 'Test');
+        const notes = nameAsProgram(out, mod, 1, upload);
+        const says = out.filter(({ path }) => /\/strings[^/]*\.json5$/.test(path)).map(({ data }) => {
+            const doc = JSON.parse(new TextDecoder().decode(data)) as { levels: { title: string; objects?: Record<string, { name: string }> }[]; objects?: Record<string, { name: string }> };
+            const things = (objects: Record<string, { name: string }> = {}): string[] => Object.entries(objects).map(([thing, { name }]) => `${thing}: ${name}`);
+            return [...doc.levels.flatMap(({ title, objects }) => [title, ...things(objects)]), ...things(doc.objects)];
+        });
+        return { notes, says };
+    }
+
+    it('are the original program\'s where the author left them, also where the archive brings no program (TRCustoms 2846, 2233)', async () => {
+        for (const programs of [{ 'tombati.exe': program(true, {}) }, { 'tomb.exe': program(false, {}) }, {}] as Record<string, Uint8Array>[]) {
+            const { notes, says } = await named(programs, { 'level1.phd': level(), 'level2.phd': level(110, 129), 'extra.phd': level() });
+            expect(notes).toEqual([]);
+            expect(says).toHaveLength(10);
+            for (const said of says) expect(said).toEqual(['Caves', 'City of Vilcabamba', 'puzzle_item_1: Gold Idol', 'key_item_1: Silver Key', 'extra']);
+        }
+    });
+
+    it('are the author\'s where they wrote them into the program, in every language (TRCustoms 3146, 3246, 3316)', async () => {
+        const own = { Caves: 'Bored', 'City of Vilcabamba': 'Run of the Mill', 'Silver Key': 'Currency', 'Lead Bar': 'Raw Meat', Scion: 'Prize', 'Gold Idol': '' };
+        for (const windows of [true, false]) {
+            const { notes, says } = await named({ [windows ? 'tombati.exe' : 'tomb.exe']: program(windows, own) }, { 'level1.phd': level(), 'level2.phd': level(110, 129) });
+            expect(notes).toEqual(['Has the names its author wrote into the program.']);
+            expect(says).toHaveLength(10);
+            for (const said of says) expect(said).toEqual(['Bored', 'Run of the Mill', 'puzzle_item_1:  ', 'key_item_1: Currency', 'lead_bar_item: Raw Meat', 'scion_item_1: Prize']);
+        }
+    });
+
+    it('are read where the author wiped out most of them (TRCustoms 3381)', async () => {
+        const own = Object.fromEntries([...TITLES, ...THINGS].map((name) => [name, '']));
+        const { says } = await named({ 'tombati.exe': program(true, own) }, { 'gym.phd': level() });
+        expect(says[0]).toEqual([' ']);
+    });
+
+    it('are those of the program for Windows where the archive has both, and of Unfinished Business\'s own for its levels (TRCustoms 3358)', async () => {
+        const { says } = await named({ 'tomb.exe': program(false, { Caves: 'Old' }), 'tombati.exe': program(true, { Caves: 'Ruins' }) }, { 'level1.phd': level(), 'end.phd': level() });
+        expect(says[0]).toEqual(['Ruins', 'Atlantean Stronghold']);
+    });
+
+    it('are left away for a thing the program names in no such level, which TRX would number', async () => {
+        const { says } = await named({ 'tombati.exe': program(true, {}) }, { 'level1.phd': level(129, 141) });
+        for (const said of says) expect(said).toEqual(['Caves', 'key_item_1:  ', 'pickup_item_1:  ']);
+    });
+
+    it('stay as they are in a game made for TRX', async () => {
+        const files: MappedFile[] = [{ path: `games/${mod}/gameflow.json5`, data: new TextEncoder().encode('{ levels: [{ path: "level1.phd" }] }') }];
+        expect(nameAsProgram(files, mod, 1, TRX_GAME)).toEqual([]);
+        expect(files).toHaveLength(1);
     });
 });
 
