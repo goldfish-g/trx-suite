@@ -15,6 +15,7 @@ import type { Face, Level, Mesh, MoveableDef, ObjectTexture, Room, Shade } from 
 import { fireLamps, findEmitters, type LevelFires } from './emitters';
 import type { Horizon } from './horizons';
 import { cornerLight, lightSwing } from './light';
+import { shownObject } from './objects';
 import { ROOM_LIGHT_FLICKER, ROOM_LIGHT_PULSE, ROOM_OPEN, ROOM_WATER } from '../../../shared/level/types.ts';
 import { ATTRIBUTE_FIXED, causticWave, findLamps, lampsAt, MOST_LAMPS, MovingTextures, packFlags, roomWave, STILL, textureCorners, UNLIT, type Lamp, type Wave } from './live';
 
@@ -89,8 +90,6 @@ export interface RoomVisibility {
 export const WATER_TINT: Shade = [0.55, 0.85, 1.0];
 const LIGHT_DIRECTION = new Vector3(0.35, 0.85, 0.4).normalize();
 const SKYBOX_IDS: Record<number, number> = { 2: 254, 3: 355, 4: 459 };
-/** Objects that only exist to steer the game and draw nothing useful. */
-const LARA = 0;
 
 /** A corner of a face: where it is in three.js space, its light, and how it moves. */
 interface Corner {
@@ -350,13 +349,6 @@ function isMarker(mesh: Mesh): boolean {
     return reach('x') === MARKER[0] && reach('y') === MARKER[1] && reach('z') === MARKER[2];
 }
 
-function isDrawnItem(level: Level, objectId: number, flags: number): boolean {
-    if (objectId === LARA) return false;
-    if (level.engine !== 4 && flags & 0x0100) return false; // starts invisible
-    if (SKYBOX_IDS[level.engine] === objectId) return false;
-    return true;
-}
-
 /**
  * How lit a spot is, from the room's own vertex lighting around it. The
  * original games light objects from room lights and ambient values whose
@@ -381,10 +373,9 @@ function localShade(room: Room, x: number, y: number, z: number): Shade {
 
 function addItems(level: Level, builders: Map<number, ChunkBuilder>): void {
     for (const item of level.items) {
-        if (!isDrawnItem(level, item.objectId, item.flags)) continue;
-        const def = level.moveables.get(item.objectId);
+        const def = shownObject(level, item);
         const builder = builders.get(item.room);
-        if (def === undefined || builder === undefined || def.meshCount === 0) continue;
+        if (def === null || builder === undefined) continue;
         const meshes = Array.from({ length: def.meshCount }, (_, i) => level.meshes[def.firstMesh + i]);
         if (meshes.every((mesh) => mesh === undefined || mesh.empty || (level.engine >= 3 && isMarker(mesh)))) continue;
         const room = level.rooms[item.room];
