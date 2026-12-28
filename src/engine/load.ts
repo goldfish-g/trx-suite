@@ -121,7 +121,13 @@ export async function loadEngine(version: string, options: LoadEngineOptions = {
     // The list of builds also says whose TRX.data this one plays with.
     await loadEngineVersions().catch(() => []);
     const dataBuild = dataBuildOf(version);
-    const files = await Promise.all(FILES.map((name) => fetchFile(name, name === 'TRX.data' ? dataBuild : version)));
+    const fetchData = () =>
+        fetchFile('TRX.data', dataBuild).catch((error: unknown) => {
+            if (dataBuild === version || options.signal?.aborted === true) throw error;
+            // Gone from the server, say. The build has its own.
+            return fetchFile('TRX.data', version);
+        });
+    const files = await Promise.all(FILES.map((name) => (name === 'TRX.data' ? fetchData() : fetchFile(name, version))));
     const [adapter, script, wasm] = files as [StoredDownload, StoredDownload, StoredDownload];
     // Never the wrong file, whatever the manifest says: the build's own, then.
     if (dataBuild !== version && !(await packageFits(script.blob, files[3]!.blob))) files[3] = await fetchFile('TRX.data', version);
