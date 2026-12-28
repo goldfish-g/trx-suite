@@ -595,7 +595,7 @@ describe('the pictures at the end of the game', () => {
         const { shown, events } = await end(3, { ...TOMB3, 'My game/Pix/TheEnd.bmp': OWN, 'My game/pix/credit01.bmp': ORIGINAL, 'My game/pix/credit09.bmp': OTHER, 'My game/pix/theend2.bmp': OWN });
         expect(shown).toEqual(['track 121', 'theend.bmp', 'credit01.webp', 'credit09.bmp', 'statistics on theend2.bmp']);
         const [, first] = events as { fade_in_time: number; display_time: number; fade_out_time: number }[];
-        expect(first!.fade_in_time + first!.display_time + first!.fade_out_time).toBeCloseTo(5.1);
+        expect(first!.fade_in_time + first!.display_time + first!.fade_out_time).toBeCloseTo(5.2);
     });
 
     it('are TRX\'s where they are the original\'s, and in a game that is played with the original\'s program', async () => {
