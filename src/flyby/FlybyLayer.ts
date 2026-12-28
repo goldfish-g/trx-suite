@@ -272,7 +272,8 @@ export class FlybyLayer {
             // Levels with a sky are outdoors: let the view reach further.
             for (const material of [...roomMaterials, ...aliveMaterials, backing]) {
                 material.uniforms.uFogNear!.value = 12;
-                material.uniforms.uFogFar!.value = 42;
+                material.uniforms.uFogFar!.value = scene.haze === null ? 42 : 24;
+                if (scene.haze !== null) material.uniforms.uFogColor!.value.setRGB(...scene.haze, THREE.LinearSRGBColorSpace);
             }
         }
         const skyMaterials = [makeMaterial(false, false), makeMaterial(true, false), makeMaterial(false, false)];

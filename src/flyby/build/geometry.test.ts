@@ -156,6 +156,11 @@ describe('the edge of TR4’s skybox', () => {
 
     it('stands in a haze in the desert', () => {
         const sand = [0xe2, 0x97, 0x76].map((part) => expect.closeTo(part / 255, 5));
-        expect(veils('jeepchas.tr4').slice(4, 8)).toEqual([[500, 0, sand], [500, 0, sand], [0, 1, sand], [0, 1, sand]]);
+        expect(buildScene(level({ engine: 4 }), tr4Horizon('jeepchas.tr4')).haze).toEqual(sand);
+        expect(buildScene(level({ engine: 4 }), tr4Horizon('bikebit.tr4')).haze).toBeNull();
+        expect(veils('jeepchas.tr4').slice(4, 11)).toEqual([
+            [500, 0, sand], [500, 0, sand], [0, 1, sand], [0, 1, sand], // over the ring
+            [0, 1, sand], [0, 1, sand], [-1024, 1, sand], // and all of it below
+        ]);
     });
 });

@@ -11,7 +11,7 @@ export interface Horizon {
     drift: number;
     /** The marked faces of its skybox add their light to the clouds. Elsewhere they fade them into black. */
     glows: boolean;
-    /** The colour of the haze at the foot of its skybox, for the desert's levels. */
+    /** The colour of the haze in the distance and at the foot of its skybox, for the desert's levels. */
     haze: Colour | null;
 }
 

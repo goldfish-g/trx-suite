@@ -48,6 +48,8 @@ export interface LevelScene {
     sky: SceneChunk | null;
     /** TR4's sheet of clouds, behind the skybox, and how far it drifts in file units a frame. */
     clouds: { sheet: SceneChunk; drift: number } | null;
+    /** The colour of the haze in the distance, for TR4's desert. */
+    haze: Shade | null;
     /** What the camera needs to tell which rooms it can see. */
     visibility: RoomVisibility[];
     /** Where on the tiles the corners of the moving textures lie, in rows of 256: u, v, tile and nothing. */
@@ -162,12 +164,12 @@ class ChunkBuilder {
         this.triangles(additive ? this.additive : this.opaque, base, count, face.doubleSided);
     }
 
-    /** Lays a colour over what is behind a face of four corners, from nothing at the first two to all of it at the others. */
-    veil(points: readonly Vector3[], colour: Shade): void {
+    /** Lays a colour over what is behind a face, at each of its corners as strongly as `strengths` says, 0–1. */
+    veil(points: readonly Vector3[], strengths: readonly number[], colour: Shade): void {
         const base = this.positions.length / 3;
         points.forEach(({ x, y, z }, i) => {
             this.positions.push(x, y, z);
-            this.uvs.push(i < 2 ? 0 : 1, 0);
+            this.uvs.push(strengths[i]!, 0);
             this.shades.push(...colour);
             this.turns.push(0, 0, 0, 0);
             this.waves.push(...STILL);
@@ -393,6 +395,8 @@ function skyLight(engine: number): Shade {
 
 /** How many quads a TR4 skybox begins with that the desert's haze lies over: the ring at its foot. */
 const HAZY_QUADS = 16;
+/** From nothing along the upper edge of a skybox's quad to all of it along the lower. */
+const DOWNWARDS = [0, 0, 1, 1];
 
 /**
  * Adds the sky's dome. In TR3 its lowest part, a fan of one colour under the
@@ -415,13 +419,21 @@ function addDome(builder: ChunkBuilder, level: Level, horizon: Horizon | null, m
     for (const face of [...mesh.quads, ...mesh.triangles]) {
         const marked = horizon !== null && face.vertices.length === 4 && (face.effects & 1) !== 0;
         if (marked && !horizon.glows) {
-            builder.veil(face.vertices.map(at), BLACK);
+            builder.veil(face.vertices.map(at), DOWNWARDS, BLACK);
             continue;
         }
         const shade = flat(face) && lowest(face) > under ? BLACK : light;
         builder.face(face, (vertex) => ({ p: at(vertex), shade }), marked);
     }
-    if (horizon?.haze) for (const face of mesh.quads.slice(0, HAZY_QUADS)) builder.veil(face.vertices.map(at), horizon.haze);
+    if (horizon?.haze) {
+        const below = toThree(0, 1024, 0);
+        for (const face of mesh.quads.slice(0, HAZY_QUADS)) {
+            const corners = face.vertices.map(at);
+            builder.veil(corners, DOWNWARDS, horizon.haze);
+            // Nothing shows through under the ring either: the game begins every picture with the haze's colour.
+            builder.veil([corners[3]!, corners[2]!, below], [1, 1, 1], horizon.haze);
+        }
+    }
 }
 
 function buildSky(level: Level, horizon: Horizon | null): SceneChunk | null {
@@ -485,6 +497,7 @@ export function buildScene(level: Level, horizon: Horizon | null = null, slide =
         chunks,
         sky,
         clouds: sky === null || horizon === null ? null : buildClouds(level, horizon),
+        haze: horizon?.haze ?? null,
         visibility: roomVisibility(level),
         corners: life.textures.build(),
         slide,
