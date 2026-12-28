@@ -25,7 +25,7 @@ players rely on.
   and turning the phone no longer squeezes the picture behind the ring.
 - Old levels that begin with a scene show the whole scene, such as the dinner in
   Winston in Trouble (Again).
-- Lara wears the clothes her builder gave her in more levels, such as the bomber
+- Lara wears the clothes the builder gave her in more levels, such as the bomber
   jacket in The Celtic Valley, and changes them where the builder made her do it.
 - Old Tomb Raider II levels show as far as their builder saw them, such as the
   castle across the lake in Tomb Raider II Silver.
