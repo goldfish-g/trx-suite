@@ -54,6 +54,8 @@ describe('a game whose list goes on to a level its author did not send', () => {
         expect(lua).toMatch(/^-- shipped\ndo\n/);
         expect(lua).toContain('level.key == "two" and level.is_completed');
         expect(lua).toContain('trx.game.exit_game()');
+        // A scene behind the level is the current level by then.
+        expect(lua).toMatch(/LevelType\.CUTSCENE then\s+level = played\s+end/);
         expect(notes).toHaveLength(1);
         // Behind a game script of its own, and where the missing level is no level of the original.
         expect(close([level('one.tr2'), level('later.tr2')], ['one.tr2'], { own: '-- its own' }).lua).toMatch(/^-- its own\ndo\n/);
