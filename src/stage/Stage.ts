@@ -3,6 +3,7 @@
 // GPU context.
 
 import * as THREE from 'three';
+import { Sharpness } from './sharpness';
 
 export interface Viewport {
     width: number;
@@ -37,10 +38,7 @@ export class Stage {
     private readonly canvas: HTMLCanvasElement;
     private readonly observer: ResizeObserver;
     private viewport: Viewport = { width: 1, height: 1, aspect: 1 };
-    private readonly maxRatio: number;
-    private ratio: number;
-    private slowFrames = 0;
-    private fastFrames = 0;
+    private readonly sharpness: Sharpness;
 
     constructor(canvas: HTMLCanvasElement) {
         this.canvas = canvas;
@@ -56,9 +54,8 @@ export class Stage {
         this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
         this.renderer.toneMappingExposure = 1.05;
         // A backdrop doesn't need every pixel of a phone's dense screen.
-        this.maxRatio = Math.min(window.devicePixelRatio, 1.5);
-        this.ratio = this.maxRatio;
-        this.renderer.setPixelRatio(this.ratio);
+        this.sharpness = new Sharpness(Math.min(window.devicePixelRatio, 1.5));
+        this.renderer.setPixelRatio(this.sharpness.ratio);
         this.observer = new ResizeObserver(() => this.resize());
         this.observer.observe(canvas);
         this.resize();
@@ -79,7 +76,10 @@ export class Stage {
             const elapsed = (now - this.last) / 1000;
             const dt = Math.min(elapsed, 0.1);
             this.last = now;
-            this.adapt(elapsed);
+            if (this.sharpness.frame(elapsed)) {
+                this.renderer.setPixelRatio(this.sharpness.ratio);
+                this.resize();
+            }
             this.draw(dt);
         };
         this.frame = requestAnimationFrame(tick);
@@ -88,31 +88,6 @@ export class Stage {
     stop(): void {
         cancelAnimationFrame(this.frame);
         this.frame = 0;
-    }
-
-    /**
-     * Trades sharpness for smoothness: when frames keep coming slower than
-     * 45 a second, draw fewer pixels; when they come easily again, more.
-     */
-    private adapt(elapsed: number): void {
-        if (elapsed > 0.5) return; // the tab was in the background
-        if (elapsed > 1 / 45) {
-            this.slowFrames++;
-            this.fastFrames = 0;
-        } else if (elapsed < 1 / 58) {
-            this.fastFrames++;
-            this.slowFrames = Math.max(0, this.slowFrames - 1);
-        }
-        let next = this.ratio;
-        if (this.slowFrames > 45 && this.ratio > 0.6) next = Math.max(0.6, this.ratio - 0.2);
-        else if (this.fastFrames > 600 && this.ratio < this.maxRatio) next = Math.min(this.maxRatio, this.ratio + 0.2);
-        if (next !== this.ratio) {
-            this.ratio = next;
-            this.slowFrames = 0;
-            this.fastFrames = 0;
-            this.renderer.setPixelRatio(next);
-            this.resize();
-        }
     }
 
     private draw(dt: number): void {
