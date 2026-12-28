@@ -12,6 +12,7 @@ import { poseMoveable } from '../../../shared/level/pose.ts';
 import type { Face, Level, Mesh, Room, Shade } from '../../../shared/level/types.ts';
 import { flippedRooms } from '../build/geometry';
 import { cornerLight } from '../build/light';
+import { shownObject, SKYBOX } from '../build/objects';
 
 /** The camera may not pass the triangle. */
 export const SOLID = 1;
@@ -22,9 +23,6 @@ export const DOUBLE_SIDED = 4;
 /** The triangle belongs to a static mesh or an object, not to a room. */
 export const DETAIL = 8;
 
-const LARA = 0;
-/** Objects drawn around the camera instead of in the level. */
-const SKYBOX: Record<number, number> = { 1: 184, 2: 254, 3: 355, 4: 459 };
 /** Doors and smashable windows, which the camera may fly through. */
 const PASSABLE: Record<number, readonly number[]> = {
     1: range(57, 64),
@@ -568,11 +566,9 @@ export function buildWorld(level: Level, sky?: boolean): World {
     }
     const passable = new Set(PASSABLE[level.engine] ?? []);
     for (const item of level.items) {
-        if (item.objectId === LARA || item.objectId === SKYBOX[level.engine]) continue;
-        if (level.engine !== 4 && item.flags & 0x0100) continue; // starts invisible
         if (flipped.has(item.room)) continue;
-        const def = level.moveables.get(item.objectId);
-        if (def === undefined || def.meshCount === 0) continue;
+        const def = shownObject(level, item);
+        if (def === null) continue;
         const matrices = poseMoveable(level, def, Float64Array.from(yawMatrix(item.x, item.y, item.z, item.angle).elements));
         const light = roomLightAt(level.rooms[item.room], item.x, item.y, item.z);
         const extra = DETAIL | (passable.has(item.objectId) ? PASS : 0);

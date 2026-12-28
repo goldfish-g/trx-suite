@@ -122,7 +122,7 @@ function beads(r: number, y: number, phase: number): THREE.BufferGeometry {
 export function createScion(): Artifact {
     const rig = new ArtifactRig('scion');
     rig.setSway({ phase: 0.0 });
-    const metal = rig.material(gold({ roughness: 0.27 }));
+    const metal = rig.material(gold());
     const core = rig.material(glow(GLOW, 2.6));
 
     const crown = new THREE.Group();

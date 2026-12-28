@@ -1,9 +1,8 @@
 // Procedural canvas textures. Kept small (≤ 256²) and used only where
-// geometry alone can't carry the look: the soft glow halo, the lapis
-// mottling, and the compass rose.
+// geometry alone can't carry the look: the soft glow halo and the compass
+// rose.
 
 import * as THREE from 'three';
-import { gradientNoise, fbm, rng } from './noise';
 
 function canvas(size: number): [HTMLCanvasElement, CanvasRenderingContext2D] {
     const el = document.createElement('canvas');
@@ -36,57 +35,6 @@ export function haloTexture(): THREE.CanvasTexture {
     ctx.putImageData(img, 0, 0);
     const tex = new THREE.CanvasTexture(el);
     tex.colorSpace = THREE.SRGBColorSpace;
-    return tex;
-}
-
-/**
- * Lapis lazuli: ultramarine mottled with darker veins, faint pale calcite
- * clouds, and scattered golden pyrite flecks.
- */
-export function lapisTexture(seed = 7): THREE.CanvasTexture {
-    const size = 256;
-    const [el, ctx] = canvas(size);
-    const img = ctx.createImageData(size, size);
-    const noise = gradientNoise(seed);
-    const deep = [10, 24, 88];
-    const bright = [30, 60, 165];
-    const calcite = [120, 140, 185];
-    for (let y = 0; y < size; y++) {
-        for (let x = 0; x < size; x++) {
-            const u = x / size;
-            const v = y / size;
-            const n = fbm(noise, u * 5, v * 5, 0.5, 4);
-            const veins = Math.abs(fbm(noise, u * 3 + 10, v * 3, 2.5, 3));
-            const cloud = Math.max(0, fbm(noise, u * 2.2 + 30, v * 2.2, 7.5, 3) - 0.22) * 1.6;
-            let t = Math.min(1, Math.max(0, 0.5 + n * 1.3));
-            t *= 0.55 + 0.45 * Math.min(1, veins * 6);
-            const i = (y * size + x) * 4;
-            for (let c = 0; c < 3; c++) {
-                const base = deep[c]! + (bright[c]! - deep[c]!) * t;
-                img.data[i + c] = Math.round(base + (calcite[c]! - base) * Math.min(0.35, cloud));
-            }
-            img.data[i + 3] = 255;
-        }
-    }
-    ctx.putImageData(img, 0, 0);
-
-    // Pyrite: tiny warm gold specks, a few clustered.
-    const random = rng(seed * 31 + 3);
-    for (let k = 0; k < 140; k++) {
-        const x = random() * size;
-        const y = random() * size;
-        const r = 0.35 + random() ** 3 * 1.0;
-        const a = 0.5 + random() * 0.4;
-        ctx.fillStyle = `rgba(${200 + random() * 30}, ${150 + random() * 30}, ${50 + random() * 30}, ${a})`;
-        ctx.beginPath();
-        ctx.arc(x, y, r, 0, Math.PI * 2);
-        ctx.fill();
-    }
-    const tex = new THREE.CanvasTexture(el);
-    tex.colorSpace = THREE.SRGBColorSpace;
-    tex.wrapS = THREE.RepeatWrapping;
-    tex.wrapT = THREE.RepeatWrapping;
-    tex.anisotropy = 4;
     return tex;
 }
 

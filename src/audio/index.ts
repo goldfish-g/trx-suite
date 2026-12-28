@@ -1,10 +1,10 @@
 // The menu's sound: the theme of the game flying by, and its effects.
 
 import { installEffects } from './effects';
-import { nextTheme, installMusic, showTheme } from './music';
+import { installMusic, loadTheme, nextTheme, showTheme } from './music';
 import { installAudioWake, sleepAudio, wakeIfTouched } from './output';
 
-export { nextTheme, showTheme };
+export { loadTheme, nextTheme, showTheme };
 export { playEffect } from './effects';
 export type { MenuTheme } from './themes';
 

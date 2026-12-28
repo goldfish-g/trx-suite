@@ -3,6 +3,7 @@ import type { Face, Item, Level, Mesh, MoveableDef, ObjectTexture, Room } from '
 import { ROOM_LIGHT_PULSE, ROOM_WATER } from '../../../shared/level/types.ts';
 import { buildScene, CLOUD_LENGTH } from './geometry';
 import { tr4Horizon } from './horizons';
+import { LAND_LENGTH, LAND_PIECES } from './railway';
 
 const corners = [{ u: 0, v: 0 }, { u: 64, v: 0 }, { u: 64, v: 64 }, { u: 0, v: 64 }];
 const texture = (tile: number): ObjectTexture => ({ attributes: 0, tile, uv: corners });
@@ -77,6 +78,27 @@ describe('things that stand in a room', () => {
         expect(light({})).toBe(0);
         expect(light({ lightMode: ROOM_LIGHT_PULSE })).toBe(1 | ((ROOM_LIGHT_PULSE - 1) << 1) | (20 << 2));
         expect(light({ lightMode: ROOM_LIGHT_PULSE, statics: [{ ...placed, dims: 0 }] })).toBe(0);
+    });
+});
+describe('an object without a light of its own', () => {
+    const block: Mesh = mesh([[0, 0, 0], [512, 0, 0], [512, -512, 0], [0, -512, 0]], [face([0, 1, 2, 3])], []);
+    const corner = (x: number, light: number) => ({ x, y: 0, z: 0, shade: [light, light, light] as const, attributes: 0 });
+    const hanging = { objectId: 119, room: 0, x: 0, y: -20000, z: 0, angle: 0, shade: null, dims: 0, flags: 0, code: 0 } as Item;
+    const brightest = (changes: Partial<Room>, item = hanging) => {
+        const vertices = [corner(0, 0.5), corner(1024, 0.5), corner(8192, 0.1)] as unknown as Room['vertices'];
+        const scene = buildScene(level({ meshes: [block], moveables: onlyMesh(119), items: [item], rooms: [room({ vertices, ...changes })] }));
+        return Math.max(...scene.chunks.flatMap((chunk) => [...chunk.shades]));
+    };
+
+    it('has the light of the corners near it', () => {
+        const near = brightest({ ambient: [0, 0, 0] }, { ...hanging, y: 0 });
+        expect(near).toBeGreaterThan(0);
+    });
+
+    it('is lit by the whole room when no corner is near, and by the room’s own light if that is brighter', () => {
+        const far = brightest({ ambient: [0, 0, 0] });
+        expect(far).toBeGreaterThan(0);
+        expect(brightest({ ambient: [1, 1, 1] })).toBeGreaterThan(far);
     });
 });
 
@@ -162,5 +184,31 @@ describe('the edge of TR4’s skybox', () => {
             [500, 0, sand], [500, 0, sand], [0, 1, sand], [0, 1, sand], // over the ring
             [0, 1, sand], [0, 1, sand], [-1024, 1, sand], // and all of it below
         ]);
+    });
+});
+
+describe('the land that runs past a train', () => {
+    const block = mesh([[0, 0, 0], [512, 0, 0], [512, -512, 0], [0, -512, 0]], [face([0, 1, 2, 3])], []);
+    const statics = new Map([20, 22, 23, 36, 37, 38, 39].map((objectId) => [objectId, { objectId, mesh: 0 }])) as unknown as Level['statics'];
+    const train = level({ engine: 4, meshes: [block], statics, animatedTextures: [[1, 0, 1, 0, 1, 0]], slidingRuns: 1 });
+
+    it('is only there where the program lays it', () => {
+        expect(buildScene(train, null, 11, 'karnak1.tr4').land).toBeNull();
+        expect(buildScene(level({ engine: 4 }), null, 11, 'train.tr4').land).toBeNull();
+    });
+
+    it('is the ground around the camera and one round of dunes and posts, all at one speed', () => {
+        const land = buildScene(train, null, 11, 'train.tr4').land!;
+        expect(land.speed).toBe(352);
+        const span = ({ positions }: { positions: Float32Array }, axis: number) => {
+            const values = [...positions].filter((_, i) => i % 3 === axis);
+            return [Math.min(...values), Math.max(...values)];
+        };
+        expect(span(land.ground, 0)).toEqual([-28, 28]);
+        // From the foot of one row of dunes to that of the other, a little lower beside the track.
+        expect(span(land.ground, 2)).toEqual([-57, -46]);
+        expect(span(land.ground, 1)).toEqual([-0.25, expect.closeTo(0)]);
+        expect(land.sides.positions.length / 12).toBe(2 * LAND_PIECES + 10);
+        expect(span(land.sides, 0)[1]).toBeLessThan(LAND_LENGTH / 1024);
     });
 });

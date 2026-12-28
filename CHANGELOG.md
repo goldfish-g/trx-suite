@@ -7,6 +7,13 @@ players rely on.
 
 ## 1.2.1 (2026-12-28)
 
+- New flights behind the menu through every official game, each to something worth
+  seeing, such as the Great Wall, the Sphinx or the rivers of gold. One follows the
+  other, with the music of its game.
+- On the way boats rock, washing sways, rotors turn, and the desert runs past the train.
+- The picture behind the menu has depth of field, like a film camera's. A device that is
+  too slow for it goes without.
+- The artifacts of the menu are matte instead of shiny, and all face you.
 - Title pictures, loading pictures, logos and credits show whole, with black bars
   where their shape differs from your screen. Tomb Raider's title comes in 4:3 on a
   screen of that shape.

@@ -20,6 +20,8 @@ export interface RouteData {
     /** For made-up routes, how far to turn from the way ahead at each point, in radians (positive: left): toward the best view. */
     look?: number[] | null;
     rooms: number[];
+    /** What the flight goes on with after it, elsewhere in the level: a cut before each. */
+    cutsTo?: RouteData[];
 }
 
 export interface PreparedLevel {

@@ -9,7 +9,6 @@
 import * as THREE from 'three';
 import { merge, squareProfile } from './geometry';
 import { basalt, bronze, gem, gold } from './materials';
-import { fbm, gradientNoise } from './noise';
 import { ArtifactRig, breathe } from './rig';
 import { blend, carve, ellipsoid, meshSdf, roundBox, roundCone, type Sdf, type V3 } from './sdf';
 import type { Artifact } from './types';
@@ -78,19 +77,17 @@ export function createHand(): Artifact {
     const trim = rig.material(gold());
     const stone = rig.material(gem(CURSE, 0.75));
 
-    // Bronze with patina: verdigris gathers where the hand is occluded, plus a
-    // few noise blotches; open, handled surfaces stay warm bronze.
+    // Bronze with patina: verdigris gathers where the hand is occluded; open,
+    // handled surfaces stay warm bronze.
     const { geometry, occlusion } = meshSdf(handField(), [-0.24, PLINTH_TOP - 0.02, -0.14], [0.4, 0.68, 0.3], 0.024, true);
     const pos = geometry.getAttribute('position');
-    const noise = gradientNoise(42);
     const metalColor = new THREE.Color('#a87443');
     const patina = new THREE.Color('#4e957d');
     const c = new THREE.Color();
     const colors = new Float32Array(pos.count * 3);
     for (let i = 0; i < pos.count; i++) {
         const ao = occlusion?.[i] ?? 1;
-        const blotch = fbm(noise, pos.getX(i) * 6, pos.getY(i) * 6, pos.getZ(i) * 6, 3);
-        const amount = Math.min(1, Math.max(0, (1 - ao) * 1.6 + blotch * 0.8 - 0.12));
+        const amount = Math.min(1, Math.max(0, (1 - ao) * 1.6 - 0.12));
         c.copy(metalColor)
             .multiplyScalar(0.65 + 0.35 * ao)
             .lerp(patina, amount * 0.7);
