@@ -34,11 +34,12 @@ const program: MappedFile = { path: 'Game/Tomb2.exe', data: encoder.encode('MZ')
 const says = (words: string): MappedFile => ({ path: 'Game/Readme.txt', data: encoder.encode(words) });
 
 /** The ending of a game with this list, these files of its own, and the script it was made from. */
-function close(levels: object[], brings: string[], { upload = [program], dat, ways, own }: { upload?: MappedFile[]; dat?: string[]; ways?: Record<string, number>; own?: string } = {}) {
+function close(levels: object[], brings: string[], { upload = [program], dat, ways, own, cutscenes, settings }: { upload?: MappedFile[]; dat?: string[]; ways?: Record<string, number>; own?: string; cutscenes?: object[]; settings?: string } = {}) {
     const files: MappedFile[] = [
-        { path: `games/${mod}/gameflow.json5`, data: encoder.encode(JSON.stringify({ title: { path: 'title.tr2' }, levels })) },
+        { path: `games/${mod}/gameflow.json5`, data: encoder.encode(JSON.stringify({ title: { path: 'title.tr2' }, levels, cutscenes })) },
         ...brings.map((name) => ({ path: `games/${mod}/levels/${name}`, data: new Uint8Array([1]) })),
         ...(dat ? [{ path: `games/${mod}/tombpc.dat`, data: script(dat) }] : []),
+        ...(settings ? [{ path: `games/${mod}/starting_settings.json5`, data: encoder.encode(settings) }] : []),
         ...(own ? [{ path: `games/${mod}/scripts/_game.lua`, data: encoder.encode(own) }] : []),
     ];
     const ending = closeAfterLastLevel(files, mod, 2, upload, '-- shipped\n', ways);
@@ -73,6 +74,23 @@ describe('a game whose list goes on to a level its author did not send', () => {
         expect(close([level('one.tr2'), { type: 'current', path: 'current.tr2' }], ['one.tr2']).last).toBeNull();
         // The last one leads back to the first.
         expect(close([level('one.tr2'), level('two.tr2'), level('opera.tr2')], ['one.tr2', 'two.tr2'], { ways: { two: 0 } }).last).toBeNull();
+    });
+
+    it('closes after the level that ends with a scene its author did not send, where the game was made for TRX', () => {
+        // On a PC the program stops there, so nobody comes to the level behind it.
+        const [, stats, complete] = PLAYED;
+        const flow = [level('one.tr2'), level('two.tr2', { sequence: [PLAYED[0], { type: 'play_cutscene', cutscene_id: 0 }, stats, complete] }), level('three.tr2'), level('opera.tr2')];
+        const brings = ['one.tr2', 'two.tr2', 'three.tr2'];
+        const out = close(flow, brings, { cutscenes: [{ path: 'cut1.tr2' }] });
+        expect(out.last).toBe(1);
+        expect(out.notes[0]).toContain('two.tr2');
+        // A save made in the level behind it, before this rule, ends after that one.
+        expect(out.lua).toContain('(level.key == "two" or level.key == "three") and level.is_completed');
+        expect(JSON.parse(text(out.files[0].data)).levels[1].sequence).toEqual(PLAYED);
+        // It has the scene, plays none, or is put into the original.
+        expect(close(flow, [...brings, 'cut1.tr2'], { cutscenes: [{ path: 'cut1.tr2' }] }).last).toBe(2);
+        expect(close(flow, brings, { cutscenes: [{ path: 'cut1.tr2' }], settings: '{\n  "enable_cutscenes": false\n}' }).last).toBe(2);
+        expect(close(flow, brings, { cutscenes: [{ path: 'cut1.tr2' }], upload: [] }).last).toBeNull();
     });
 
     it('goes on where the files are put into the original, which has the next level', () => {
