@@ -345,6 +345,34 @@ function addClouds(builder: ChunkBuilder, horizon: Horizon, texture: number): vo
     }
 }
 
+const BLACK: Shade = [0, 0, 0];
+
+/** How bright the games show a sky: evenly, whichever way its faces turn. TR3's own table makes its 128 of 255 into 215. */
+function skyLight(engine: number): Shade {
+    const light = engine === 3 ? 215 / 255 : 1;
+    return [light, light, light];
+}
+
+/**
+ * Adds the sky's dome. In TR3 its lowest part, a fan of one colour under the
+ * ring of clouds, is black whatever colour the file gives it: the game paints
+ * it over when the level starts.
+ */
+function addDome(builder: ChunkBuilder, level: Level, mesh: Mesh, matrix: Matrix4): void {
+    if (mesh.empty) return;
+    const points = mesh.vertices.map((v) => toThree(v.x, v.y, v.z).applyMatrix4(matrix));
+    const light = skyLight(level.engine);
+    // One-coloured faces show a swatch on the last tile, where the reader puts the palette.
+    const flat = (face: Face) => level.objectTextures[face.texture]?.tile === level.tileCount - 1;
+    const lowest = (face: Face) => Math.max(...face.vertices.map((vertex) => mesh.vertices[vertex]?.y ?? 0));
+    const clouds = mesh.quads.filter((face) => !flat(face));
+    const under = level.engine === 3 && clouds.length > 0 ? Math.max(...clouds.map(lowest)) : Infinity;
+    for (const face of [...mesh.quads, ...mesh.triangles]) {
+        const shade = flat(face) && lowest(face) > under ? BLACK : light;
+        builder.face(face, (vertex) => ({ p: points[vertex] ?? points[0]!, shade }), level.engine === 4 && (face.effects & 1) !== 0);
+    }
+}
+
 function buildSky(level: Level, horizon: Horizon | null): SceneChunk | null {
     // TR4 shows a sky only where its script says so.
     if (level.engine === 4 && horizon === null) return null;
@@ -361,7 +389,7 @@ function buildSky(level: Level, horizon: Horizon | null): SceneChunk | null {
     const matrices = poseMoveable(level, def, new Matrix4());
     for (let i = 0; i < def.meshCount; i++) {
         const mesh = level.meshes[def.firstMesh + i];
-        if (mesh !== undefined) addMesh(builder, mesh, matrices[i]!, [1, 1, 1], level.engine);
+        if (mesh !== undefined) addDome(builder, level, mesh, matrices[i]!);
     }
     return builder.empty ? null : builder.build(-1);
 }

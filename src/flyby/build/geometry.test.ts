@@ -58,3 +58,23 @@ describe('the colour of water', () => {
         expect(light(4)).toEqual([1, 1, 1]);
     });
 });
+
+describe('a sky', () => {
+    // A dome: a cap of one colour, a ring of clouds, and a fan of one colour under it. The last tile holds the colours.
+    const dome = mesh(
+        [[0, -3000, 0], [900, -1000, 0], [0, -1000, 900], [900, 0, 0], [0, 0, 900], [0, 2000, 0]],
+        [face([1, 2, 4, 3])],
+        [face([0, 1, 2], 1), face([5, 3, 4], 1)],
+    );
+    const light = (engine: 2 | 3, id: number) => {
+        const { sky } = buildScene(level({ engine, meshes: [dome], moveables: onlyMesh(id) }));
+        const at = (corner: number) => sky!.shades[corner * 3]!;
+        return { ring: at(0), cap: at(4), fan: at(7) };
+    };
+
+    it('is lit evenly, and black under TR3’s clouds', () => {
+        const even = expect.closeTo(215 / 255, 5);
+        expect(light(3, 355)).toEqual({ ring: even, cap: even, fan: 0 });
+        expect(light(2, 254)).toEqual({ ring: 1, cap: 1, fan: 1 });
+    });
+});
