@@ -26,7 +26,7 @@ import {
     putGameDataFile,
     updateGameData,
 } from './store';
-import type { GameDataLayout, GameDataRecord, GameDataSource } from './types';
+import type { GameDataLayout, GameDataRecord, GameDataSource, LackingFile } from './types';
 
 export type ImportPhase = 'downloading' | 'unpacking' | 'converting';
 
@@ -83,49 +83,77 @@ function resumeKey(id: string): string {
     return `gamedata:${id}`;
 }
 
+/** A file of an original game from the server. A music track takes the extension of the file the server has. */
+async function fetchOriginalFile(game: string, kind: string, name: string, path: string, signal?: AbortSignal): Promise<ArchiveEntry> {
+    let response: Response;
+    let blob: Blob;
+    try {
+        response = await fetch(`/api/original/${game}/${kind}/${encodeURIComponent(name)}`, { signal });
+        blob = await response.blob();
+    } catch (error) {
+        if (signal?.aborted) throw error;
+        throw new Error(`The files of the original game this level uses could not be fetched (${name}). Try again when you are online.`);
+    }
+    if (!response.ok) {
+        throw new Error(`The server could not give a file of the original game this level uses (${name}, ${response.status}). Try again later.`);
+    }
+    const served = response.headers.get('x-file-name') ?? '';
+    return { path: kind === 'music' ? path + served.replace(/^[^.]*/, '') : path, size: blob.size, read: async () => blob };
+}
+
 /**
  * The files of the original game a converted level uses and does not bring,
  * fetched from the server, which holds the games, so the level plays without
  * the player owning the original. Each goes where the converter asked, in the
- * level's own directory; a music track takes the extension of the file the
- * server has.
+ * level's own directory. A level plays without a piece of music or a film,
+ * so it comes in without one that cannot be had now (fetchLacking).
  */
 async function fetchOriginalFiles(
     converted: Converted,
     mod: string,
     signal: AbortSignal,
     onProgress: (done: number, total: number) => void,
-): Promise<ArchiveEntry[]> {
+): Promise<{ entries: ArchiveEntry[]; lacks: LackingFile[] }> {
     const { needs } = converted;
-    if (needs.length === 0) return [];
+    const entries: ArchiveEntry[] = [];
+    const lacks: LackingFile[] = [];
+    if (needs.length === 0) return { entries, lacks };
     const game = converted.extendsMod !== null && /^tr[123]$/.test(converted.extendsMod) ? converted.extendsMod : `tr${converted.engine}`;
-    const out: ArchiveEntry[] = [];
     let done = 0;
     onProgress(0, needs.length);
-    for (const need of needs) {
+    for (const { kind, name, to } of needs) {
         signal.throwIfAborted();
-        let response: Response;
+        const path = `games/${mod}/${to}`;
         try {
-            response = await fetch(`/api/original/${game}/${need.kind}/${encodeURIComponent(need.name)}`, { signal });
+            entries.push(await fetchOriginalFile(game, kind, name, path, signal));
         } catch (error) {
-            if (signal.aborted) throw error;
-            throw new Error(`The files of the original game this level uses could not be fetched (${need.name}). Try again when you are online.`);
+            if (signal.aborted || (kind !== 'music' && kind !== 'fmv')) throw error;
+            lacks.push({ game, kind, name, path });
         }
-        // A game plays without a film the server does not have.
-        if (response.status === 404 && need.kind === 'fmv') {
-            onProgress(++done, needs.length);
-            continue;
-        }
-        if (!response.ok) {
-            throw new Error(`The server could not give a file of the original game this level uses (${need.name}, ${response.status}). Try again later.`);
-        }
-        const blob = await response.blob();
-        const served = response.headers.get('x-file-name') ?? '';
-        const to = need.kind === 'music' ? need.to + served.replace(/^[^.]*/, '') : need.to;
-        out.push({ path: `games/${mod}/${to}`, size: blob.size, read: async () => blob });
         onProgress(++done, needs.length);
     }
-    return out;
+    return { entries, lacks };
+}
+
+/** Fetches the music and films levels came in without (GameDataRecord.lacks), as far as they can be had now. */
+export async function fetchLacking(): Promise<void> {
+    for (const { id, status, lacks = [] } of await listGameData()) {
+        if (status !== 'ready') continue;
+        for (const { game, kind, name, path } of lacks) {
+            const file = await fetchOriginalFile(game, kind, name, path).catch(() => null);
+            if (file === null) continue;
+            // The level may be gone by now, or have been fetched again.
+            const record = await getGameData(id);
+            const left = record?.lacks?.filter((lacking) => lacking.path !== path);
+            if (record?.status !== 'ready' || left === undefined || left.length === record.lacks?.length) break;
+            await putGameDataFile({ gamedataId: id, path: file.path, blob: await file.read() });
+            await updateGameData(id, {
+                lacks: left.length > 0 ? left : undefined,
+                sizeBytes: record.sizeBytes + file.size,
+                fileCount: record.fileCount + 1,
+            });
+        }
+    }
 }
 
 function describe(error: unknown, { layout }: GameDataRecord): string {
@@ -177,6 +205,7 @@ async function bringIn(record: GameDataRecord, input: ImportInput, signal: Abort
     // Levels made for the original games or an older engine become a
     // package of the current TRX first, which also settles their game.
     let target = record;
+    let lacks: LackingFile[] = [];
     if (record.convert === true) {
         const converting = (step: string, done = 0, total: number | null = null) =>
             report(id, { phase: 'converting', done, total, notice: null, step });
@@ -192,7 +221,8 @@ async function bringIn(record: GameDataRecord, input: ImportInput, signal: Abort
         const original = await fetchOriginalFiles(converted, record.mod, signal, (done, total) =>
             converting("Fetching the original game's files", done, total),
         );
-        entries = [...converted.entries, ...original];
+        entries = [...converted.entries, ...original.entries];
+        lacks = original.lacks;
         target = { ...record, engine: converted.engine, extendsMod: converted.extendsMod ?? undefined };
     }
 
@@ -218,6 +248,7 @@ async function bringIn(record: GameDataRecord, input: ImportInput, signal: Abort
         fileCount: planned.length,
         engine: target.engine,
         extendsMod: target.extendsMod,
+        lacks: lacks.length > 0 ? lacks : undefined,
         convertedWith: record.convert === true ? CONVERTER_VERSION : undefined,
         replacing: undefined,
         reimportError: undefined,
@@ -382,7 +413,8 @@ let resumed = false;
 
 /**
  * Picks up the imports a reload of the page cut short. Downloads carry on;
- * uploads cannot, as the page no longer has the files.
+ * uploads cannot, as the page no longer has the files. The music a level came
+ * in without is asked for again too, now and when the device is back online.
  */
 export async function resumeInterruptedImports(): Promise<void> {
     // Once per page: the menu shows again after each game, and imports it started run on.
@@ -399,4 +431,7 @@ export async function resumeInterruptedImports(): Promise<void> {
             start(record, { kind: 'download' });
         }
     }
+    const lacking = () => void fetchLacking().catch((error: unknown) => console.warn('[imports] fetching what levels lack failed:', error));
+    window.addEventListener('online', lacking);
+    lacking();
 }

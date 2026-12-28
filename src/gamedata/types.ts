@@ -22,6 +22,14 @@ export type GameDataLayout = 'game' | 'custom' | 'level';
 
 export type GameDataStatus = 'importing' | 'ready' | 'failed';
 
+/** A file of an original game, by its kind and name there, and its path in the engine's root, a track's without its extension. */
+export interface LackingFile {
+    game: string;
+    kind: 'music' | 'fmv';
+    name: string;
+    path: string;
+}
+
 export interface GameDataRecord {
     id: string;
     name: string;
@@ -44,6 +52,12 @@ export interface GameDataRecord {
     convert?: boolean;
     /** The official game a custom level builds on, from its gameflow's "extends". */
     extendsMod?: string;
+    /**
+     * Music and films of the original game (tr1, tr2 or tr3) the level uses
+     * and came in without, as the server did not give them. It plays without
+     * them until they are here.
+     */
+    lacks?: LackingFile[];
     /** Which converter made the files, as CONVERTER_VERSION gives it; set when a conversion succeeds. */
     convertedWith?: string;
     /**
