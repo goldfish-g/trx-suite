@@ -96,9 +96,34 @@ describe('the settings a game came with', () => {
     });
 
     it("leave out the builder's machine, controls, language, records and outfit", () => {
-        expect(startingSettings(JSON.stringify({ layout_1: [], cntlr_layout_2: [], touch_opacity: 0.5, x: 3, fov: 80 }))).toEqual({ fov: 80 });
-        expect(startingSettings(JSON.stringify({ language: 'de', width: 640 }))).toBeNull();
-        expect(startingSettings('{ broken')).toBeNull();
+        expect(startingSettings(JSON.stringify({ layout_1: [], cntlr_layout_2: [], touch_opacity: 0.5, x: 3, fov: 80 }), 1)).toEqual({ fov: 80 });
+        expect(startingSettings(JSON.stringify({ language: 'de', width: 640 }), 1)).toBeNull();
+        expect(startingSettings('{ broken', 1)).toBeNull();
+    });
+
+    // 22 games ask for a gold health bar, 3814 for the look of the PlayStation too.
+    it('name the looks and colors of the bars as TRX does now', () => {
+        const old = { bar_look: 'ps1', healthbar_color: 'gold', airbar_color: 'blue2', sprintbar_color: 'green2', enemy_healthbar_color: 'red', enemy_healthbar_color_allies: 'green' };
+        expect(startingSettings(JSON.stringify(old), 1)).toEqual({
+            bar_look: 'tr2_ps1', healthbar_color: 'brown', airbar_color: 'cyan', sprintbar_color: 'green', enemy_healthbar_color: 'red', enemy_healthbar_color_allies: 'teal',
+        });
+        expect(startingSettings(JSON.stringify({ bar_look: 'tr1', healthbar_color: 'gold2' }), 1)).toEqual({ bar_look: 'tr1_pc', healthbar_color: 'yellow' });
+        expect(startingSettings(JSON.stringify({ bar_look: 'tr2' }), 1)).toEqual({ bar_look: 'tr2_pc' });
+    });
+
+    it('leave the green of the bars alone in settings from TRX 1.2 on, where it is no old name', () => {
+        for (const config_version of [-1, 1, 2]) {
+            const own = { config_version, bar_look: 'tr2_ps1', enemy_healthbar_color_allies: 'green', sprintbar_color: 'green' };
+            expect(startingSettings(JSON.stringify(own), 1)).toEqual(own);
+        }
+    });
+
+    // Three games hide every bar; TR1X had a setting for each.
+    it('hide the bars where the builder hid each of them', () => {
+        const hidden = { healthbar_showing_mode: 'never', airbar_showing_mode: 'never', enable_enemy_healthbar: false };
+        expect(startingSettings(JSON.stringify(hidden), 1)).toMatchObject({ show_bars: false, enemy_healthbar_show_mode: 'never' });
+        expect(startingSettings(JSON.stringify({ ...hidden, airbar_showing_mode: 'default' }), 1)).not.toHaveProperty('show_bars');
+        expect(startingSettings(JSON.stringify({ enable_enemy_healthbar: true }), 1)).toEqual({ enemy_healthbar_show_mode: 'always' });
     });
 
     // Return To Italy - Shadoofus's Redux (3987) came with a picture fixed at 16:9.
@@ -125,12 +150,83 @@ describe('the settings a game came with', () => {
 
     it("come from Tomb1Main's commented file, under the names TRX knows them by now", () => {
         const text = '{\n    // Enables the cutscenes.\n    "enable_cine": false,\n    "enable_braid": false,\n    "fov_value": 65,\n}';
-        expect(startingSettings(text)).toEqual({ enable_cutscenes: false, braid_status: 'off', fov_value: 65 });
+        expect(startingSettings(text, 1)).toEqual({ enable_cutscenes: false, braid_status: 'off' });
     });
 
     it('are left alone where a game has none', async () => {
         const { read } = await convert(wholeTRX().filter((f) => !f.path.endsWith('TR3X.json5')), 'custom-nolook');
         expect(read('starting_settings.json5')).toBeUndefined();
+    });
+});
+
+describe('settings from a TR1X, TR2X or TRX that counted or named them another way', () => {
+    const started = (settings: string | Record<string, unknown>, gameVersion = 1) => startingSettings(typeof settings === 'string' ? settings : JSON.stringify(settings), gameVersion);
+
+    it('turn volumes from 0 to 10 into those from 0 to 1, and leave the one over all others out of the way (TRCustoms 3573, 3754, 3777)', () => {
+        expect(started('{ "music_volume": 3, "sound_volume": 5 }')).toEqual({
+            sound_volume: 0.5, music_volume: 0.3, master_volume: 1, ambient_volume: 0.3, cutscene_volume: 0.3, fmv_volume: 0.5,
+        });
+        // One of ten, and not all of it.
+        expect(started('{\n  "sound_volume": 1,\n  "music_volume": 1\n}')).toMatchObject({ sound_volume: 0.1, music_volume: 0.1 });
+        // TR2X played the music of cutscenes at full.
+        expect(started('{ "music_volume": 6, "sound_volume": 6 }', 2)).toMatchObject({ music_volume: 0.6, master_volume: 1, cutscene_volume: 1 });
+    });
+
+    it('keep volumes from 0 to 1 as they are, and as loud as they were (TRCustoms 3541, 3834, 3899)', () => {
+        expect(started('{ "sound_volume": 0.4, "music_volume": 0.2, "inventory_music_volume": 1.0 }')).toEqual({
+            sound_volume: 0.4, music_volume: 0.2, inventory_music_volume: 1, master_volume: 1, ambient_volume: 0.2, cutscene_volume: 0.2, fmv_volume: 0.4,
+        });
+        expect(started('{ "sound_volume": 1.0, "music_volume": 1.0 }')).toMatchObject({ sound_volume: 1, music_volume: 1, master_volume: 1 });
+        const own = { sound_volume: 0.5, music_volume: 0.2, master_volume: 0.5, ambient_volume: 0.5, cutscene_volume: 0.5, fmv_volume: 0.5 };
+        expect(started(own, 2)).toEqual(own);
+    });
+
+    it('say how loud the music is under water (TRCustoms 3717, 3754)', () => {
+        const under = (mode: string) => started({ underwater_music_mode: mode });
+        expect(under('quiet')).toEqual({ underwater_music_volume: 0.5, underwater_ambient_volume: 0.5 });
+        expect(under('quiet_no_ambient')).toEqual({ underwater_music_volume: 0.5, underwater_ambient_volume: 0 });
+        expect(under('none')).toEqual({ underwater_music_volume: 0, underwater_ambient_volume: 0 });
+        expect(under('loud')).toBeNull();
+    });
+
+    it('show as much of a level at once (TRCustoms 3514, 3645, 3812)', () => {
+        expect(started({ fov_value: 48, fov_vertical: true })).toEqual({ fov: 61 });
+        expect(started({ fov_value: 71 })).toEqual({ fov: 87 });
+        expect(started({ fov_value: 90, fov_vertical: false })).toEqual({ fov: 90 });
+        // What TR1X started with is what TRX starts with.
+        expect(started({ fov_value: 65, fov_vertical: true })).toBeNull();
+        expect(started({ fov: 80, use_psx_fov: true }, 2)).toEqual({ fov: 70 });
+        // The later of two names is the one that TR2X read.
+        expect(started({ fov: 80, use_ps1_fov: false, use_psx_fov: true }, 2)).toEqual({ fov: 80 });
+    });
+
+    it('tell as much in the statistics (TRCustoms 3514, 3541, 3835)', () => {
+        expect(started({ enable_deaths_counter: false, enable_stats_level_header: true, stat_detail_mode: 'full' })).toEqual({
+            show_deaths: false, show_level_header: true, style: 'bordered', show_totals: true,
+        });
+        const lines = { show_time_taken: true, show_secrets: true, show_kills: true, show_crystals: false };
+        const none = { show_ammo: false, show_medipacks_used: false, show_distance_travelled: false };
+        expect(started({ enable_detailed_stats: true })).toEqual({ style: 'bare', show_totals: true, ...lines, show_pickups: true, ...none });
+        expect(started({ enable_detailed_stats: false })).toEqual({ style: 'bare', show_totals: false, ...lines, show_pickups: true, ...none });
+        expect(started({ stat_detail_mode: 'minimal' }, 2)).toEqual({
+            style: 'bordered', show_totals: false, ...lines, show_pickups: false, show_ammo: true, show_medipacks_used: true, show_distance_travelled: true,
+        });
+    });
+
+    it('leave out the scenes, films, demos and music the builder left out (TRCustoms 3346, 3494)', () => {
+        expect(started({ disable_cine: true, disable_fmv: true, disable_demo: true, disable_music_in_menu: false, disable_music_in_inventory: true })).toEqual({
+            enable_cutscenes: false, enable_fmv: false, enable_demo: false, enable_music_in_menu: true, enable_music_in_inventory: false,
+        });
+    });
+
+    it('smooth textures where they did, let Lara through walls where they did, and take the guns away together only', () => {
+        expect(started({ texture_filter: 1 })).toEqual({ texture_filter: 'bilinear' });
+        expect(started({ texture_filter: 0 })).toEqual({ texture_filter: 'point' });
+        expect(started({ enable_bilinear_filter: true })).toEqual({ texture_filter: 'bilinear' });
+        expect(started({ fix_wall_jump_glitch: false })).toEqual({ wall_glitch_mode: 'tr1' });
+        expect(started({ disable_shotgun: true, disable_magnums: true, disable_uzis: true })).toEqual({ disable_extra_guns: true });
+        expect(started({ disable_shotgun: true, disable_magnums: false, disable_uzis: false })).toBeNull();
+        expect(started({ enable_vertex_snap: true, enable_vertex_snap_at_upscale: true })).toEqual({ vertex_snap_mode: 'upscale-res' });
     });
 });
 
