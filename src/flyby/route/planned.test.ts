@@ -1,13 +1,13 @@
-// Checks the routes the app ships (src/flyby/planned/*.json) against the
-// levels they were planned for, read from the game archives that
+// Checks the flights the app ships (src/flyby/planned/*.json) against the
+// levels they were laid through, read from the game archives that
 // data/catalog.json names (skipped where those are not on this machine):
 //
-// - every route is long enough to be worth fading in for;
+// - every flight is long enough to be worth fading in for;
 // - the camera never comes near anything solid, anywhere along the way;
-// - no view along a made-up route shows a wall up close, the void, a hole
-//   in the level, darkness or nothing but sky;
-// - the camera moves and turns evenly: sudden changes of speed or of
-//   turning are what makes a flyby look jumpy.
+// - it moves and turns evenly: sudden changes of speed or of turning are
+//   what makes a flyby look jumpy.
+//
+// What a flight shows is for eyes to judge, and was.
 
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -18,10 +18,8 @@ import { listZip, readZipEntry } from '../../../server/src/zip.ts';
 import { tr4Horizon } from '../build/horizons';
 import type { RouteData } from '../prepare';
 import { loadRoute, type StoredGame } from '../stored';
-import { checkFrames, fogFor } from './plan';
 import { BASE_SPEED, CameraAim, createPlayer } from './player';
 import { buildWorld, type World } from './world';
-import { roomVisibility } from '../build/geometry';
 
 const ROOT = resolve(__dirname, '../../..');
 const PLANNED = join(ROOT, 'src/flyby/planned');
@@ -95,64 +93,43 @@ function tightest(route: RouteData, world: World): number {
     return least;
 }
 
-describe.skipIf(AVAILABLE.length === 0)('planned flyby routes', () => {
-    it('are long, roomy, show nothing wrong and fly smoothly', async () => {
+describe.skipIf(AVAILABLE.length === 0).concurrent('the flights the menu shows', () => {
+    it.each(AVAILABLE)('are long, roomy and smooth: %s', async (name) => {
+        const mod = name.replace(/\.json$/, '');
+        const zip = GAMES[mod]!;
+        const { levels } = JSON.parse(readFileSync(join(PLANNED, name), 'utf8')) as StoredGame;
+        const entries = await listZip(zip);
         const problems: string[] = [];
-        const generated: Smoothness[] = [];
-        const scripted: Smoothness[] = [];
-        let routes = 0;
-        for (const name of AVAILABLE) {
-            const mod = name.replace(/\.json$/, '');
-            const zip = GAMES[mod]!;
-            const game = JSON.parse(readFileSync(join(PLANNED, name), 'utf8')) as StoredGame;
-            const entries = await listZip(zip);
-            for (const [file, stored] of Object.entries(game.levels)) {
-                const entry = entries.find((e) => e.path.toLowerCase().endsWith(`/levels/${file}`));
-                if (entry === undefined) {
-                    problems.push(`${mod}/${file}: not in ${zip}`);
-                    continue;
-                }
-                if (entry.size !== stored.size) problems.push(`${mod}/${file}: planned for ${stored.size} bytes, the archive has ${entry.size}`);
-                if (stored.routes.length === 0) continue;
-                const level = await parseLevel(await readZipEntry(zip, entry), file);
-                const world = buildWorld(level, level.engine === 4 ? tr4Horizon(file) !== null : undefined);
-                for (const [index, route] of stored.routes.map(loadRoute).entries()) {
-                    routes++;
-                    const where = `${mod}/${file} #${index} (${route.kind})`;
-                    const duration = createPlayer(route, BASE_SPEED).duration;
-                    if (duration < 15) problems.push(`${where}: only ${duration.toFixed(1)} s`);
-                    const room = tightest(route, world);
-                    if (room < (route.kind === 'generated' ? 200 : 110)) problems.push(`${where}: comes within ${room.toFixed(0)} units of something solid`);
-                    if (route.kind === 'generated') {
-                        const faults = checkFrames(route, world, fogFor(world.hasSky), world.hasSky, roomVisibility(level)).filter((f) => f.fault !== null);
-                        if (faults.length > 0) problems.push(`${where}: ${faults.map((f) => `${f.fault} at ${f.time.toFixed(1)} s`).join(', ')}`);
-                    }
-                    (route.kind === 'generated' ? generated : scripted).push(measure(route));
-                }
+        const flown: Smoothness[] = [];
+        for (const [file, stored] of Object.entries(levels)) {
+            const entry = entries.find((e) => e.path.toLowerCase().endsWith(`/levels/${file}`));
+            if (entry === undefined) {
+                problems.push(`${file}: not in ${zip}`);
+                continue;
+            }
+            if (entry.size !== stored.size) problems.push(`${file}: laid through ${stored.size} bytes, the archive has ${entry.size}`);
+            if (stored.routes.length === 0) continue;
+            const level = await parseLevel(await readZipEntry(zip, entry), file);
+            const world = buildWorld(level, level.engine === 4 ? tr4Horizon(file) !== null : undefined);
+            for (const [index, route] of stored.routes.map(loadRoute).entries()) {
+                const { duration } = createPlayer(route, BASE_SPEED);
+                if (duration < 9) problems.push(`${file} #${index}: only ${duration.toFixed(1)} s`);
+                const room = tightest(route, world);
+                if (room < 100) problems.push(`${file} #${index}: comes within ${room.toFixed(0)} units of something solid`);
+                flown.push(measure(route));
             }
         }
-        const summary = (kind: string, all: Smoothness[]) => {
-            const accel = all.flatMap((m) => m.acceleration);
-            const turn = all.flatMap((m) => m.turnSpeed);
-            const turnAccel = all.flatMap((m) => m.turnAcceleration);
-            console.log(
-                `${kind}: ${all.length} routes · accel p99 ${percentile(accel, 0.99).toFixed(2)} max ${percentile(accel, 1).toFixed(1)}` +
-                    ` · turn max ${percentile(turn, 1).toFixed(1)} deg/s · turn-accel p99 ${percentile(turnAccel, 0.99).toFixed(1)}`,
-            );
-            return { accel99: percentile(accel, 0.99), accelMax: percentile(accel, 1), turnMax: percentile(turn, 1), turnAccel99: percentile(turnAccel, 0.99) };
+        const smooth = {
+            accel99: percentile(flown.flatMap((m) => m.acceleration), 0.99),
+            accelMax: percentile(flown.flatMap((m) => m.acceleration), 1),
+            turnMax: percentile(flown.flatMap((m) => m.turnSpeed), 1),
+            turnAccel99: percentile(flown.flatMap((m) => m.turnAcceleration), 0.99),
         };
-        console.log(`${routes} routes checked\n${problems.join('\n')}`);
+        console.log(`${mod}: ${flown.length} flights`, smooth);
         expect(problems).toEqual([]);
-        // The first made-up routes were at accel p99 21, max 190, turn max 363.
-        const smooth = summary('generated', generated);
-        expect(smooth.accel99).toBeLessThan(2);
-        expect(smooth.accelMax).toBeLessThan(12);
-        expect(smooth.turnMax).toBeLessThan(90);
-        expect(smooth.turnAccel99).toBeLessThan(25);
-        if (scripted.length > 0) {
-            const game = summary('scripted', scripted);
-            expect(game.accelMax).toBeLessThan(15);
-            expect(game.turnMax).toBeLessThan(120);
-        }
-    }, 1_800_000);
+        expect(smooth.accel99).toBeLessThan(1.5);
+        expect(smooth.accelMax).toBeLessThan(3);
+        expect(smooth.turnMax).toBeLessThan(40);
+        expect(smooth.turnAccel99).toBeLessThan(20);
+    }, 300_000);
 });

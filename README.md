@@ -31,7 +31,25 @@ menu, store sign-in and offline support.
   only hands it the time. Somebody who asks for less motion gets the level
   standing still. What stands in the rooms has the light of its corners and the
   one it was placed in put together as each game does (`build/light.ts`).
-- **The flybys are planned to show each level off** (`src/flyby/route/plan.ts`):
+- **Every flyby of the official games is laid by hand** (`scripts/flights/`):
+  a few points chosen while looking at the level, what the camera looks at
+  from each, and how fast it goes on from there. `node scripts/lay-flybys.mjs`
+  lays a soft way through them, round walls and wide of everything solid,
+  slower in narrow rooms and round corners, and never turning faster than 34
+  degrees a second, and writes it to `src/flyby/planned/`, which ships with
+  the app. Each flight leads to something players remember of its level, and
+  a level with nothing to show has none and is skipped.
+  `src/flyby/route/planned.test.ts` flies every one against its level for
+  room and jolts.
+- **The menu shows one flight after another** (`src/flyby/show.ts`), each
+  through another level of the same game, so that its music plays on. The
+  next level is read during the last seconds of a flight. All flights of a
+  game are shown before one comes again, in a new order each time
+  (`order.ts`), and the next visit goes on where this one ended.
+- **Nobody stands about in them** (`src/flyby/build/objects.ts`): creatures,
+  people, save crystals and things to pick up are left out, by the kinds of
+  object of each game. Doors, statues, traps, vehicles and the dead stay.
+- **A level file that differs is planned on the spot** (`src/flyby/route/plan.ts`):
   long, slow tours over the places Lara can reach (`reach.ts`: a flood from
   her start and every trigger she sets off, by walking, climbing, ladders,
   jumps, swimming and drops), at about her own camera's height, through the
@@ -44,12 +62,7 @@ menu, store sign-in and offline support.
   cull from there): a wall up close or filling the view, grazing a wall,
   darkness, nothing but sky, the void past the edge of the level or a hole
   in it, a stall or a whip-pan; the tour is cut to its good stretches.
-  TR4's own flyby paths are checked the same way. The official levels'
-  routes are planned ahead (`node scripts/plan-flybys.mjs`, into
-  `src/flyby/planned/`) and ship with the app; a file that differs is
-  planned on the spot, and a level with nothing worth showing is skipped.
-  `src/flyby/route/planned.test.ts` flies every shipped route against its
-  level for room, faults and jolts.
+  TR4's own flyby paths are checked the same way.
 - **A ring of artifacts** stands for the games, each an object from the game
   itself, cut out of its level files by the server: Tomb Raider's Scion, the
   Dagger of Xian, the Infada Stone, an ankh from The Last Revelation, a
