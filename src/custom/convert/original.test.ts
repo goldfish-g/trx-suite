@@ -527,6 +527,9 @@ describe('the picture its own program shows when it starts', () => {
             .toEqual({ event: { type: 'display_picture', path: 'legal.pcx', display_time: 3, legal: true }, data: OWN });
         expect(await start(3, { 'My game/tomb3.exe': TOMB3, 'My game/Pix/Legal.bmp': OWN }))
             .toEqual({ event: { type: 'display_picture', path: 'legal.bmp', display_time: 5, legal: true }, data: OWN });
+        // The program of Tomb Raider I adds the ending itself.
+        expect(await start(1, { 'My game/tombati.exe': text('data\\titleh', 'data\\eidospc', ''), 'My game/data/EIDOSPC.PCX': OWN }))
+            .toEqual({ event: { type: 'display_picture', path: 'eidospc.pcx', display_time: 1, legal: true }, data: OWN });
     });
 
     it('is the one TR2Main takes for a 16:9 window', async () => {
@@ -597,6 +600,15 @@ describe('the pictures of the builder behind the title menu and while a level lo
         expect((await keep(2, { 'My game/Tomb2.exe': TOMB2, 'My game/data/title.pcx': ORIGINAL })).flow.main_menu_picture).toBe('title_eu.webp');
         // What TR2Main shows in place of the builder's stays there as well.
         expect((await keep(2, { 'My game/Tomb2.exe': TOMB2, 'My game/TR2Main.dll': TR2MAIN, 'My game/data/title.pcx': OWN, 'My game/pix/title.png': ORIGINAL })).flow.main_menu_picture).toBe('title_eu.webp');
+    });
+
+    it('take the place of the original title in Tomb Raider I (TRCustoms 3207, 3223, 3246, 3257, 3316, 3381, 3591)', async () => {
+        const program = { 'My game/tombati.exe': text('data\\titleh', 'data\\eidospc', '') };
+        const { flow, images } = await keep(1, { ...program, 'My game/DATA/TITLEH.PCX': OWN });
+        expect(flow.main_menu_picture).toBe('titleh.pcx');
+        expect(images).toEqual({ 'titleh.pcx': OWN });
+        expect((await keep(1, { ...program, 'My game/data/titleh.pcx': ORIGINAL })).flow.main_menu_picture).toBe('title_eu.webp');
+        expect((await keep(1, { ...program, 'My game/data/titleh.pcx': OWN, 'My game/gameflow.json5': OTHER })).flow.main_menu_picture).toBe('title_eu.webp');
     });
 
     it('show for each shape of screen the builder drew one for, and win over an original in another', async () => {
