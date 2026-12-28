@@ -150,7 +150,11 @@ const TRX_STARTS_WITH: Readonly<Record<string, readonly unknown[]>> = {
 const OF_THE_SCREEN: readonly string[] = ['aspect_mode', 'enable_vsync'];
 
 /** Settings that say one thing together: where one of them is the player's, all of them are. */
-const TOGETHER: readonly (readonly string[])[] = [['fog_start', 'fog_end']];
+const TOGETHER: readonly (readonly string[])[] = [
+    ['fog_start', 'fog_end'],
+    // A level turns up the volume over all others where it turns down the others, so a player who turned any down keeps them all.
+    ['master_volume', 'sound_volume', 'music_volume', 'ambient_volume', 'cutscene_volume', 'fmv_volume'],
+];
 
 /** What an earlier conversion had in a setting's place, before the converter knew the level's own program. */
 const STOOD_BEFORE: Readonly<Record<string, unknown>> = { lighting_contrast: 'low' };
@@ -169,6 +173,16 @@ function sameSetting(a: unknown, b: unknown): boolean {
     if (typeof a === 'number' && typeof b === 'number') return Math.abs(a - b) < 1e-4;
     if (typeof a === 'string' && typeof b === 'string') return a.toLowerCase() === b.toLowerCase();
     return JSON.stringify(a) === JSON.stringify(b);
+}
+
+/**
+ * Whether TRX could not read what an earlier conversion passed on the way an
+ * older TRX wrote it, a volume from 0 to 10 or a number for a word, and wrote
+ * what it usually starts with instead. That is not a choice of the player's.
+ */
+function wentUnread(key: string, laid: unknown, usual: unknown): boolean {
+    if (usual === undefined) return false;
+    return typeof laid !== typeof usual || (typeof laid === 'number' && laid > 1 && key.endsWith('_volume'));
 }
 
 /**
@@ -227,7 +241,10 @@ export function withStartingSettings(text: string | null, starting: string, lang
         if (!(key in current)) return false;
         // Never fewer places to save in than there were: what is in them would be gone from the list.
         if (key === 'maximum_save_slots' && Number(current[key]) > Number(laid[key])) return true;
-        if (before !== null && key in before) return !sameSetting(before[key], current[key]);
+        if (before !== null && key in before) {
+            if (sameSetting(before[key], current[key])) return false;
+            return !(wentUnread(key, before[key], usual[key]) && sameSetting(usual[key], current[key]));
+        }
         const own = TRX_STARTS_WITH[key];
         if (own !== undefined) return !own.some((start) => sameSetting(start, current[key]));
         // After earlier ones that are not known, it may be the player's.
