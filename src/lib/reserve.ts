@@ -29,7 +29,7 @@ function ask(request: FillerRequest): Promise<FillerAnswer> {
 }
 
 /**
- * Makes the file isThereRoom() writes, empty, while there is room for one.
+ * Makes the file lookForRoom() writes, empty, while there is room for one.
  * Chromium cannot make it on a device without a byte left, and trying can
  * cost everything: when the browser was killed right after, 6 times of 52 the
  * next start lost every database. With the file there before, none of 40.
@@ -62,11 +62,6 @@ function wasRoomFileThere(): boolean {
     }
 }
 
-/** Takes a file out of reach for a full device again, for a write failed where that one was taken for room. */
-export function doubtRoom(): void {
-    noteRoomFile(false);
-}
-
 /** Whether that made any room. */
 export async function giveUpReserve(): Promise<boolean> {
     const { bytes } = await ask({ file: RESERVE_FILE, bytes: 0 });
@@ -77,13 +72,14 @@ export async function giveUpReserve(): Promise<boolean> {
 /**
  * Whether the device has this much room, as far as the browser lets anyone
  * know. Once Chromium has cleared the whole site for want of room, it refuses
- * the site's files until it is started again. The file was there, so that is
- * what happened, and nothing is left that a write could harm: go on. Started
- * again on a device that is still full, it refuses them as well: then the
- * write fails, and whoever tried says so (doubtRoom).
+ * the site's files until it is started again, and started on a device that is
+ * still full, for that session too. The file was there before, so that is
+ * what happened, and nothing is left that a write could harm: only one can
+ * tell whether there is room ("assumed").
  */
-export async function isThereRoom(bytes: number): Promise<boolean> {
+export async function lookForRoom(bytes: number): Promise<'yes' | 'no' | 'assumed'> {
     const { full, outOfReach, error } = await ask({ file: ROOM_FILE, bytes });
     if (error !== undefined) console.warn('[storage] looked for room:', error);
-    return full !== true || (outOfReach === true && wasRoomFileThere());
+    if (full !== true) return 'yes';
+    return outOfReach === true && wasRoomFileThere() ? 'assumed' : 'no';
 }
