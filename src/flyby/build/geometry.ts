@@ -13,6 +13,7 @@ import { Matrix4, Vector3 } from 'three';
 import { poseMoveable as pose } from '../../../shared/level/pose.ts';
 import type { Face, Level, Mesh, MoveableDef, ObjectTexture, Room, Shade } from '../../../shared/level/types.ts';
 import type { Horizon } from './horizons';
+import { cornerLight, lightSwing } from './light';
 import { ROOM_LIGHT_FLICKER, ROOM_LIGHT_PULSE, ROOM_OPEN, ROOM_WATER } from '../../../shared/level/types.ts';
 import { ATTRIBUTE_FIXED, causticWave, findLamps, lampAt, MovingTextures, packFlags, roomWave, STILL, textureCorners, type Lamp, type Wave } from './live';
 
@@ -190,30 +191,39 @@ function toThree(x: number, y: number, z: number, out = new Vector3()): Vector3 
     return out.set(x * UNIT, -y * UNIT, -z * UNIT);
 }
 
-function darknessShade(darkness: number): Shade {
-    const value = Math.max(0, Math.min(2, (8192 - (darkness & 0x1fff)) / 4096));
-    return [value, value, value];
+/** The light a thing is placed in, and in TR2 how it changes with its room's. */
+interface Placed {
+    shade: Shade | null;
+    mode?: number;
+    strength?: number;
 }
 
-/** Adds a mesh placed by `matrix`, lit by its own shades or by `shade` and a fixed light. */
-function addMesh(builder: ChunkBuilder, mesh: Mesh, matrix: Matrix4, shade: Shade, engine: number): void {
+/** What the file says of a placed thing's light, in a room whose light may change. */
+function placedLight(thing: { shade: Shade | null; dims: number }, room: Room | undefined): Placed {
+    const mode = room !== undefined && thing.dims !== 0 ? changingLight(room) : 0;
+    return mode === 0 ? { shade: thing.shade } : { shade: thing.shade, mode, strength: lightSwing(thing.dims) };
+}
+
+/** Adds a mesh put somewhere by `matrix`: its corners' own light goes with the one it is placed in; without either, `around` and a fixed light do. */
+function addMesh(builder: ChunkBuilder, mesh: Mesh, matrix: Matrix4, placed: Placed, around: Shade, engine: number): void {
     if (mesh.empty) return;
     const normalMatrix = new Matrix4().extractRotation(matrix);
     const points = mesh.vertices.map((v) => toThree(v.x, v.y, v.z).applyMatrix4(matrix));
     const shades: Shade[] = mesh.vertices.map((_, i) => {
         const own = mesh.shades?.[i];
-        if (own !== undefined) return darknessShade(own);
+        if (own !== undefined) return cornerLight(own, placed.shade, engine);
         const n = mesh.normals?.[i];
-        if (n === undefined) return shade;
+        if (n === undefined) return around;
         const normal = toThree(n.x, n.y, n.z).applyMatrix4(normalMatrix).normalize();
         const light = 0.7 + 0.45 * Math.max(0, normal.dot(LIGHT_DIRECTION));
-        return [shade[0] * light, shade[1] * light, shade[2] * light];
+        return [around[0] * light, around[1] * light, around[2] * light];
     });
+    const changes = mesh.shades !== null && placed.mode !== undefined ? { mode: placed.mode, strength: placed.strength } : {};
     // TR1 and TR2 let the light under water play over the things in it too.
     const caustics = engine <= 2 && builder.water;
     const corner = (vertex: number): Corner => {
         const p = points[vertex] ?? points[0]!;
-        return { p, shade: shades[vertex] ?? shade, ...(caustics ? { wave: causticWave(p.x / UNIT, -p.y / UNIT, -p.z / UNIT) } : {}) };
+        return { p, shade: shades[vertex] ?? around, ...changes, ...(caustics ? { wave: causticWave(p.x / UNIT, -p.y / UNIT, -p.z / UNIT) } : {}) };
     };
     for (const face of [...mesh.quads, ...mesh.triangles]) {
         builder.face(face, corner, engine === 4 && (face.effects & 1) !== 0);
@@ -230,6 +240,11 @@ function yawMatrix(x: number, y: number, z: number, angle: number): Matrix4 {
     return new Matrix4().setPosition(toThree(x, y, z)).multiply(rotation);
 }
 
+/** How TR2 changes a room's light (ROOM_LIGHT_FLICKER or ROOM_LIGHT_PULSE), or 0. */
+function changingLight(room: Room): number {
+    return room.lightMode === ROOM_LIGHT_FLICKER || room.lightMode === ROOM_LIGHT_PULSE ? room.lightMode : 0;
+}
+
 /** The height of a water room's surface, whose corners keep still so that the shore above meets them, or null under more water. */
 function surfaceOf(level: Level, room: Room): number | null {
     const above = new Set(room.sectors.map((sector) => sector.roomAbove).filter((index) => index !== NO_ROOM));
@@ -241,13 +256,13 @@ function addRoom(level: Level, room: Room, builder: ChunkBuilder): void {
     const points = room.vertices.map((v) => toThree(v.x, v.y, v.z));
     const early = level.engine <= 2;
     const surface = builder.water && level.engine <= 3 ? surfaceOf(level, room) : null;
-    const changing = level.engine === 2 && (room.lightMode === ROOM_LIGHT_FLICKER || room.lightMode === ROOM_LIGHT_PULSE);
+    const mode = level.engine === 2 ? changingLight(room) : 0;
     const corners = room.vertices.map((v, i): Corner => ({
         p: points[i]!,
         shade: v.shade,
         wave: early ? (builder.water ? causticWave(v.x, v.y, v.z) : STILL) : roomWave(level.engine, v.attributes, room.waterScheme, v.x, v.y, v.z),
         wavers: builder.water && level.engine <= 3 && (v.attributes & ATTRIBUTE_FIXED) === 0 && v.y !== surface,
-        ...(changing ? { mode: room.lightMode, strength: v.attributes & 31 } : {}),
+        ...(mode !== 0 ? { mode, strength: v.attributes & 31 } : {}),
     }));
     const corner = (vertex: number) => corners[vertex] ?? corners[0]!;
     for (const face of [...room.quads, ...room.triangles]) builder.face(face, corner, false);
@@ -256,7 +271,7 @@ function addRoom(level: Level, room: Room, builder: ChunkBuilder): void {
         const def = level.statics.get(placed.objectId);
         const mesh = def === undefined ? undefined : level.meshes[def.mesh];
         if (mesh === undefined) continue;
-        addMesh(builder, mesh, yawMatrix(placed.x, placed.y, placed.z, placed.rotation), placed.shade, level.engine);
+        addMesh(builder, mesh, yawMatrix(placed.x, placed.y, placed.z, placed.rotation), placedLight(placed, room), placed.shade, level.engine);
     }
 }
 
@@ -312,10 +327,11 @@ function addItems(level: Level, builders: Map<number, ChunkBuilder>): void {
         const meshes = Array.from({ length: def.meshCount }, (_, i) => level.meshes[def.firstMesh + i]);
         if (meshes.every((mesh) => mesh === undefined || mesh.empty || (level.engine >= 3 && isMarker(mesh)))) continue;
         const room = level.rooms[item.room];
-        const shade = room === undefined ? [1, 1, 1] as const : localShade(room, item.x, item.y, item.z);
+        const around = room === undefined ? [1, 1, 1] as const : localShade(room, item.x, item.y, item.z);
+        const placed = placedLight(item, room);
         const matrices = poseMoveable(level, def, yawMatrix(item.x, item.y, item.z, item.angle));
         meshes.forEach((mesh, i) => {
-            if (mesh !== undefined) addMesh(builder, mesh, matrices[i]!, shade, level.engine);
+            if (mesh !== undefined) addMesh(builder, mesh, matrices[i]!, placed, around, level.engine);
         });
     }
 }

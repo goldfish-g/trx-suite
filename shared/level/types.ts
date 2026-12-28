@@ -53,7 +53,10 @@ export interface RoomStatic {
     z: number;
     /** 0..65535 for a full turn about the vertical axis. */
     rotation: number;
+    /** The light it is placed in, which goes together with its corners' own (src/flyby/build/light.ts). */
     shade: Shade;
+    /** TR2: how much darker it is, in the file's steps, when its room's changing light is at its end; below 0 brighter. */
+    dims: number;
     objectId: number;
 }
 
@@ -139,7 +142,10 @@ export interface Item {
     y: number;
     z: number;
     angle: number;
+    /** The light it is placed in, as RoomStatic has it, or null if the room lights it. */
     shade: Shade | null;
+    /** As RoomStatic has it. */
+    dims: number;
     flags: number;
 }
 
