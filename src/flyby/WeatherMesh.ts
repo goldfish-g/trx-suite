@@ -108,10 +108,20 @@ export class WeatherMesh {
         const drops = this.drops.array as Float32Array;
         const shape = this.shape.array as Float32Array;
         const rain = this.weather.kind === 'rain';
-        this.geometry.instanceCount = this.weather.each(part, (drop, i) => {
-            drops.set([drop.x * UNIT, -drop.y * UNIT, -drop.z * UNIT, drop.light], i * 4);
-            if (rain) shape.set([drop.dx * UNIT, -drop.dy * UNIT, -drop.dz * UNIT], i * 3);
-            else shape[i] = drop.size * UNIT;
+        let i = 0;
+        let j = 0;
+        this.geometry.instanceCount = this.weather.each(part, (drop) => {
+            drops[i++] = drop.x * UNIT;
+            drops[i++] = -drop.y * UNIT;
+            drops[i++] = -drop.z * UNIT;
+            drops[i++] = drop.light;
+            if (rain) {
+                shape[j++] = drop.dx * UNIT;
+                shape[j++] = -drop.dy * UNIT;
+                shape[j++] = -drop.dz * UNIT;
+            } else {
+                shape[j++] = drop.size * UNIT;
+            }
         });
         this.drops.needsUpdate = true;
         this.shape.needsUpdate = true;

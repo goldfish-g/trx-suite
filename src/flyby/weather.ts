@@ -233,7 +233,7 @@ export class Weather {
     }
 
     /** Hands over everything that falls, `part` of the way from the last frame to this one. */
-    each(part: number, take: (drop: Drop, index: number) => void): number {
+    each(part: number, take: (drop: Drop) => void): number {
         const d = this.drops;
         const drop: Drop = { x: 0, y: 0, z: 0, light: 1, size: 0, dx: 0, dy: 0, dz: 0 };
         let count = 0;
@@ -254,7 +254,8 @@ export class Weather {
                 drop.size = Math.floor(d[at + N.VY]! / 8) * FLAKE;
                 drop.light = ((young < 7 ? young : Math.min(life, 15)) * 8) / 255;
             }
-            take(drop, count++);
+            take(drop);
+            count++;
         }
         return count;
     }
