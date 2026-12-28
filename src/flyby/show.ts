@@ -17,6 +17,11 @@ import { levelWeather } from './weather';
 const SHOWN_KEY = 'trx-suite:flybys-shown';
 /** Levels of a game tried before it is given up. */
 const TRIES = 8;
+/**
+ * The level of players without own games, which has a few flights for them. In
+ * a whole game they count as one, so that it comes no more often than others.
+ */
+const MANOR = 'tr3/house.tr2';
 /** The music of a game goes out with its last picture. */
 const MUSIC_FADE_SECONDS = 2.8;
 
@@ -49,8 +54,15 @@ async function flightsOf(game: FlybyGame): Promise<Flight[]> {
     const counts = await Promise.all(game.levels.map((level) => plannedCount(level.mod, level.fileName).catch(() => null)));
     return game.levels.flatMap(({ key }, i): Flight[] => {
         const count = counts[i]!;
-        return count === null ? [{ level: key, index: null }] : Array.from({ length: count }, (_, index) => ({ level: key, index }));
+        return count === null || (key.toLowerCase() === MANOR && game.levels.length > 1) ? [{ level: key, index: null }] : Array.from({ length: count }, (_, index) => ({ level: key, index }));
     });
+}
+
+/** Any of a level's flights; the first where they are only planned when it is read. */
+async function anyOf(game: FlybyGame, key: string): Promise<number> {
+    const { mod, fileName } = game.levels.find((level) => level.key === key)!;
+    const count = await plannedCount(mod, fileName).catch(() => null);
+    return Math.floor(Math.random() * (count ?? 1));
 }
 
 export interface ShowOptions {
@@ -110,7 +122,7 @@ export class FlybyShow {
         while (failed.size < TRIES && !this.stopped) {
             const flight = nextFlight(all.filter(({ level }) => !failed.has(level)), recall());
             if (flight === null) return null;
-            const index = flight.index ?? 0;
+            const index = flight.index ?? (await anyOf(game, flight.level));
             const next = (theme: MenuTheme | null, fly: () => void): Next => ({
                 theme,
                 begin: () => {
