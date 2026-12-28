@@ -300,9 +300,10 @@ async function run(record: GameDataRecord, input: ImportInput, signal: AbortSign
         await discardPartial(resumeKey(id));
         // Fetching one again is no new install.
         if (record.replacing === undefined) reportInstall(record);
-        await askToKeepStorage();
         // A custom level for the cloud to list, or a game whose profiles the cloud keeps.
         requestCloudSync();
+        // Firefox asks the player, who may take their time or never answer: nothing waits for it.
+        void askToKeepStorage();
     } catch (error) {
         if (signal.aborted) return;
         console.error(`[imports] ${record.name}:`, error);

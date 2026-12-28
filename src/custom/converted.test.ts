@@ -6,7 +6,7 @@ import { gainsFromConverting } from './converted';
 vi.mock('ten-converter/changes', () => ({ gainsFrom: (version?: string, traits?: { documents: boolean }) => version === '1.0.0' && traits?.documents !== false }));
 
 const ten = (convertedWith: string, documents: boolean) => ({ engineKind: 'ten', convertedWith, traits: { levels: [], shaders: false, videos: [], documents } }) as unknown as GameDataRecord;
-const trx = (convertedWith: string, convert = true) => ({ convert, convertedWith }) as GameDataRecord;
+const trx = (convertedWith: string, convert = true) => ({ convert, convertedWith, status: 'ready', source: { kind: 'upload' } }) as GameDataRecord;
 
 describe('a new conversion', () => {
     it("is offered for TombEngine's games that gain from it, whatever TRX's converter does", () => {

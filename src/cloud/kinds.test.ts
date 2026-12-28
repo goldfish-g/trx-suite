@@ -178,7 +178,7 @@ describe('the cloud sync', () => {
         const cloud = fakeCloud({ fail: (path, method) => (method === 'PUT' && path.includes('/saves/ten-jade-0001/') ? [413, 'cloud_full'] : undefined) });
         const { syncCloudNow, useCloud } = await device(cloud);
         await syncCloudNow();
-        expect(useCloud.getState()).toMatchObject({ status: 'full', error: null });
+        expect(useCloud.getState()).toMatchObject({ status: 'error', error: 'No such thing here.' });
         expect(slots(cloud.places.ten!.profiles.get('ten-jade-0002')!.saves[JADE])).toEqual(['saves/savegame.0']);
         expect(slots(cloud.places.trx!.profiles.get('lara-0001')!.saves.tr2)).toEqual(['saves/savegame.0']);
         expect(storages[`/profiles/ten-jade-0001/${JADE}`]).toHaveLength(1);
@@ -248,7 +248,7 @@ describe('the cloud sync', () => {
             await syncCloudNow();
             expect(here()).toEqual(all);
             expect(there(cloud)).toEqual(all.slice(0, 2));
-            expect(useCloud.getState().status).toBe('full');
+            expect(useCloud.getState().status).toBe('error');
             full = false;
             await syncCloudNow();
             expect(there(cloud)).toEqual(all);

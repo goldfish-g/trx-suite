@@ -3,8 +3,9 @@
 // record. So the profiles are given to that one, by the name their game has
 // on every device, as the cloud does (cloud/sync.ts).
 
-import { isOf } from '../games/kinds';
 import type { EngineKind } from '../../shared/kinds.ts';
+import { gameFor } from '../gamedata/copies';
+import { isOf } from '../games/kinds';
 import { announceLibraryChange, requestCloudSync } from '../lib/changes';
 import { getDb, getTenDb } from '../lib/db';
 
@@ -35,7 +36,7 @@ async function reuniteIn(kind: EngineKind): Promise<boolean> {
         if (!isOf(kind, profile) || here.has(profile.gamedataId)) continue;
         // Profiles from before the cloud do not name their game; an official one's is the mod they play.
         const title = profile.title ?? profile.mod;
-        const record = records.find((candidate) => candidate.status === 'ready' && candidate.mod === title);
+        const record = gameFor(title, records);
         if (record === undefined) continue;
         await tx.objectStore('profiles').put({ ...profile, gamedataId: record.id, title });
         changed = true;

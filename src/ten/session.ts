@@ -168,7 +168,7 @@ export async function runTenSession({ profile, resume, canvas, signal, onStage, 
                 if (profile.saved !== true) void updateProfile(profile.id, { saved: true });
             },
             onKept: pushing.soon,
-            makeRoom: () => makeRoom(`/ten-engines/${loaded.version}/`),
+            makeRoom: () => makeRoom([new URL(`/ten-engines/${loaded.version}/`, location.href).href]),
             onSaveNews,
         });
         await files.placeStart(signal, (done, total) => onStage({ kind: 'files', done, total }));

@@ -20,6 +20,7 @@ import { loadEngine } from './load';
 import { prepareStartSettings } from './settings';
 import { EngineStoppedError } from './stopped';
 import type { TrxEngine } from './types';
+import { engineAddresses } from './versions';
 import { followViewport } from './viewport';
 
 /** How many of the engine's last lines of output a session keeps, to tell why it stopped. */
@@ -218,7 +219,7 @@ export async function runSession(options: SessionOptions): Promise<number> {
             }
         },
         onFlushed: pushing.soon,
-        makeRoom: () => makeRoom(`/engines/${engineVersion}/`),
+        makeRoom: () => makeRoom(engineAddresses(engineVersion)),
         onSaveNews,
     });
     engine = await loaded.createTRX({

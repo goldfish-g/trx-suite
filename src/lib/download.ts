@@ -162,6 +162,7 @@ export async function download(url: string, options: DownloadOptions = {}): Prom
     let total = options.expectedSize ?? null;
     let pending: Uint8Array[] = [];
     let pendingBytes = 0;
+    let keeping = resumeKey !== undefined;
 
     if (resumeKey !== undefined) {
         const kept = await loadPartial(resumeKey, url);
@@ -178,29 +179,26 @@ export async function download(url: string, options: DownloadOptions = {}): Prom
     }
 
     const keepPending = async () => {
-        if (pendingBytes > 0) {
-            parts.push(new Blob(pending as BlobPart[]));
-            pending = [];
-            pendingBytes = 0;
-            if (resumeKey !== undefined) {
-                const db = await dbOf(resumeKey);
-                const index = parts.length - 1;
-                const tx = db.transaction(['partials', 'partialParts'], 'readwrite');
-                await tx.objectStore('partialParts').put({
-                    key: resumeKey,
-                    index,
-                    blob: parts[index]!,
-                });
-                await tx.objectStore('partials').put({
-                    key: resumeKey,
-                    url,
-                    total,
-                    received,
-                    partCount: parts.length,
-                });
-                await tx.done;
-                if (onDisk) parts[index] = (await db.get('partialParts', [resumeKey, index]))?.blob ?? parts[index]!;
-            }
+        if (pendingBytes === 0) return;
+        const blob = new Blob(pending as BlobPart[]);
+        const index = parts.push(blob) - 1;
+        pending = [];
+        pendingBytes = 0;
+        if (!keeping || resumeKey === undefined) return;
+        try {
+            const db = await dbOf(resumeKey);
+            const tx = db.transaction(['partials', 'partialParts'], 'readwrite');
+            await Promise.all([
+                tx.objectStore('partialParts').put({ key: resumeKey, index, blob }),
+                tx.objectStore('partials').put({ key: resumeKey, url, total, received, partCount: parts.length }),
+                tx.done,
+            ]);
+            if (onDisk) parts[index] = (await db.get('partialParts', [resumeKey, index]))?.blob ?? blob;
+        } catch (error) {
+            if (options.needsRoom === true || !isNoRoom(error)) throw error;
+            // The rest stays in memory, and only what is kept so far spares the next download anything.
+            keeping = false;
+            console.warn(`[download] no room to keep what arrives of ${url}:`, error);
         }
     };
 
@@ -214,6 +212,8 @@ export async function download(url: string, options: DownloadOptions = {}): Prom
 
     // Runs one request, and returns once every byte has arrived.
     const attempt = async (): Promise<void> => {
+        // Only keeping the last of it had failed.
+        if (received > 0 && received === total) return;
         const guard = new AbortController();
         const abort = () => guard.abort(signal?.reason);
         signal?.addEventListener('abort', abort, { once: true });

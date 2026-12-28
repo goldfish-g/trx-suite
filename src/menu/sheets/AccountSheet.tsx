@@ -174,8 +174,6 @@ function cloudStatusLine(status: ReturnType<typeof useCloud.getState>['status'],
             return 'Offline. Your saves sync once the connection is back.';
         case 'error':
             return `The last sync failed: ${error ?? 'something went wrong'}`;
-        case 'full':
-            return 'Cloud is full. New saves stay on this device only.';
         default:
             return lastSyncAt === null ? 'Not synced yet' : `Synced ${formatWhen(lastSyncAt)}`;
     }
@@ -190,7 +188,7 @@ function CloudSection() {
     const online = useAccount((state) => state.online);
     const titles = useMemo(() => (index === null ? [] : cloudTitles(index)), [index]);
     const line = cloudStatusLine(status, lastSyncAt, error);
-    const trouble = status === 'error' || status === 'full';
+    const trouble = status === 'error';
     const used = index === null ? null : `${formatBytes(index.usage.bytes)} of ${formatBytes(index.usage.limitBytes)} used`;
 
     return (

@@ -23,6 +23,7 @@ import type { CloudFile, CloudIndex, CloudLevel, CloudLevelSource, CloudProfile,
 import { ENGINE_KINDS, type EngineKind } from '../../shared/kinds.ts';
 import { refreshAccount, serverOutOfReach, useAccount } from '../account/store';
 import { loadEngineVersions } from '../engine/versions';
+import { gameFor } from '../gamedata/copies';
 import { getGameData, listLevelInfo, listTenGameData, listTrxGameData } from '../gamedata/store';
 import type { GameDataRecord } from '../gamedata/types';
 import { isOf } from '../games/kinds';
@@ -53,7 +54,7 @@ import { mergeSaves, type FileList } from './merge';
 import type { CloudSavesBase } from './types';
 
 /** full: synced, but for saves the account has no room for. */
-export type CloudStatus = 'off' | 'idle' | 'syncing' | 'synced' | 'full' | 'offline' | 'error';
+export type CloudStatus = 'off' | 'idle' | 'syncing' | 'synced' | 'offline' | 'error';
 
 /** What the cloud held of each kind of game at the last sync, null when it has none of it. */
 type Known = Record<EngineKind, CloudIndex | null>;
@@ -506,13 +507,13 @@ async function sendLevels(kind: EngineKind, index: CloudIndex, run: Run): Promis
 /** Makes the cloud's profiles on this device, for the games and levels it has. */
 async function bringProfiles(kind: EngineKind, index: CloudIndex, account: string): Promise<void> {
     const local = new Set((await listProfilesOf(kind)).map((profile) => profile.id));
-    const ready = (await listGameDataOf(kind)).filter((record) => record.status === 'ready');
+    const library = await listGameDataOf(kind);
     // TombEngine's games play with the newest build whatever a profile says.
     const versions = kind === 'ten' ? [] : await loadEngineVersions().catch(() => [] as string[]);
     for (const remote of index.profiles) {
         // Its id says which library it goes into.
         if (local.has(remote.id) || !isOf(kind, remote) || isTenKey(remote.id) !== (kind === 'ten')) continue;
-        const record = ready.filter((candidate) => candidate.mod === remote.title).at(-1);
+        const record = gameFor(remote.title, library);
         if (record === undefined) continue;
         await putProfile({
             id: remote.id,
@@ -544,7 +545,7 @@ async function syncEverySaves(kind: EngineKind, index: CloudIndex, account: stri
             } catch (error) {
                 // One profile's trouble does not hold up the others'.
                 if (endsSync(error, run)) throw error;
-                if (error instanceof CloudError && error.status === 413) run.troubles.push(error);
+                run.troubles.push(error);
                 console.warn(`[cloud] the saves of ${profile.name} (${mod}) did not sync:`, error);
             }
         }
@@ -623,7 +624,7 @@ export async function deleteProfileEverywhere(profile: ProfileRecord): Promise<v
 
 /** Something was deleted from the cloud: what it had no room for goes up now. */
 function roomMade(): void {
-    if (useCloud.getState().status === 'full') scheduleCloudSync(0);
+    if (useCloud.getState().status === 'error') scheduleCloudSync(0);
 }
 
 /** Whether the cloud has every save a profile keeps on this device, by what the two last agreed on. */
@@ -648,7 +649,8 @@ export async function deleteFromCloud(kind: EngineKind, title: string): Promise<
     const index = await deleteCloudTitle(kind, title);
     await applyRemovals(kind, index, keyOf(index));
     heard(kind, index);
-    roomMade();
+    // There may be room now for saves the cloud refused before.
+    void syncCloudNow();
 }
 
 // --------------------------------------------------------------- sync
@@ -689,12 +691,12 @@ async function runSync(signal: AbortSignal): Promise<void> {
             } catch (error) {
                 // Trouble with one kind of game does not hold up the other.
                 if (endsSync(error, run)) throw error;
+                console.warn(`[cloud] syncing the games of ${kind} failed:`, error);
                 run.troubles.push(error);
             }
         }
-        const failure = run.troubles.find((trouble) => !isFull(trouble));
-        if (failure !== undefined) throw failure;
-        useCloud.setState({ status: run.troubles.length > 0 ? 'full' : 'synced', lastSyncAt: new Date().toISOString(), error: null });
+        const [trouble] = run.troubles;
+        useCloud.setState(trouble === undefined ? { status: 'synced', lastSyncAt: new Date().toISOString(), error: null } : { status: 'error', error: describeCloudError(trouble) });
     } catch (error) {
         if (signal.aborted) {
             useCloud.setState({ status: 'idle' });

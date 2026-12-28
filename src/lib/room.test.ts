@@ -11,7 +11,7 @@ const OLDER = `${HOME}engines/1.12/TRX.data`;
 const TOMB_ENGINE = `${HOME}ten-engines/2.0.2-72/TombEngine.data`;
 
 /** Where the engine playing lies. */
-const TRX = '/engines/1.13/';
+const TRX = [`${HOME}engines/1.13/`];
 
 const library = { stored: [] as string[], partials: [] as { key: string; url: string }[], opened: 0 };
 
@@ -58,11 +58,20 @@ describe('making room for a save', () => {
 
     it('and those of the engine that is not playing', async () => {
         library.stored = [`${PLAYING}?v=1`, `${TOMB_ENGINE}?v=1`];
-        expect(await makeRoom('/ten-engines/2.0.2-72/')).toBe(true);
+        expect(await makeRoom([`${HOME}ten-engines/2.0.2-72/`])).toBe(true);
         expect(library.stored).toEqual([`${TOMB_ENGINE}?v=1`]);
         library.stored = [`${PLAYING}?v=1`, `${TOMB_ENGINE}?v=1`];
         expect(await makeRoom(TRX)).toBe(true);
         expect(library.stored).toEqual([`${PLAYING}?v=1`]);
+    });
+
+    it('but keeps the data file the build playing has from an older one', async () => {
+        vi.stubGlobal('localStorage', { getItem: (key: string) => (key === 'trx-suite:engine-data' ? '{"1.13":"1.12"}' : null) });
+        library.stored = [`${PLAYING.replace('TRX.data', 'TRX.wasm')}?v=1`, `${OLDER}?v=1`, `${OLDER.replace('TRX.data', 'TRX.wasm')}?v=1`];
+        vi.resetModules();
+        const { engineAddresses } = await import('../engine/versions');
+        expect(await makeRoom(engineAddresses('1.13'))).toBe(true);
+        expect(library.stored).toEqual([`${PLAYING.replace('TRX.data', 'TRX.wasm')}?v=1`, `${OLDER}?v=1`]);
     });
 
     it('then downloads that stopped, but not those running, nor the parts the engine plays from', async () => {

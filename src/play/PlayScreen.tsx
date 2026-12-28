@@ -8,14 +8,13 @@ import { redownloadGameData } from '../gamedata/imports';
 import { DamagedGameDataError, getGameData } from '../gamedata/store';
 import { KEYS, pushLayer } from '../input/controller';
 import type { RetryNotice } from '../lib/download';
-import { useStorageFull } from '../lib/mend';
 import { getProfile } from '../profiles/store';
 import { runTenSession, TenGameStoppedError } from '../ten/session';
 import { formatBytes } from '../ui/format';
 import { GameText } from '../ui/GameText';
 import { ProgressBar } from '../ui/ProgressBar';
 import { Prompt, PromptBar } from '../ui/Prompt';
-import { STORAGE_FULL } from '../ui/StorageFull';
+import { useStorageFullNote } from '../ui/StorageFull';
 import { gameHost, leaveGame, reloadOutdatedHost } from './pages';
 import { SAVE_NOTE_MS, SAVING_AFTER_MS, SaveNote } from './SaveNote';
 
@@ -272,7 +271,7 @@ export function PlayScreen() {
 }
 
 export function Overlay({ state, notice, rootRef }: { state: ScreenState; notice: string | null; rootRef: RefObject<HTMLDivElement | null> }) {
-    const full = useStorageFull((storage) => storage.full);
+    const waiting = useStorageFullNote();
     switch (state.kind) {
         case 'running':
             return null;
@@ -316,7 +315,7 @@ export function Overlay({ state, notice, rootRef }: { state: ScreenState; notice
                         <h1 className="play__heading">
                             <GameText text={heading} />
                         </h1>
-                        <ProgressBar fraction={fraction} label={full ? STORAGE_FULL : (notice ?? detail)} />
+                        <ProgressBar fraction={fraction} label={waiting ?? notice ?? detail} />
                         <PromptBar className="play__prompts">
                             <Prompt action="back" label="Back to the menu" global onPress={leave} />
                         </PromptBar>

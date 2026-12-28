@@ -1,13 +1,12 @@
 import { gainsFrom } from 'ten-converter/changes';
 import type { GameDataRecord } from '../gamedata/types';
-import { CONVERTER_VERSION } from './convert';
+import { newConversionOffered } from './convert/offer';
 
 /**
- * Whether converting a level again may make it better: another version of the
- * converter made it than this build has. TombEngine's converter knows which
- * games gain from what it learned since; they are up to two gigabytes.
+ * Whether converting a game again may make it better. TombEngine's converter
+ * knows which games gain from what it learned since; for TRX's levels it is
+ * measured before a release (convert/offer.ts).
  */
 export function gainsFromConverting(record: GameDataRecord): boolean {
-    if (record.engineKind === 'ten') return gainsFrom(record.convertedWith, record.traits);
-    return record.convert === true && record.convertedWith !== CONVERTER_VERSION;
+    return record.engineKind === 'ten' ? gainsFrom(record.convertedWith, record.traits) : newConversionOffered(record);
 }
