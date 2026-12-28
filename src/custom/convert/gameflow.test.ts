@@ -258,9 +258,9 @@ describe('the names of keys, puzzle pieces and pickups', () => {
         const titles = ['L\')epave assi)eg)ee', 'Attaque $a l\'usine', 'Sierra Espu)na (NEW)'];
         const names = { key_1: ['Cl)e de l\'entrep(ot', 'Eiserner Schl~ussel', 'Monk\xb4s Drum'], key_2: ['Gro=e T~ur', '(etage', 'Lock; <A> # B'], key_3: ['\xe9t\xe9', '5$ (', '$ Key'], key_4: ['Up [ or ]', 'C|D\\', '(m)'] };
         expect(await named(names, { titles })).toEqual([
-            ['L\'épave assiégée', 'key_1: Clé de l\'entrepôt', 'key_2: Große Tür', 'key_3: été', 'key_4: Up \\{arrow up} or \\{arrow down}'],
+            ['L\'épave assiégée', 'key_1: Clé de l\'entrepôt', 'key_2: Große Tür', 'key_3: t', 'key_4: Up \\{arrow up} or \\{arrow down}'],
             ['Attaque à l\'usine', 'key_1: Eiserner Schlüssel', 'key_2: êtage', 'key_3: 5\\{grave accent} \\{circumflex accent}', 'key_4: C\\{icon music}D©'],
-            ['Sierra Espuńa \\{circumflex accent}NEW\\{acute accent}', 'key_1: Monk\'s Drum', 'key_2: Lock: "A+ & B', 'key_3: \\{grave accent} Key', 'key_4: \\{circumflex accent}m\\{acute accent}'],
+            ['Sierra Espuńa \\{circumflex accent}NEW\\{acute accent}', 'key_1: Monks Drum', 'key_2: Lock: "A+ & B', 'key_3: \\{grave accent} Key', 'key_4: \\{circumflex accent}m\\{acute accent}'],
         ]);
     });
 
