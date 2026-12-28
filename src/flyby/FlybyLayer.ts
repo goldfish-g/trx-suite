@@ -6,7 +6,10 @@
 import * as THREE from 'three';
 import { CLOUD_LENGTH, UNIT, WATER_TINT, type LevelScene, type SceneChunk } from './build/geometry';
 import { isAlive, MOST_LAMPS, SLIDE_PERIODS, TABLE_WIDTH } from './build/live';
+import type { Mover } from './build/moves';
+import { LAND_LENGTH } from './build/railway';
 import { FRAMES_PER_SECOND, LampClock, roomFlicker, roomPulse, slideOffset, textureStep, waverPixels, waveTurn } from './clock';
+import { fillMovers, MOVER_TEXELS, moverTable } from './movers';
 import type { PreparedLevel, RouteData } from './prepare';
 import { CameraAim, createPlayer, takeAt, type RoutePlayer } from './route/player';
 import { SparkMesh, type Surroundings } from './SparkMesh';
@@ -40,6 +43,10 @@ in vec4 share; // how much of their light falls on it
 uniform vec4 uLamps[LAMPS]; // place and reach
 uniform vec3 uLampColours[LAMPS];
 #endif
+#ifdef MOVERS
+in float mover; // what it goes with, counted from 1
+uniform highp sampler2D uMovers;
+#endif
 const float WHOLE_TURN = 6.2831853;
 #endif
 
@@ -50,6 +57,17 @@ void main() {
     vShade = shade;
     vec2 waver = vec2(0.0);
 #ifdef ALIVE
+#ifdef MOVERS
+    if (mover > 0.0) {
+        int row = int(mover) - 1;
+        vec4 from = vec4(position, 1.0);
+        place = vec3(
+            dot(texelFetch(uMovers, ivec2(0, row), 0), from),
+            dot(texelFetch(uMovers, ivec2(1, row), 0), from),
+            dot(texelFetch(uMovers, ivec2(2, row), 0), from));
+        place.y = min(place.y, texelFetch(uMovers, ivec2(3, row), 0).x);
+    }
+#endif
     int flags = int(turn.w);
     int run = int(turn.z);
     if (run != 0) {
@@ -164,6 +182,7 @@ function chunkGeometry(chunk: SceneChunk): THREE.BufferGeometry {
         geometry.setAttribute('lamp', new THREE.InterleavedBufferAttribute(lights, 4, 0));
         geometry.setAttribute('share', new THREE.InterleavedBufferAttribute(lights, 4, 4, true));
     }
+    if (chunk.movers !== null) geometry.setAttribute('mover', new THREE.BufferAttribute(chunk.movers, 1));
     geometry.setIndex(new THREE.BufferAttribute(chunk.indices, 1));
     geometry.addGroup(0, chunk.additiveStart, 0);
     geometry.addGroup(chunk.additiveStart, chunk.veilStart - chunk.additiveStart, 1);
@@ -173,9 +192,10 @@ function chunkGeometry(chunk: SceneChunk): THREE.BufferGeometry {
 }
 
 /** The things that move, as the shaders take them; one set for all of a level's materials. */
-function liveUniforms(engine: number, corners: THREE.DataTexture, lamps: number) {
+function liveUniforms(engine: number, corners: THREE.DataTexture, lamps: number, movers: THREE.DataTexture | null) {
     return {
         uCorners: { value: corners },
+        uMovers: { value: movers },
         uStep: { value: 0 },
         uSlide: { value: new THREE.Vector2() },
         uTurn: { value: 0 },
@@ -228,6 +248,8 @@ export class FlybyLayer {
     private readonly sky: THREE.Object3D | null = null;
     /** TR4's clouds, and how far they drift in file units a frame. */
     private readonly clouds: { sheet: THREE.Object3D; drift: number } | null = null;
+    /** The land that runs past a train, what stands on it twice, one behind the other, and how far it goes in file units a frame. */
+    private readonly land: { ground: THREE.Object3D; sides: readonly THREE.Object3D[]; speed: number } | null = null;
     private player: RoutePlayer | null = null;
     private route = 0;
     /** How far the end of this route has been told. */
@@ -256,6 +278,8 @@ export class FlybyLayer {
     private readonly corners: THREE.DataTexture;
     private readonly moving: ReturnType<typeof liveUniforms>;
     private readonly waver = { value: new THREE.Vector2() };
+    /** What rocks, sways and turns by itself, and the table that says where it is. */
+    private readonly movers: { list: readonly Mover[]; table: Float32Array; texture: THREE.DataTexture } | null = null;
     /** How long the level has been moving, in the games' frames. */
     private frames = 0;
     private readonly lamps: Lit[];
@@ -279,7 +303,11 @@ export class FlybyLayer {
         this.corners.needsUpdate = true;
         // One of a few sizes, so that levels share their shaders.
         const mostLamps = LAMP_SIZES.find((size) => size >= scene.lamps.length) ?? MOST_LAMPS;
-        this.moving = liveUniforms(scene.engine, this.corners, mostLamps);
+        if (scene.movers.length > 0) {
+            const table = moverTable(scene.movers);
+            this.movers = { list: scene.movers, table, texture: new THREE.DataTexture(table, MOVER_TEXELS, scene.movers.length, THREE.RGBAFormat, THREE.FloatType) };
+        }
+        this.moving = liveUniforms(scene.engine, this.corners, mostLamps, this.movers?.texture ?? null);
         const fires = scene.fires === null || options.reducedMotion ? null : new Fires(scene.engine, scene.fires);
         this.lamps = scene.lamps.map((lamp, i): Lit => {
             this.moving.uLamps.value.set([lamp.x * UNIT, -lamp.y * UNIT, -lamp.z * UNIT], i * 4);
@@ -300,7 +328,7 @@ export class FlybyLayer {
         const makeMaterial = (additive: boolean, fog: boolean, alive = false, backing = false) => {
             const material = new THREE.ShaderMaterial({
                 glslVersion: THREE.GLSL3,
-                defines: alive ? { ALIVE: '', LAMPS: mostLamps } : {},
+                defines: alive ? { ALIVE: '', LAMPS: mostLamps, ...(this.movers === null ? {} : { MOVERS: '' }) } : {},
                 vertexShader: VERTEX,
                 fragmentShader: FRAGMENT,
                 uniforms: {
@@ -361,7 +389,7 @@ export class FlybyLayer {
         for (const chunk of scene.chunks) {
             const geometry = chunkGeometry(chunk);
             this.geometries.push(geometry);
-            const mesh = new THREE.Mesh(geometry, isAlive(chunk.turns, chunk.waves) ? aliveMaterials : roomMaterials);
+            const mesh = new THREE.Mesh(geometry, chunk.movers !== null || isAlive(chunk.turns, chunk.waves) ? aliveMaterials : roomMaterials);
             mesh.matrixAutoUpdate = false;
             this.scene.add(mesh);
             this.roomMeshes.set(chunk.room, mesh);
@@ -376,6 +404,20 @@ export class FlybyLayer {
             }
             geometry.computeBoundingBox();
             if (geometry.boundingBox !== null) bounds.union(geometry.boundingBox);
+        }
+        if (scene.land !== null) {
+            const { ground, sides, speed } = scene.land;
+            const [bare, posts] = [ground, sides].map((chunk) => {
+                const geometry = chunkGeometry(chunk);
+                this.geometries.push(geometry);
+                return geometry;
+            });
+            const put = (geometry: THREE.BufferGeometry): THREE.Object3D => {
+                const mesh = new THREE.Mesh(geometry, roomMaterials);
+                this.scene.add(mesh);
+                return mesh;
+            };
+            this.land = { ground: put(bare!), sides: [put(posts!), put(posts!)], speed };
         }
         if (scene.clouds !== null) this.clouds = { sheet: around(scene.clouds.sheet, -2), drift: scene.clouds.drift };
         if (scene.sky !== null) this.sky = around(scene.sky, -1);
@@ -521,6 +563,19 @@ export class FlybyLayer {
             sheet.position.copy(camera.position);
             sheet.position.x -= slideOffset(drift, CLOUD_LENGTH, this.frames) * UNIT;
         }
+        this.layLand();
+    }
+
+    /** Lays the land around the camera, as far as it has run past by now. */
+    private layLand(): void {
+        if (this.land === null) return;
+        const { ground, sides, speed } = this.land;
+        const { x } = this.camera.position;
+        const length = LAND_LENGTH * UNIT;
+        const gone = slideOffset(speed, LAND_LENGTH, this.frames) * UNIT;
+        ground.position.x = Math.floor(x) + (gone % 1);
+        const first = gone + Math.floor((x - gone) / length - 0.5) * length;
+        sides.forEach((side, i) => side.position.setX(first + i * length));
     }
 
     /** Moves the level's water, textures and lamps on by `dt` seconds. */
@@ -537,6 +592,10 @@ export class FlybyLayer {
         );
         moving.uTurn.value = waveTurn(engine, this.frames);
         moving.uRoomLight.value.y = roomPulse(this.frames);
+        if (this.movers !== null) {
+            fillMovers(this.movers.list, this.frames / FRAMES_PER_SECOND, this.movers.table);
+            this.movers.texture.needsUpdate = true;
+        }
         // What changes by chance changes once a frame of the games', however fast the screen is.
         for (let frame = before; frame < Math.floor(this.frames); frame++) {
             moving.uRoomLight.value.x = roomFlicker(Math.random);
@@ -609,6 +668,7 @@ export class FlybyLayer {
         for (const material of this.materials) material.dispose();
         this.texture.dispose();
         this.corners.dispose();
+        this.movers?.texture.dispose();
         this.weather?.drawn.dispose();
         for (const drawn of Object.values(this.burning?.drawn ?? {})) drawn?.dispose();
     }

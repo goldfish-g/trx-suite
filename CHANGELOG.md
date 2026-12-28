@@ -13,7 +13,8 @@ players rely on.
   play, and none comes again before you have seen all others of its game. When the game
   changes, the old music fades out with the picture and the new one starts with the next.
 - The levels behind the menu live: water and waterfalls, lamps, fires, smoke, clouds,
-  rain and snow move as they do in the games.
+  rain and snow move as they do in the games. Boats rock, washing sways, rotors turn,
+  and the desert runs past the train.
 - Title pictures, loading pictures, logos and credits show whole, with black bars
   where their shape differs from your screen. Tomb Raider's title comes in 4:3 on a
   screen of that shape.

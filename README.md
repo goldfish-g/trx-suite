@@ -31,6 +31,13 @@ menu, store sign-in and offline support.
   only hands it the time. Somebody who asks for less motion gets the level
   standing still. What stands in the rooms has the light of its corners and the
   one it was placed in put together as each game does (`build/light.ts`).
+- **Some things move that stand still in the games** (`src/flyby/movers.ts`):
+  boats and a balloon rock, washing, banners and lanterns sway, rotors, a fan
+  and the wheels of a locomotive turn, slowly and a little, so that nothing
+  looks out of place. `build/moves.ts` lists them level by level, with how
+  they move. A ship built of the level's own walls moves as one with all that
+  stands on it. The land that runs past the train of the Desert Railroad is
+  the original program's, laid from the level's pieces (`build/railway.ts`).
 - **Every flyby of the official games is laid by hand** (`scripts/flights/`):
   a few points chosen while looking at the level, what the camera looks at
   from each, and how fast it goes on from there. `node scripts/lay-flybys.mjs`
