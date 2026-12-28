@@ -1,6 +1,7 @@
 // How sharp the menu is drawn. It trades sharpness for smoothness: when
 // frames keep coming slowly it draws fewer pixels, and when they come easily
-// again, more.
+// again, more. The first thing to go, before any pixel, and the last to come
+// back is the lens (Lens.ts), which only makes the level look nicer.
 //
 // Fewer pixels only help where the drawing is what takes the time. A phone
 // that saves power gives an even 30 frames a second whatever it draws, so if
@@ -15,19 +16,26 @@ const EASY = 1 / 58;
 /** How many of them it takes to draw fewer pixels, or more. */
 const SLOW_FRAMES = 45;
 const EASY_FRAMES = 600;
+/** The lens goes when more than one frame in eleven is slow, for so many of them. */
+const LENS_FRAMES = 30;
 /** The slowest pace, in seconds a frame, that is taken for a device's own. Below it every bit helps. */
 export const SLOWEST_PACE = 1 / 28;
 export const LOWEST = 0.6;
 const STEP = 0.2;
 /** How often more pixels may turn out too many before no more are tried. */
 const CHANCES = 3;
+/** And how often the lens comes back: once, for a device that was only slow to start. */
+const LENS_CHANCES = 1;
 
 export class Sharpness {
     /** Pixels drawn for each of the page's, along a side. */
     ratio: number;
+    /** Whether the level is drawn through the lens. */
+    lens = true;
     private readonly highest: number;
     private slowFrames = 0;
     private easyFrames = 0;
+    private missedFrames = 0;
     /** Seconds a frame took lately, and took with all the pixels when that was too slow. */
     private pace = 0;
     private fullPace = 0;
@@ -35,6 +43,7 @@ export class Sharpness {
     private ownPace = 0;
     private raised = false;
     private chances = CHANCES;
+    private lensChances = LENS_CHANCES;
 
     constructor(highest: number) {
         this.highest = highest;
@@ -47,35 +56,52 @@ export class Sharpness {
         this.pace += (elapsed - this.pace) / 10;
         if (elapsed > SLOW) {
             this.slowFrames++;
+            this.missedFrames++;
             this.easyFrames = 0;
-        } else if (elapsed < EASY) {
-            this.easyFrames++;
-            this.slowFrames = Math.max(0, this.slowFrames - 1);
+        } else {
+            this.missedFrames = Math.max(0, this.missedFrames - 0.1);
+            if (elapsed < EASY) {
+                this.easyFrames++;
+                this.slowFrames = Math.max(0, this.slowFrames - 1);
+            }
         }
-        const next = this.next();
-        if (next === this.ratio) return false;
-        this.ratio = next;
-        this.slowFrames = 0;
-        this.easyFrames = 0;
-        return true;
+        const before = this.ratio;
+        if (this.change()) this.slowFrames = this.missedFrames = this.easyFrames = 0;
+        return this.ratio !== before;
     }
 
-    private next(): number {
-        if (this.slowFrames > SLOW_FRAMES && this.pace > 1.2 * this.ownPace) {
+    private change(): boolean {
+        const tooSlow = this.lens ? this.missedFrames > LENS_FRAMES : this.slowFrames > SLOW_FRAMES;
+        if (tooSlow && this.pace > 1.2 * this.ownPace) {
             if (this.ratio === this.highest) this.fullPace = this.pace;
+            if (this.lens) {
+                this.lens = false;
+                return true;
+            }
             if (this.ratio > LOWEST) {
                 if (this.raised) this.chances--;
                 this.raised = false;
-                return Math.max(LOWEST, this.ratio - STEP);
+                this.ratio = Math.max(LOWEST, this.ratio - STEP);
+                return true;
             }
             if (this.pace > 0.9 * this.fullPace && this.pace < SLOWEST_PACE) {
                 this.ownPace = this.pace;
-                return this.highest;
+                this.ratio = this.highest;
+                this.lens = true;
+                return true;
             }
-        } else if (this.easyFrames > EASY_FRAMES && this.ratio < this.highest && this.chances > 0) {
-            this.raised = true;
-            return Math.min(this.highest, this.ratio + STEP);
+        } else if (this.easyFrames > EASY_FRAMES) {
+            if (this.ratio < this.highest && this.chances > 0) {
+                this.raised = true;
+                this.ratio = Math.min(this.highest, this.ratio + STEP);
+                return true;
+            }
+            if (this.ratio === this.highest && !this.lens && this.lensChances > 0) {
+                this.lensChances--;
+                this.lens = true;
+                return true;
+            }
         }
-        return this.ratio;
+        return false;
     }
 }

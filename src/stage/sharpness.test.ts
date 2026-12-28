@@ -6,19 +6,23 @@ const FULL = 1.5;
 const shown = (ms: number) => Math.max(1, Math.ceil(ms / (1000 / 60) - 0.01)) / 60;
 
 /**
- * Draws for so many minutes on a device that takes `cost(share, second)`
+ * Draws for so many minutes on a device that takes `cost(share, second, lens)`
  * milliseconds a frame, where `share` is how many of the pixels it draws.
- * Returns each change as [second, ratio].
+ * Returns each change as [second, ratio], and how many seconds the lens was on and when it last changed.
  */
-function draw(minutes: number, cost: (share: number, second: number) => number): { ratio: number; changes: [number, number][] } {
+function draw(minutes: number, cost: (share: number, second: number, lens: boolean) => number) {
     const sharpness = new Sharpness(FULL);
     const changes: [number, number][] = [];
+    const lens = { on: true, seconds: 0, last: 0, first: Infinity };
     for (let second = 0; second < minutes * 60; ) {
-        const elapsed = shown(cost((sharpness.ratio / FULL) ** 2, second));
+        const elapsed = shown(cost((sharpness.ratio / FULL) ** 2, second, sharpness.lens));
         second += elapsed;
+        if (sharpness.lens) lens.seconds += elapsed;
         if (sharpness.frame(elapsed)) changes.push([second, sharpness.ratio]);
+        if (sharpness.lens !== lens.on) lens.first = Math.min(lens.first, (lens.last = second));
+        lens.on = sharpness.lens;
     }
-    return { ratio: sharpness.ratio, changes };
+    return { ratio: sharpness.ratio, changes, lens };
 }
 const last = (changes: [number, number][]) => changes.at(-1)?.[0] ?? 0;
 const savingPower = 1000 / 30;
@@ -63,6 +67,35 @@ describe('how sharp the menu is drawn', () => {
     it('gives back what a slow start took', () => {
         const { ratio } = draw(3, (_, second) => (second < 4 ? 60 : 5));
         expect(ratio).toBe(FULL);
+    });
+
+    it('draws through the lens where that comes easily', () => {
+        expect(draw(60, (_, __, lens) => (lens ? 14 : 5)).lens).toMatchObject({ on: true, last: 0 });
+    });
+
+    it('gives up the lens before a single pixel, soon and for good', () => {
+        const { ratio, lens } = draw(60, (_, __, on) => (on ? 25 : 12));
+        expect(ratio).toBe(FULL);
+        expect(lens.on).toBe(false);
+        expect(lens.first).toBeLessThan(1.2);
+        expect(lens.seconds).toBeLessThan(2.5);
+    });
+
+    it('gives up the lens for a frame missed every now and then, too', () => {
+        let frame = 0;
+        const { ratio, lens } = draw(60, (_, __, on) => (on && frame++ % 6 === 0 ? 25 : 12));
+        expect(ratio).toBe(FULL);
+        expect(lens.on).toBe(false);
+        expect(lens.seconds).toBeLessThan(20);
+    });
+
+    it('takes the lens back after a slow start, and for a phone that saves power', () => {
+        expect(draw(3, (_, second) => (second < 4 ? 60 : 5)).lens.on).toBe(true);
+        expect(draw(3, () => savingPower).lens.on).toBe(true);
+    });
+
+    it('leaves the lens off where pixels had to go', () => {
+        expect(draw(60, (share) => 50 * share).lens.on).toBe(false);
     });
 
     it('settles on a device that swings between two paces, however long they last', () => {

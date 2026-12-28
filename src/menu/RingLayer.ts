@@ -1,9 +1,8 @@
 // The ring of games: one artifact per game on a slowly turning circle, the
-// chosen one in front, lit like a museum piece. The player turns it with
-// arrows, a d-pad, a swipe, the mouse wheel or a click.
+// chosen one in front. The player turns it with arrows, a d-pad, a swipe, the
+// mouse wheel or a click.
 
 import * as THREE from 'three';
-import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import type { Layer, Viewport } from '../stage/Stage';
 import type { Artifact } from './models';
 
@@ -30,7 +29,6 @@ export class RingLayer implements Layer {
     readonly camera = new THREE.PerspectiveCamera(VERTICAL_FOV, 1, 0.1, 100);
 
     private readonly slots: Slot[] = [];
-    private environment: THREE.Texture | null = null;
     /** Whether every model's shaders are built. */
     private compiled = false;
     /** Where the ring is turned to, in slots; not wrapped, so turns stay smooth. */
@@ -49,13 +47,6 @@ export class RingLayer implements Layer {
             this.scene.add(group);
             this.slots.push({ group, artifact: null, appear: 0, locked: entry.locked, focus: 0, spin: 0 });
         }
-
-        const key = new THREE.DirectionalLight(0xffe0b4, 2.4);
-        key.position.set(3, 5, 7);
-        const rim = new THREE.DirectionalLight(0x8fb2ff, 1.3);
-        rim.position.set(-5, 3, -4);
-        const fill = new THREE.HemisphereLight(0xfff1dc, 0x1a1410, 0.35);
-        this.scene.add(key, rim, fill);
     }
 
     get count(): number {
@@ -170,12 +161,6 @@ export class RingLayer implements Layer {
     }
 
     render(renderer: THREE.WebGLRenderer): void {
-        if (this.environment === null) {
-            const pmrem = new THREE.PMREMGenerator(renderer);
-            this.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-            pmrem.dispose();
-            this.scene.environment = this.environment;
-        }
         if (!this.compiled) {
             this.compiled = true;
             // Build every artifact's shaders now, hidden ones too, so turning
@@ -225,6 +210,5 @@ export class RingLayer implements Layer {
 
     dispose(): void {
         for (const slot of this.slots) slot.artifact?.dispose();
-        this.environment?.dispose();
     }
 }

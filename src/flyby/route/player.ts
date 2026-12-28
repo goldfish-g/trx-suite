@@ -13,6 +13,8 @@ export interface RoutePlayer {
     /** Made-up routes: how long the path is, in squares, and how far along it the camera is at a moment. */
     length?: number;
     distanceAt?(time: number): number;
+    /** When the picture cuts to another place, in seconds. */
+    cuts?: readonly number[];
 }
 
 /** The pace of made-up routes, in squares a second. */
@@ -260,7 +262,30 @@ function scriptedPlayer(route: RouteData, speed: number): RoutePlayer {
     };
 }
 
+/** Several takes, one after another. */
+function inTakes(takes: RoutePlayer[]): RoutePlayer {
+    const cuts: number[] = [];
+    let duration = 0;
+    for (const take of takes) {
+        if (duration > 0) cuts.push(duration);
+        duration += take.duration;
+    }
+    return {
+        duration,
+        turnRate: takes[0]!.turnRate,
+        cuts,
+        sample(time, position, target) {
+            const take = takeAt(cuts, time);
+            return takes[take]!.sample(time - (cuts[take - 1] ?? 0), position, target);
+        },
+    };
+}
+
+/** Which take a moment belongs to. */
+export const takeAt = (cuts: readonly number[], time: number): number => cuts.filter((cut) => cut <= time).length;
+
 export function createPlayer(route: RouteData, speed: number): RoutePlayer {
+    if (route.cutsTo !== undefined) return inTakes([{ ...route, cutsTo: undefined }, ...route.cutsTo].map((take) => createPlayer(take, speed)));
     return route.kind === 'scripted' ? scriptedPlayer(route, speed) : generatedPlayer(route, speed);
 }
 

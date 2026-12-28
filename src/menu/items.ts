@@ -16,7 +16,7 @@ export interface RingItem {
     tagline: string;
     /** Drawn when the server has no object from the game for the ring. */
     artifact: ArtifactKind;
-    /** How the game's own object (shared/ring/sources.ts) stands and shines. */
+    /** How the game's own object (shared/ring/sources.ts) stands on the ring. */
     look: Look;
 }
 
@@ -28,14 +28,14 @@ function official(mod: string, artifact: ArtifactKind, tagline: string, look: Lo
 
 /** In the order the owner asked for: the four games, their expansions, then custom levels. */
 export const RING_ITEMS: readonly RingItem[] = [
-    official('tr1', 'scion', '1996', { turn: [90, 0, 0], metalness: 0.35, roughness: 0.5 }),
-    official('tr2', 'dagger', '1997', { turn: [0, 0, 90], metalness: 0.3, roughness: 0.45 }),
-    official('tr3', 'meteorite', '1998', { glow: 0.55, roughness: 0.35 }),
-    official('tr4', 'eye', 'Tomb Raider IV · 1999', { turn: [-90, 0, 0], metalness: 0.4, roughness: 0.45 }),
-    official('tr1-ub', 'cat', 'Tomb Raider Gold · 1998', { roughness: 0.55, scale: 0.92 }),
-    official('tr2-gm', 'mask', 'Tomb Raider II Gold · 1999', { metalness: 0.45, roughness: 0.4 }),
-    official('tr3-la', 'hand', 'Tomb Raider III Gold · 2000', { glow: 0.55, roughness: 0.35 }),
-    { key: 'custom', game: null, title: 'Custom Levels', tagline: 'TRLE levels made by the community', artifact: 'compass', look: { turn: [18, 0, 0], metalness: 0.35, roughness: 0.5 } },
+    official('tr1', 'scion', '1996', { turn: [90, 0, 0] }),
+    official('tr2', 'dagger', '1997', { turn: [0, 0, 90], bright: 1.05 }),
+    official('tr3', 'meteorite', '1998', { glow: 0.55, bright: 1.08 }),
+    official('tr4', 'eye', 'Tomb Raider IV · 1999', { turn: [90, 180, 0] }),
+    official('tr1-ub', 'cat', 'Tomb Raider Gold · 1998', { turn: [0, 180, 0], bright: 1.06, scale: 0.92 }),
+    official('tr2-gm', 'mask', 'Tomb Raider II Gold · 1999', { turn: [0, 180, 0], bright: 0.9 }),
+    official('tr3-la', 'hand', 'Tomb Raider III Gold · 2000', { glow: 0.55, bright: 1.06 }),
+    { key: 'custom', game: null, title: 'Custom Levels', tagline: 'TRLE levels made by the community', artifact: 'compass', look: { turn: [18, 0, 0] } },
 ];
 
 export type ItemStatus =

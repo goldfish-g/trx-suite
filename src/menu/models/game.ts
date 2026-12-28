@@ -1,49 +1,35 @@
 // The ring's artifacts made from the games themselves: an object cut out of
-// a level (shared/ring/extract.ts), with its own texels, lit like a museum
-// piece. A locked game's object turns to stone.
+// a level (shared/ring/extract.ts), with the ring's matte finish. A locked
+// game's object turns to stone.
 
 import * as THREE from 'three';
 import type { RingModelFile } from '../../../shared/api.ts';
 import type { ObjectModel } from '../../../shared/ring/extract.ts';
+import { matte, type Matte } from './matte';
 import type { Artifact } from './types';
 
-/** How an object sits and shines on the ring. */
+/** How an object sits on the ring. */
 export interface Look {
     /** Turns, in degrees, applied in x, y, z order: how the object stands. */
     turn?: [number, number, number];
-    metalness?: number;
-    roughness?: number;
+    /** How bright it is against the others, 1 by default. */
+    bright?: number;
     /** How much the texture glows by itself, 0–1. */
     glow?: number;
     /** Size against the others, 1 by default. */
     scale?: number;
 }
 
-function stoneMaterial(options: THREE.MeshStandardMaterialParameters, stone: { value: number }): THREE.MeshStandardMaterial {
-    const material = new THREE.MeshStandardMaterial(options);
-    material.onBeforeCompile = (shader) => {
+function stoneMaterial(options: Matte, stone: { value: number }): THREE.MeshLambertMaterial {
+    return matte(options, 'ring-stone', (shader) => {
         shader.uniforms.uStone = stone;
-        shader.fragmentShader = `uniform float uStone;\n${shader.fragmentShader}`
-            .replace(
-                '#include <map_fragment>',
-                `#include <map_fragment>
-                float stoneLuma = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
-                diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.04 + stoneLuma * 0.42) * vec3(0.86, 0.81, 0.74), uStone);`,
-            )
-            .replace(
-                '#include <metalnessmap_fragment>',
-                `#include <metalnessmap_fragment>
-                metalnessFactor *= 1.0 - uStone;`,
-            )
-            .replace(
-                '#include <roughnessmap_fragment>',
-                `#include <roughnessmap_fragment>
-                roughnessFactor = mix(roughnessFactor, 0.92, uStone);`,
-            );
-    };
-    // One program for every stone-capable material, apart from plain ones.
-    material.customProgramCacheKey = () => 'ring-stone';
-    return material;
+        shader.fragmentShader = `uniform float uStone;\n${shader.fragmentShader}`.replace(
+            '#include <map_fragment>',
+            `#include <map_fragment>
+            float stoneLuma = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
+            diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.051 + stoneLuma * 0.51) * vec3(0.86, 0.81, 0.74), uStone);`,
+        );
+    });
 }
 
 function geometryOf(model: Pick<ObjectModel, 'blendStart'> & { positions: ArrayLike<number>; normals: ArrayLike<number>; uvs: ArrayLike<number>; indices: ArrayLike<number> }, look: Look): THREE.BufferGeometry {
@@ -94,8 +80,7 @@ function assemble(geometry: THREE.BufferGeometry, texture: THREE.Texture, look: 
         {
             map: texture,
             alphaTest: 0.5,
-            metalness: look.metalness ?? 0.15,
-            roughness: look.roughness ?? 0.6,
+            bright: look.bright,
             emissive: new THREE.Color(0xffffff),
             emissiveMap: texture,
             emissiveIntensity: glow,
