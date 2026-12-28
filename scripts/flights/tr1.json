@@ -2,18 +2,26 @@
     "gym.phd": [
         {
             "name": "hall",
-            "subject": "Through the great hall of Croft Manor, past the chandelier and down the stairs into the music room",
+            "subject": "Croft Manor: through the great hall past the chandelier, down the stairs into the music room and on to the library, then round the pool",
             "speed": 1.35,
             "keys": [
                 "55.6 3.6 35.6 > 47 2.4 44 @0.6",
                 "51 4.2 35.4 > 48 2.4 45 @0.8",
                 "46.8 3.2 38.6 > 54 2.2 45 @0.8",
                 "47.4 1.9 42.8 > 53 1.2 46",
-                "50.4 1.1 44.6 > 52 1 50",
+                "50.4 1.1 44.6 > 52 1 50 @1.3",
                 "51.5 1 46.5 > 52 1 52",
                 "52 1.3 49.6 > 57 1.1 48",
                 "49.6 1.7 52.4 > 57 1 49.6 @0.7",
-                "48 1.9 53.4 > 56 0.9 48.6 @0.5"
+                "cut",
+                "46.4 2 49.6 > 40 1.2 48 @0.6",
+                "43.4 2 50 > 39.6 1 45.6 @0.8",
+                "40.4 1.8 50.4 > 45 1.1 48.6 @0.6",
+                "cut",
+                "39.5 -1 54.8 > 39.5 -2 63 @0.6",
+                "36.8 -1.2 57.4 > 41 -2 63",
+                "37.4 -1.2 61 > 43 -2 57 @0.8",
+                "41 -1.4 61.4 > 38.6 -2 54.6 @0.6"
             ]
         }
     ],
@@ -38,7 +46,7 @@
     "level10a.phd": [
         {
             "name": "lava",
-            "subject": "Down into the lava cave of the mine and along the burning river, past the falls of fire",
+            "subject": "Natla's Mines: down into the lava cave and along the burning river past the falls of fire, then the cavern where the great pyramid stands in the rock",
             "speed": 1.2,
             "keys": [
                 "52.6 4.6 58 > 60 1 56 @0.7",
@@ -47,16 +55,22 @@
                 "63.6 -1.4 58 > 70 -2.6 58.5 @1",
                 "68.4 -2 58.6 > 76 -3.4 58.5",
                 "73 -2.4 58.5 > 81 -3.6 58.5 @0.8",
-                "77.4 -3 58.8 > 83 -3.2 56.6 @0.7",
-                "80 -2.8 59.4 > 83.6 -3.6 56.4 @0.4"
+                "77.4 -3 58.8 > 83 -3.2 56.6 @0.5",
+                "cut",
+                "51 12.2 91 > 44 12 91 @0.6",
+                "46.6 12.4 90.6 > 38 12.6 91",
+                "42.8 11.4 88.6 > 34 11.6 91.4 @0.8",
+                "40.6 10.4 90.4 > 33 10.8 90.8 @0.8",
+                "42.6 12 93 > 33 11.4 90.4 @0.7",
+                "45 12.6 94 > 33 12 90.6 @0.5"
             ]
         }
     ],
     "level10b.phd": [
         {
             "name": "arches",
-            "subject": "Out of the red tunnel to the red arches of Atlantis, down over the lava of the moat and along the building",
-            "speed": 1.2,
+            "subject": "Atlantis: out of the red tunnel to its red arches and down over the lava of the moat, then between the giant eggs into the black cavern with the red bridges",
+            "speed": 1.25,
             "keys": [
                 "39.4 17.8 53 > 39.6 19 47 @1.4",
                 "39.5 19 49.4 > 40.4 19.2 45 @1.7",
@@ -67,14 +81,8 @@
                 "43.8 17.5 45.6 > 47 19.2 40.4",
                 "43.6 17.8 42.4 > 47.8 19 41.6 @0.9",
                 "43.6 18.4 40 > 47.6 19 44.4 @0.7",
-                "43 19 39.3 > 47.4 19 46 @0.5"
-            ]
-        },
-        {
-            "name": "bridges",
-            "subject": "Between the giant eggs into the black cavern, over its red bridges and the lava below",
-            "speed": 1.35,
-            "keys": [
+                "43 19 39.3 > 47.4 19 46 @0.5",
+                "cut",
                 "63.5 0.6 45.4 > 63.5 0.2 52 @0.6",
                 "63.5 0.4 50 > 63.5 -0.4 56 @1.5",
                 "62.6 0.4 55.6 > 56 -1 59 @1.6",
@@ -187,19 +195,22 @@
     "level6.phd": [
         {
             "name": "midas",
-            "subject": "Through the arch of the garden and a crack in the rock to the feet of King Midas and his fallen stone hand",
-            "speed": 1.3,
+            "subject": "The temple front in the cave, then the arch of the garden, and the feet of King Midas with his fallen stone hand",
+            "speed": 1.15,
             "keys": [
+                "73.6 4 40 > 84 5 38 @0.6",
+                "76 4.6 36.4 > 84 5.4 38.4",
+                "77.4 6.4 37.6 > 84 7 38",
+                "76.4 8 39.6 > 84 6.6 38 @0.5",
+                "cut",
                 "57.8 0.7 52.6 > 66 0.7 52.6 @0.6",
                 "60 1 52.3 > 66 1.2 52 @0.7",
-                "62.6 1.5 51.4 > 66 2.2 50.5 @1.3",
-                "64 2.2 50.6 > 68 2.4 50.5 @2.2",
-                "66 2.35 50.4 > 70 2.3 51 @2.4",
-                "68.2 2.3 51 > 72 1.8 52.4 @0.9",
-                "69.6 1.9 52.4 > 74 1 53 @0.6",
+                "62.6 1.5 51.4 > 66 2 50.5 @0.6",
+                "cut",
+                "69.2 1.9 52.2 > 74 1.6 53 @0.6",
                 "70.6 1.6 51.4 > 74 0.8 53",
-                "70.2 1.4 53.4 > 74 1.4 52.6",
-                "69.4 1.9 53 > 74 1.5 52.5 @0.35"
+                "70.2 1.2 53.4 > 74 1.4 52.6 @0.8",
+                "69.4 1.9 53 > 74 1.8 52.5 @0.4"
             ]
         },
         {

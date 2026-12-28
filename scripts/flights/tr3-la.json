@@ -2,42 +2,52 @@
     "chunnel.tr2": [
         {
             "name": "train",
-            "subject": "The Channel tunnel: down the red and grey tube to the express train and over its roof",
-            "speed": 1.35,
+            "subject": "The Channel tunnel: the control room with its blue screens, then down the red and grey tube to the express train and over its roof",
+            "speed": 1.2,
             "keys": [
-                "46 1.6 34.5 > 54 1.8 34.6",
+                "33.4 8 50.4 > 27 7.4 47 @0.6",
+                "32 8.1 47.4 > 26.6 7.4 49.6 @0.8",
+                "30.8 7.9 45.6 > 30 7.5 53 @0.5",
+                "cut",
+                "46 1.6 34.5 > 54 1.8 34.6 @0.8",
                 "52 2 34.6 > 60 2 35",
                 "58.5 2.2 34.8 > 68 1.6 35",
                 "64.5 1.5 34.6 > 73 1 35.2",
                 "69 1.9 33.8 > 75 1.4 35.4",
                 "72.6 2.9 33 > 78 1.8 35.8",
-                "74.4 3.3 33.2 > 80 1.9 35.6"
+                "75.4 3.6 33.2 > 82 1.8 35.8",
+                "79 3.6 33.2 > 86 1.6 35.6 @0.6"
             ]
         }
     ],
     "house.tr2": [
         {
             "name": "course",
-            "subject": "The obstacle course behind Croft Manor: over the climbing walls, past the wooden towers and round the corner of the house",
-            "speed": 1.5,
+            "subject": "Croft Manor in the evening: its red front, then the obstacle course over the climbing walls and past the wooden towers",
+            "speed": 1.3,
             "keys": [
-                "53 1.4 22 > 48 0.4 15.5",
+                "50 1 37 > 38 2.4 30 @0.6",
+                "50 1.9 32 > 37 2.6 29",
+                "49.4 1.4 26.6 > 37.6 2.2 28.6 @0.6",
+                "cut",
+                "53 1.4 22 > 48 0.4 15.5 @0.8",
                 "49.6 1 16.6 > 41 0.6 16.2",
                 "43 0.8 16.8 > 34 0.6 16",
                 "36 2 16.6 > 27 1.6 15.4",
                 "28 3 15.6 > 20 1.6 17",
-                "21.4 3.5 15.6 > 15.4 1 21",
-                "16.8 4.1 18.4 > 15.6 0.8 28"
+                "21.4 3.5 15.6 > 15.4 1 21 @0.6"
             ]
         }
     ],
     "scotland.tr2": [
         {
             "name": "castle-river",
-            "subject": "The Scottish castle: out from under the bridge, up to its walls with the red ivy and round to the evening sun",
-            "speed": 1.5,
+            "subject": "The Scottish castle: over the loch, out from under the bridge, up to its walls with the red ivy and round to the evening sun",
+            "speed": 1.2,
             "keys": [
-                "43.5 2.6 37.8 > 53 2.6 37",
+                "35.4 4.2 39.4 > 45 6 46 @1.3",
+                "39 3 38.8 > 48 3.6 40 @1.4",
+                "43.5 2.6 37.8 > 53 2.6 37 @1.3",
                 "50 2.7 36.8 > 59 3.4 36",
                 "56.5 3.8 36.5 > 60 5.4 43",
                 "58 5.8 40 > 52 7.5 47",
@@ -45,7 +55,7 @@
                 "51 8.6 39.6 > 51.5 8.8 48",
                 "51.4 8.4 37 > 60 8 42",
                 "54 7.9 34.6 > 64 7.4 35",
-                "60.5 7.4 32.4 > 70 7 32.5"
+                "60.5 7.4 32.4 > 70 7 32.5 @0.6"
             ]
         },
         {
@@ -72,63 +82,73 @@
     "slinc.tr2": [
         {
             "name": "balloon",
-            "subject": "The balloon under the red and violet sky, from the rocks in the sea up beside its basket",
-            "speed": 1.15,
+            "subject": "The balloon under the red and violet sky: from the palm beach over the rocks in the sea up beside its basket and round it",
+            "speed": 1.3,
             "keys": [
-                "65.8 -2 18.4 > 71 1 25",
-                "65.8 0 20 > 71 1.4 25",
-                "67.4 1.5 18.4 > 71.4 1.6 25",
-                "73 1.8 18.2 > 71.6 1.6 25",
-                "77.4 1.6 21 > 71.2 1.6 24.6",
-                "78 1.8 24 > 70 1.8 25.4"
+                "82.4 -5 22.6 > 74 -4.2 24 @0.7",
+                "78.6 -4.4 22.6 > 71 -3.2 21",
+                "73.4 -3.6 20.8 > 67 -1.6 21",
+                "68.4 -1.8 18.8 > 70.4 0.8 25",
+                "66.4 0.4 19 > 71 1.4 25",
+                "69.4 1.7 18.2 > 71.4 1.6 25",
+                "74.6 1.8 18.6 > 71.4 1.6 25",
+                "78 1.9 22 > 70.8 1.7 24.8",
+                "76 2.2 28.4 > 71 1.7 25 @0.5"
             ]
         }
     ],
     "undersea.tr2": [
         {
             "name": "sea-base",
-            "subject": "The sunken laboratory: over the reef to the green ball with its lights and round it past the lit windows",
-            "speed": 1.2,
+            "subject": "The sunken laboratory: through the reef to the green ball with its lights, round it past the lit windows and up for a look back",
+            "speed": 1.15,
             "keys": [
-                "30.4 5.2 53.2 > 37 7 51.4",
+                "22.6 5.6 48.4 > 31 6.6 52 @0.7",
+                "25.6 6.2 51.8 > 35 6.6 52",
+                "30.4 5.8 53 > 37 7 51.6",
                 "32.4 7.4 54 > 38.5 7.5 52",
                 "33.4 8.2 50 > 39 7.6 52.6",
                 "36.4 8.2 47.2 > 39.6 7.4 53",
                 "41 7.9 47 > 38.8 7.2 53",
-                "44.4 7.7 49.6 > 37.6 7.4 53",
-                "45 7.5 52.8 > 37 7.4 52.6"
+                "44.4 7.7 49.6 > 37.6 7.4 53 @0.8",
+                "44 8.8 46.6 > 38.4 7.6 52.6",
+                "40.6 9.8 44 > 38.6 7.8 52 @0.5"
             ]
         }
     ],
     "willsden.tr2": [
         {
             "name": "standing-stones",
-            "subject": "The heather valley of the Highlands: between the standing stones and up to the stone circle in the evening sun",
-            "speed": 1.3,
+            "subject": "The Highlands: into the heather valley between the standing stones and up to the stone circle in the evening sun",
+            "speed": 1.15,
             "keys": [
-                "68.5 5 33.4 > 76 4.6 33",
-                "73 4.6 33.6 > 80 4.4 31",
-                "77.6 4.4 31 > 83 4.7 28.5",
-                "80.4 4.7 28.6 > 85 5.2 33",
+                "67 6.4 35.4 > 76 4.8 33.4 @0.7",
+                "70.4 5.2 33.8 > 78 4.4 31.6",
+                "75 4.5 32.8 > 81 4.4 30",
+                "79.4 4.6 29.4 > 84 5 31",
                 "82.8 5.2 28.4 > 86 5.8 35.4",
-                "84.8 5.8 30 > 86.4 6.2 37",
-                "84.8 6.3 32.8 > 86.4 6.3 38"
+                "84.6 5.9 30.6 > 87 6.2 37",
+                "84.4 6.4 34 > 91 6.5 37.4 @0.6"
             ]
         }
     ],
     "zoo.tr2": [
         {
             "name": "riviera",
-            "subject": "The seaside town by night: over the rocks up to the clock tower and down the street with the lamps to the fountain",
-            "speed": 1.35,
+            "subject": "The seaside town by night: over the rocks to the clock tower and down the street with the lamps, then the glass house with its palms",
+            "speed": 1.2,
             "keys": [
-                "87.6 -2 11.5 > 82 1 21",
+                "87.6 -2 11.5 > 82 1 21 @0.8",
                 "85 0.6 15 > 78 2.6 23",
                 "82 2 19.5 > 75 2.8 24",
                 "78.6 2.6 22.4 > 70 2.6 23.6",
                 "74 2.2 23.4 > 65 2.2 23.4",
                 "70 2.6 23.8 > 61 2.4 23.2",
-                "67 3.4 23.5 > 59 2.4 23.2"
+                "67 3.4 23.5 > 59 2.4 23.2 @0.6",
+                "cut",
+                "71.6 5 55.4 > 64 4.8 49 @0.6",
+                "69 5.4 52.6 > 62 4.8 49.6",
+                "67.6 5 53.6 > 61 5 49 @0.5"
             ]
         }
     ]
