@@ -575,7 +575,7 @@ function EndedGame({ waiting }: { waiting: boolean }) {
     }, [waiting]);
     return (
         <div className="home__note" role="status">
-            {name !== null && <p className="play__note">{name} stopped unexpectedly.</p>}
+            {name !== null && !waiting && <p className="play__note">{name} stopped unexpectedly.</p>}
         </div>
     );
 }

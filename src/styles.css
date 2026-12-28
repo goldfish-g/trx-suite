@@ -1493,6 +1493,13 @@ html[data-input='keyboard'] .source__repo:focus {
     z-index: 100;
 }
 
+/* Below the logo and the buttons at the top, which fill a narrow screen. */
+@media (max-width: 640px) {
+    .home__note {
+        top: calc(72px + var(--safe-top));
+    }
+}
+
 .play__note--error {
     background: linear-gradient(rgba(124, 32, 32, 0.45), rgba(124, 32, 32, 0.45)), rgba(0, 0, 0, 0.85);
     box-shadow: var(--frame-danger);
