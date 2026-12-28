@@ -29,7 +29,8 @@ menu, store sign-in and offline support.
   the game does, each at the speed and strength of the original program.
   The files say what moves; the graphics card moves it, so the processor
   only hands it the time. Somebody who asks for less motion gets the level
-  standing still.
+  standing still. What stands in the rooms has the light of its corners and the
+  one it was placed in put together as each game does (`build/light.ts`).
 - **The flybys are planned to show each level off** (`src/flyby/route/plan.ts`):
   long, slow tours over the places Lara can reach (`reach.ts`: a flood from
   her start and every trigger she sets off, by walking, climbing, ladders,
