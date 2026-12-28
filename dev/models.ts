@@ -1,4 +1,4 @@
-// Preview of the menu artifacts in the light the menu has before a level flies by.
+// Preview of the menu artifacts as the menu shows them.
 //
 //   /dev/models.html                 all eight in a 4×2 grid, slowly turning
 //   ?kind=<key>                      one artifact, large
@@ -13,7 +13,7 @@
 // Sets window.__ready once a few frames have rendered (for scripts/shoot.mjs).
 
 import * as THREE from 'three';
-import { ARTIFACT_KINDS, createArtifact, LevelLight, type Artifact, type ArtifactKind } from '../src/menu/models';
+import { ARTIFACT_KINDS, createArtifact, type Artifact, type ArtifactKind } from '../src/menu/models';
 
 declare global {
     interface Window {
@@ -50,7 +50,6 @@ document.body.appendChild(renderer.domElement);
 const scene = new THREE.Scene();
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.05;
-scene.add(...new LevelLight().lights);
 
 // ?leak=1: build, draw and dispose every artifact a few times, and check that
 // the renderer's geometry/texture/program counts return to where they were

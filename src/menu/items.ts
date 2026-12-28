@@ -16,7 +16,7 @@ export interface RingItem {
     tagline: string;
     /** Drawn when the server has no object from the game for the ring. */
     artifact: ArtifactKind;
-    /** How the game's own object (shared/ring/sources.ts) stands, and what it is made of. */
+    /** How the game's own object (shared/ring/sources.ts) stands on the ring. */
     look: Look;
 }
 
@@ -28,14 +28,14 @@ function official(mod: string, artifact: ArtifactKind, tagline: string, look: Lo
 
 /** In the order the owner asked for: the four games, their expansions, then custom levels. */
 export const RING_ITEMS: readonly RingItem[] = [
-    official('tr1', 'scion', '1996', { turn: [90, 0, 0], metal: 0.6, worn: 0.6 }),
-    official('tr2', 'dagger', '1997', { turn: [0, 0, 90], metal: 1, blade: true, worn: 0.45, rough: 0.7 }),
-    official('tr3', 'meteorite', '1998', { glow: 0.1, rough: 0.62, faded: 0.18 }),
-    official('tr4', 'eye', 'Tomb Raider IV · 1999', { turn: [90, 180, 0], metal: 0.9, worn: 0.5, rough: 0.6 }),
-    official('tr1-ub', 'cat', 'Tomb Raider Gold · 1998', { turn: [0, 180, 0], rough: 0.88, scale: 0.92 }),
-    official('tr2-gm', 'mask', 'Tomb Raider II Gold · 1999', { turn: [0, 180, 0], metal: 1, worn: 0.5 }),
-    official('tr3-la', 'hand', 'Tomb Raider III Gold · 2000', { glow: 0.1, rough: 0.62, faded: 0.18 }),
-    { key: 'custom', game: null, title: 'Custom Levels', tagline: 'TRLE levels made by the community', artifact: 'compass', look: { turn: [18, 0, 0], metal: 0.9, worn: 0.5, rough: 0.9 } },
+    official('tr1', 'scion', '1996', { turn: [90, 0, 0] }),
+    official('tr2', 'dagger', '1997', { turn: [0, 0, 90], bright: 1.05 }),
+    official('tr3', 'meteorite', '1998', { glow: 0.55, bright: 1.08 }),
+    official('tr4', 'eye', 'Tomb Raider IV · 1999', { turn: [90, 180, 0] }),
+    official('tr1-ub', 'cat', 'Tomb Raider Gold · 1998', { turn: [0, 180, 0], bright: 1.06, scale: 0.92 }),
+    official('tr2-gm', 'mask', 'Tomb Raider II Gold · 1999', { turn: [0, 180, 0], bright: 0.9 }),
+    official('tr3-la', 'hand', 'Tomb Raider III Gold · 2000', { glow: 0.55, bright: 1.06 }),
+    { key: 'custom', game: null, title: 'Custom Levels', tagline: 'TRLE levels made by the community', artifact: 'compass', look: { turn: [18, 0, 0] } },
 ];
 
 export type ItemStatus =

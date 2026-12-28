@@ -20,15 +20,18 @@ export interface Subject {
     render(renderer: THREE.WebGLRenderer): void;
 }
 
-/** Sharp is what is up to so many times as far away as what the lens is set to, and down to one in so many. */
-const BEHIND = 1.7;
-const BEFORE = 2.2;
-/** Beyond that, how large a point is drawn, as a part of the picture's height, for each one through a square. */
-const REACH_BEHIND = 0.034;
-const REACH_BEFORE = 0.02;
-/** And at most. */
-const WIDEST = 0.011;
-/** Up to the first it stays sharp, from the second it is blurred. */
+/** How much is out of focus, and how far. */
+export const OPENING = {
+    /** Sharp is what is up to so many times as far away as what the lens is set to, and down to one in so many. */
+    behind: 1.35,
+    before: 1.55,
+    /** Beyond that, how large a point is drawn, as a part of the picture's height, for each one through a square. */
+    reachBehind: 0.18,
+    reachBefore: 0.085,
+    /** And at most. */
+    widest: 0.028,
+};
+/** Points up to the first size, as a part of the picture's height, stay sharp, and from the second on they are blurred. */
 const SHARP = [0.0009, 0.0028] as const;
 /** The nearest the lens is set, in squares: closer things are passing by. */
 const NEAREST = 2.5;
@@ -57,7 +60,9 @@ uniform sampler2D uPicture;
 uniform sampler2D uDepth;
 uniform vec2 uThrough; // one through the nearest and the farthest the camera sees
 uniform vec2 uSize; // of the picture, in pixels
-uniform float uHeight; // what the blur is a part of, in pixels
+uniform float uWidest; // the largest a point is drawn, in pixels
+uniform vec2 uKept; // times the focus: where the blur begins behind it, and before it
+uniform vec2 uReach; // how fast it grows from there, behind and before
 flat in float vFocus;
 out vec4 fragColor;
 
@@ -67,9 +72,7 @@ float through(ivec2 at) {
 /** -1 to 1: how far out of focus, below 0 what is nearer. */
 float blur(ivec2 at) {
     float here = through(at);
-    float behind = max(0.0, vFocus * ${(1 / BEHIND).toFixed(3)} - here) * ${(REACH_BEHIND / WIDEST).toFixed(3)};
-    float before = max(0.0, here - vFocus * ${BEFORE.toFixed(3)}) * ${(REACH_BEFORE / WIDEST).toFixed(3)};
-    return clamp(behind - before, -1.0, 1.0);
+    return clamp(max(0.0, vFocus * uKept.x - here) * uReach.x - max(0.0, here - vFocus * uKept.y) * uReach.y, -1.0, 1.0);
 }
 `;
 
@@ -119,10 +122,30 @@ void main() {
 }
 `;
 
+/** Half the size of that, and of the next, in the same way: for what is blurred wide. */
+const SMALLER_STILL = /* glsl */ `
+${COMMON}
+uniform sampler2D uSmall;
+
+void main() {
+    ivec2 at = ivec2(gl_FragCoord.xy) * 2;
+    vec4 sum = vec4(0.0);
+    float widest = 0.5;
+    for (int i = 0; i < 4; i++) {
+        vec4 one = texelFetch(uSmall, min(at + ivec2(i & 1, i >> 1), textureSize(uSmall, 0) - 1), 0);
+        if (abs(one.a - 0.5) > abs(widest - 0.5)) widest = one.a;
+        sum += vec4(one.rgb, 1.0) * (abs(one.a - 0.5) + 0.005);
+    }
+    fragColor = vec4(sum.rgb / sum.a, widest);
+}
+`;
+
 /** Gathers around each pixel whatever is blurred so far that it reaches it. Alpha: how much of that is nearer than the focus. */
 const SOFTER = /* glsl */ `
 ${COMMON}
 uniform sampler2D uSmall;
+uniform sampler2D uQuarter;
+uniform sampler2D uEighth;
 const int TAPS = 24;
 
 void main() {
@@ -130,13 +153,16 @@ void main() {
     vec2 at = gl_FragCoord.xy * texel;
     vec4 own = texture(uSmall, at);
     float here = own.a * 2.0 - 1.0;
-    float widest = uHeight * ${(WIDEST / 2).toFixed(5)}; // of these pixels, which are twice as large
+    float widest = 0.5 * uWidest; // of these pixels, which are twice as large
     vec3 sum = own.rgb * own.rgb;
     float near = 0.0;
     for (int i = 0; i < TAPS; i++) {
         float far = pow((float(i) + 0.5) / float(TAPS), 0.7) * widest;
         float angle = float(i) * 2.3999632;
-        vec4 other = texture(uSmall, at + vec2(cos(angle), sin(angle)) * far * texel);
+        vec2 from = at + vec2(cos(angle), sin(angle)) * far * texel;
+        // The farther out, the wider apart they are, and the more each has to stand for.
+        float apart = min(0.43 * widest * pow((float(i) + 0.5) / float(TAPS), 0.2), 0.9 * far);
+        vec4 other = apart < 2.5 ? textureLod(uSmall, from, 0.0) : apart < 4.5 ? textureLod(uQuarter, from, 0.0) : textureLod(uEighth, from, 0.0);
         float there = other.a * 2.0 - 1.0;
         // What is behind never reaches over what is sharp before it.
         float reach = there > here && there > 0.0 ? min(there, 2.0 * abs(here)) : abs(there);
@@ -151,10 +177,11 @@ void main() {
 const LAID = /* glsl */ `
 ${COMMON}
 uniform sampler2D uSoft;
+uniform vec2 uSharp;
 uniform float uStrength;
 
 float soft(ivec2 at) {
-    return smoothstep(${(SHARP[0] / WIDEST).toFixed(4)}, ${(SHARP[1] / WIDEST).toFixed(4)}, abs(blur(at)));
+    return smoothstep(uSharp.x, uSharp.y, abs(blur(at)));
 }
 
 void main() {
@@ -216,12 +243,16 @@ export class Lens {
 
     private readonly picture: THREE.WebGLRenderTarget;
     private readonly small = flat(1, 1, THREE.LinearFilter);
+    private readonly quarter = flat(1, 1, THREE.LinearFilter);
+    private readonly eighth = flat(1, 1, THREE.LinearFilter);
     private readonly softened = flat(1, 1, THREE.LinearFilter);
     /** Where it is set, a single pixel each: as it was, and as it is. */
     private focus = [flat(1, 1, THREE.NearestFilter), flat(1, 1, THREE.NearestFilter)] as const;
-    private readonly shared: Record<'uPicture' | 'uDepth' | 'uThrough' | 'uSize' | 'uHeight' | 'uFocus', THREE.IUniform>;
+    private readonly shared: Record<'uPicture' | 'uDepth' | 'uThrough' | 'uSize' | 'uWidest' | 'uKept' | 'uReach' | 'uFocus', THREE.IUniform>;
     private readonly focusing: Pass;
     private readonly halving: Pass;
+    private readonly quartering: Pass;
+    private readonly eighthing: Pass;
     private readonly softening: Pass;
     private readonly laying: Pass;
     private readonly size = new THREE.Vector2();
@@ -246,13 +277,17 @@ export class Lens {
             uDepth: { value: this.picture.depthTexture },
             uThrough: { value: new THREE.Vector2() },
             uSize: { value: this.size },
-            uHeight: { value: 1 },
+            uWidest: { value: 1 },
+            uKept: { value: new THREE.Vector2() },
+            uReach: { value: new THREE.Vector2() },
             uFocus: { value: null },
         };
         this.focusing = new Pass(FOCUS, { ...this.shared, uGlide: { value: 1 } });
         this.halving = new Pass(SMALLER, { ...this.shared });
-        this.softening = new Pass(SOFTER, { ...this.shared, uSmall: { value: this.small.texture } });
-        this.laying = new Pass(LAID, { ...this.shared, uSoft: { value: this.softened.texture }, uStrength: { value: 0 } });
+        this.quartering = new Pass(SMALLER_STILL, { ...this.shared, uSmall: { value: this.small.texture } });
+        this.eighthing = new Pass(SMALLER_STILL, { ...this.shared, uSmall: { value: this.quarter.texture } });
+        this.softening = new Pass(SOFTER, { ...this.shared, uSmall: { value: this.small.texture }, uQuarter: { value: this.quarter.texture }, uEighth: { value: this.eighth.texture } });
+        this.laying = new Pass(LAID, { ...this.shared, uSoft: { value: this.softened.texture }, uSharp: { value: new THREE.Vector2() }, uStrength: { value: 0 } });
     }
 
     /** Lets the blur come or go for `dt` seconds more. Returns whether any of it shows. */
@@ -265,6 +300,7 @@ export class Lens {
     /** Draws the subject through the lens onto the canvas. */
     draw(renderer: THREE.WebGLRenderer, subject: Subject, dt: number): void {
         this.fit(renderer);
+        this.open();
         const { camera } = subject;
         this.shared.uThrough.value.set(1 / camera.near, 1 / camera.far);
 
@@ -291,6 +327,8 @@ export class Lens {
         this.focus = [now, before];
 
         this.halving.draw(renderer, this.small);
+        this.quartering.draw(renderer, this.quarter);
+        this.eighthing.draw(renderer, this.eighth);
         this.softening.draw(renderer, this.softened);
         this.laying.uniforms.uStrength!.value = this.strength;
         this.laying.draw(renderer, null);
@@ -300,15 +338,24 @@ export class Lens {
         const { width, height } = renderer.domElement;
         if (this.size.x === width && this.size.y === height) return;
         this.size.set(width, height);
-        // As tall as a screen on its side would be: held upright, the same things are as small.
-        this.shared.uHeight.value = 0.75 * Math.sqrt(width * height);
         this.picture.setSize(width, height);
         for (const target of [this.small, this.softened]) target.setSize(Math.ceil(width / 2), Math.ceil(height / 2));
+        this.quarter.setSize(Math.ceil(width / 4), Math.ceil(height / 4));
+        this.eighth.setSize(Math.ceil(width / 8), Math.ceil(height / 8));
+    }
+
+    private open(): void {
+        const { behind, before, reachBehind, reachBefore, widest } = OPENING;
+        // As tall as a screen on its side would be: held upright, the same things are as small.
+        this.shared.uWidest.value = widest * 0.75 * Math.sqrt(this.size.x * this.size.y);
+        this.shared.uKept.value.set(1 / behind, before);
+        this.shared.uReach.value.set(reachBehind, reachBefore).divideScalar(widest);
+        this.laying.uniforms.uSharp!.value.set(...SHARP).divideScalar(widest);
     }
 
     dispose(): void {
         this.picture.depthTexture?.dispose();
-        for (const target of [this.picture, this.small, this.softened, ...this.focus]) target.dispose();
-        for (const pass of [this.focusing, this.halving, this.softening, this.laying]) pass.dispose();
+        for (const target of [this.picture, this.small, this.quarter, this.eighth, this.softened, ...this.focus]) target.dispose();
+        for (const pass of [this.focusing, this.halving, this.quartering, this.eighthing, this.softening, this.laying]) pass.dispose();
     }
 }

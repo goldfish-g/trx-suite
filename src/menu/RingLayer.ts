@@ -1,10 +1,10 @@
 // The ring of games: one artifact per game on a slowly turning circle, the
-// chosen one in front, in the light of the level behind them. The player
-// turns it with arrows, a d-pad, a swipe, the mouse wheel or a click.
+// chosen one in front. The player turns it with arrows, a d-pad, a swipe, the
+// mouse wheel or a click.
 
 import * as THREE from 'three';
 import type { Layer, Viewport } from '../stage/Stage';
-import { LevelLight, type Artifact } from './models';
+import type { Artifact } from './models';
 
 export interface RingEntry {
     locked: boolean;
@@ -29,7 +29,6 @@ export class RingLayer implements Layer {
     readonly camera = new THREE.PerspectiveCamera(VERTICAL_FOV, 1, 0.1, 100);
 
     private readonly slots: Slot[] = [];
-    private readonly light = new LevelLight();
     /** Whether every model's shaders are built. */
     private compiled = false;
     /** Where the ring is turned to, in slots; not wrapped, so turns stay smooth. */
@@ -48,8 +47,6 @@ export class RingLayer implements Layer {
             this.scene.add(group);
             this.slots.push({ group, artifact: null, appear: 0, locked: entry.locked, focus: 0, spin: 0 });
         }
-
-        this.scene.add(...this.light.lights);
     }
 
     get count(): number {
@@ -116,9 +113,8 @@ export class RingLayer implements Layer {
         return ((resting % n) + n) % n;
     }
 
-    update(dt: number, viewport: Viewport, light: Float32Array | null): void {
+    update(dt: number, viewport: Viewport): void {
         this.time += dt;
-        this.light.follow(light, dt);
         const ease = 1 - Math.exp(-dt * (this.reducedMotion ? 14 : 7));
         this.position += (this.target - this.position) * ease;
         if (Math.abs(this.target - this.position) < 1e-4) this.position = this.target;

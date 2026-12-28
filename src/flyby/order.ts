@@ -66,7 +66,7 @@ export interface Row {
 }
 
 /** After this many flights of one game, the next one may be of any. */
-const LONGEST_ROW = 8;
+const LONGEST_ROW = 4;
 
 /**
  * The game the next flight is from: any at first. Then most likely the same,

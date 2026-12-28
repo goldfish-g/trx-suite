@@ -1,8 +1,8 @@
 // The ring's models: for each entry of the menu's ring, an object cut out of
 // a level in the game packages this server holds (shared/ring/sources.ts
 // lists which). They are built once, in memory, and again when a package
-// changes. Players without a game still see its object: a few hundred
-// polygons and a small texture, not the game.
+// changes, and painted in plain colours (shared/ring/coats.ts). Players
+// without a game still see its object: a few hundred polygons, not the game.
 
 import { createHash } from 'node:crypto';
 import { stat } from 'node:fs/promises';
@@ -11,7 +11,9 @@ import type { FastifyBaseLogger } from 'fastify';
 import type { RingManifest, RingModelFile } from '../../shared/api.ts';
 import { parseLevel } from '../../shared/level/parse.ts';
 import type { Level } from '../../shared/level/types.ts';
+import { RING_COATS } from '../../shared/ring/coats.ts';
 import { extractObject, type ObjectModel } from '../../shared/ring/extract.ts';
+import { repaint } from '../../shared/ring/paint.ts';
 import { RING_SOURCES } from '../../shared/ring/sources.ts';
 import type { Catalog } from './catalog.ts';
 import { encodePng } from './png.ts';
@@ -81,7 +83,10 @@ async function build(catalog: Catalog, log: FastifyBaseLogger): Promise<RingMode
             const level = await levelOf(archive, source.level);
             const model = level === null ? null : extractObject(level, source.object);
             if (model === null) continue;
-            const json = JSON.stringify(toFile(model, source.name));
+            const coat = RING_COATS[item];
+            const json = JSON.stringify(toFile(coat === undefined ? model : repaint(model, coat), source.name));
+            // Painting one takes up to a second or two: others get their turn in between.
+            await new Promise((resolve) => setImmediate(resolve));
             const version = createHash('sha256').update(json).digest('hex').slice(0, 12);
             const file = `${item}.${version}.json`;
             files.set(file, json);

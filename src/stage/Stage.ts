@@ -13,16 +13,13 @@ export interface Viewport {
 }
 
 export interface Layer {
-    /** `light`: what the level behind it shows on each side of the camera, once there is one. */
-    update(dt: number, viewport: Viewport, light: Float32Array | null): void;
+    update(dt: number, viewport: Viewport): void;
     render(renderer: THREE.WebGLRenderer): void;
     dispose(): void;
 }
 
 /** The flyby: it only needs the screen's aspect ratio. */
 export interface BackgroundLayer extends Subject {
-    /** Which colour comes from the camera's right, left, above, below, behind and ahead: red, green and blue for each, in amounts of light. */
-    readonly light: Float32Array;
     update(dt: number, aspect: number): void;
     /** Moves nothing but the camera from now on. */
     standStill(): void;
@@ -125,7 +122,7 @@ export class Stage {
             renderer.clearDepth();
         }
         if (this.foreground !== null && this.showForeground) {
-            this.foreground.update(dt, this.viewport, this.background?.light ?? null);
+            this.foreground.update(dt, this.viewport);
             this.foreground.render(renderer);
         }
         this.onFrame?.(this.viewport);

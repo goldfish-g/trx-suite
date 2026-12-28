@@ -89,9 +89,9 @@ describe('the game of the next flight', () => {
     });
 
     it('is mostly the same at first, and any after a long row', () => {
-        const chances = [1, 2, 3, 4, 5, 6, 7, 8, 12].map(stays);
-        expect(chances[0]).toBeGreaterThan(0.95);
-        chances.slice(1, 8).forEach((chance, i) => expect(chance).toBeLessThan(chances[i]!));
+        const chances = [1, 2, 3, 4, 8].map(stays);
+        expect(chances[0]).toBeGreaterThan(0.93);
+        chances.slice(1, 4).forEach((chance, i) => expect(chance).toBeLessThan(chances[i]!));
         for (const chance of chances.slice(-2)) expect(chance).toBeCloseTo(21 / 86, 1);
     });
 
@@ -104,8 +104,8 @@ describe('the game of the next flight', () => {
             if (row !== null && next.game !== row.game) rows.push(row.flights);
             row = next;
         }
-        expect(rows.reduce((sum, flights) => sum + flights, 0) / rows.length).toBeGreaterThan(5);
-        expect(rows.filter((flights) => flights >= 3).length / rows.length).toBeGreaterThan(0.9);
+        expect(rows.reduce((sum, flights) => sum + flights, 0) / rows.length).toBeGreaterThan(3);
+        expect(rows.filter((flights) => flights >= 2).length / rows.length).toBeGreaterThan(0.9);
     });
 
     it('is another one when the last is gone, and none without any', () => {

@@ -59,12 +59,12 @@ menu, store sign-in and offline support.
 - **The menu shows one flight after another** (`src/flyby/show.ts`), each
   through another level. The first is from any game. Then the next is most
   likely of the same game or its expansion, which play the same music, and
-  less and less likely so with each flight, until after eight it is any
-  again (`order.ts`): about four minutes in one game, enough for its theme
-  to play through. All flights of a game are shown before one comes again,
-  in a new order each time, also from visit to visit. The next level is read
-  during the last seconds of a flight; when the game changes, the music
-  fades out with the picture and the other theme starts with the next.
+  less and less likely so with each flight, until after four it is any
+  again (`order.ts`): about two and a half minutes in one game. All flights
+  of a game are shown before one comes again, in a new order each time, also
+  from visit to visit. The next level is read during the last seconds of a
+  flight; when the game changes, the music fades out with the picture and the
+  other theme starts with the next.
 - **Nobody stands about in them** (`src/flyby/build/objects.ts`): creatures,
   people, save crystals and things to pick up are left out, by the kinds of
   object of each game. Doors, statues, traps, vehicles and the dead stay.
@@ -89,11 +89,10 @@ menu, store sign-in and offline support.
   Rathmore from The Lost Artifact, and The Last Revelation's compass for
   custom levels. Games the player has not unlocked show theirs turned to
   stone. Without the games on the server, the ring draws artifacts of its
-  own. They are of what they show, worn metal, stone or leather, told from
-  the colours of their own pictures (`src/menu/models/game.ts`, `grain.ts`),
-  and stand in the light of the place behind them: how bright and of what
-  colour each room of a level is, from every side, is worked out as the level
-  is read (`src/flyby/build/tones.ts`, `src/menu/models/light.ts`).
+  own. All are painted in a few plain colours, taken from their pictures in
+  the games (`shared/ring/coats.ts`), and matte, so that nothing glints
+  (`src/menu/models/matte.ts`). They bring their own light and stand out in
+  front of a dark cave too.
 - **The games' own sound.** The menu plays the main theme of the game whose
   level flies by (`shared/themes.ts`: the title screens' tracks, but The
   Last Revelation's main theme rather than its title screen's ambience),
