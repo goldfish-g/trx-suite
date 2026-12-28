@@ -67,6 +67,14 @@ describe('what Lara has at the start', () => {
         expect((await flow(3, LEVELS, { 1: [GIVE, 1016] }))[1]).toEqual(['1 flare', ...MEDICINE]);
     });
 
+    // No archive we know gives the MP5 or its clips, or the Desert Eagle's, but the program knows them by these numbers.
+    it('goes by the numbers the program has for the guns of Tomb Raider III and what they are loaded with', async () => {
+        const guns = ['pistols', 'shotgun', 'desert_eagle', 'uzis', 'harpoon_gun', 'mp5', 'rocket_gun', 'grenade_gun'];
+        const loads = ['pistols', 'shotgun', 'desert_eagle', 'uzis', 'harpoon_gun', 'mp5', 'rocket', 'grenade'].map((gun) => `${gun}_ammo`);
+        const all = [...guns, ...loads].map((name) => `1 ${name}`);
+        expect((await flow(3, LEVELS, { 1: all.flatMap((_, i) => [GIVE, 1000 + i]) }))[1]).toEqual([...all, ...MEDICINE]);
+    });
+
     it('is all but the weapons where the game flow takes those: the shells of the shotgun stay', async () => {
         expect((await flow(2, LEVELS, { 1: [NO_WEAPONS] }))[1]).toEqual(['remove_weapons', '1 shotgun_ammo', ...MEDICINE]);
         expect((await flow(2, LEVELS, { 1: [NO_WEAPONS, GIVE, SHOTGUN] }))[1]).toEqual(['remove_weapons', '1 shotgun', '1 shotgun_ammo', ...MEDICINE]);
