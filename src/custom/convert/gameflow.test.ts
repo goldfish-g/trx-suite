@@ -7,6 +7,8 @@ import { processFiles } from '../../../converter/client/src/converter/gamedata.t
 import { setupCustomGameflow } from '../../../converter/client/src/converter/gameflow.ts';
 import { readLevelObjects } from '../../../converter/client/src/converter/level.ts';
 import { migrateToCurrentTRX } from '../../../converter/client/src/converter/migrate.ts';
+import { parseJSON5 } from '../../../converter/client/src/converter/json5.ts';
+import { flattenStrings } from '../../../converter/client/src/converter/strings.ts';
 import type { MappedFile } from '../../../converter/client/src/converter/types.ts';
 
 const encoder = new TextEncoder();
@@ -229,16 +231,25 @@ describe('the names of keys, puzzle pieces and pickups', () => {
             { path: `games/${mod}/tombpc.dat`, data: Uint8Array.from([...script(levels, {}, titles, starts), ...end.slice(0, end.length - cut)]) },
             ...brings.map((name) => ({ path: `games/${mod}/levels/${name}`, data: level(game) })),
         ], mod, game, false);
-        const strings = files.filter(({ path }) => /\/strings[^/]*\.json5$/.test(path)).map(({ data }) => JSON.stringify(JSON.parse(new TextDecoder().decode(data)).levels));
+        const strings = files.filter(({ path }) => /\/strings[^/]*\.json5$/.test(path)).map(({ data }) => JSON.stringify(JSON.parse(new TextDecoder().decode(data)).levels)).filter((levels) => levels !== undefined);
         expect(strings.length).toBeGreaterThan(1);
         expect(new Set(strings).size).toBe(1);
         const said = JSON.parse(strings[0]) as { title: string; objects?: Record<string, { name: string }> }[];
-        return said.map(({ title, objects }) => [title, ...Object.entries(objects ?? {}).map(([thing, { name }]) => `${thing.replace('_item', '')}: ${name}`)]);
+        return said.map(({ title, objects }) => [title, ...Object.entries(objects ?? {}).filter(([, { name }]) => name !== ' ').map(([thing, { name }]) => `${thing.replace('_item', '')}: ${name}`)]);
+    }
+
+    async function levelNames(names: Record<string, string[]>): Promise<Record<string, string>[]> {
+        const files = await setupCustomGameflow([
+            { path: `games/${mod}/tombpc.dat`, data: Uint8Array.from([...script(LEVELS, {}, LEVELS, {}), ...tail(names, LEVELS.length)]) },
+            ...LEVELS.map((name) => ({ path: `games/${mod}/levels/${name}`, data: level(2) })),
+        ], mod, 2, false);
+        const strings = JSON.parse(new TextDecoder().decode(files.find(({ path }) => path.endsWith('/strings.json5'))!.data)) as { levels: { objects?: Record<string, { name: string }> }[] };
+        return strings.levels.map(({ objects }) => Object.fromEntries(Object.entries(objects ?? {}).map(([thing, { name }]) => [thing, name])));
     }
 
     it('are the author\'s, level by level and in every language', async () => {
         const names = { key_1: ['K1', 'Guardhouse Key', 'Rusty Key'], puzzle_3: ['P3', 'P3', 'Infada Stone '], pickup_2: ['', 'Gong Hammer'] };
-        const said = [['home.tr2'], ['one.tr2', 'pickup_2: Gong Hammer', 'key_1: Guardhouse Key'], ['two.tr2', 'puzzle_3: Infada Stone', 'key_1: Rusty Key']];
+        const said = [['home.tr2', 'puzzle_3: P3', 'key_1: K1'], ['one.tr2', 'puzzle_3: P3', 'pickup_2: Gong Hammer', 'key_1: Guardhouse Key'], ['two.tr2', 'puzzle_3: Infada Stone', 'key_1: Rusty Key']];
         expect(await named(names)).toEqual(said);
         expect(await named(names, { game: 3 })).toEqual(said);
         expect(await named(names, { brings: ['two.tr2'] })).toEqual([said[2]]);
@@ -249,21 +260,76 @@ describe('the names of keys, puzzle pieces and pickups', () => {
         expect(await named({ key_4: ['a key', 'b key', 'c key', 'd key'] }, { levels, titles: levels, starts: { 1: 3 }, brings: ['three.tr2'] })).toEqual([['three.tr2', 'key_4: d key']]);
     });
 
-    it('have the accents the old fonts drew over a letter, and so have the titles', async () => {
-        const titles = ['L\')epave assi)eg)ee', 'Attaque $a l\'usine (w/ Secrets)', 'Sierra Espu)na (NEW)'];
-        const names = { key_1: ['Cl)e de l\'entrep(ot', 'Eiserner Schl~ussel', 'Monk\xb4s Drum'], key_2: ['Key (east)', '(etage', 'Lara\'s :) Key'], key_3: ['\xe9t\xe9', '5$ (', '$ Key'] };
+    it('have the accents and signs the old fonts drew, and so have the titles', async () => {
+        const titles = ['L\')epave assi)eg)ee', 'Attaque $a l\'usine', 'Sierra Espu)na (NEW)'];
+        const names = { key_1: ['Cl)e de l\'entrep(ot', 'Eiserner Schl~ussel', 'Monk\xb4s Drum'], key_2: ['Gro=e T~ur', '(etage', 'Lock; <A> # B'], key_3: ['\xe9t\xe9', '5$ (', '$ Key'], key_4: ['Up [ or ]', 'C|D\\', '(m)'] };
         expect(await named(names, { titles })).toEqual([
-            ['L\'épave assiégée', 'key_1: Clé de l\'entrepôt', 'key_2: Key (east)', 'key_3: été'],
-            ['Attaque à l\'usine (w/ Secrets)', 'key_1: Eiserner Schlüssel', 'key_2: êtage', 'key_3: 5$ ('],
-            ['Sierra Espuńa (NEW)', 'key_1: Monk\'s Drum', 'key_2: Lara\'s :) Key', 'key_3: Key'],
+            ['L\'épave assiégée', 'key_1: Clé de l\'entrepôt', 'key_2: Große Tür', 'key_3: été', 'key_4: Up \\{arrow up} or \\{arrow down}'],
+            ['Attaque à l\'usine', 'key_1: Eiserner Schlüssel', 'key_2: êtage', 'key_3: 5\\{grave accent} \\{circumflex accent}', 'key_4: C\\{icon music}D©'],
+            ['Sierra Espuńa \\{circumflex accent}NEW\\{acute accent}', 'key_1: Monk\'s Drum', 'key_2: Lock: "A+ & B', 'key_3: \\{grave accent} Key', 'key_4: \\{circumflex accent}m\\{acute accent}'],
         ]);
     });
 
-    it('stay TRX\'s own where the script has none, or is cut short', async () => {
-        const names = { key_1: ['k1', ' P4 ', '\x02\x1f'], puzzle_1: ['P1', 'P5', 'P10'] };
-        expect(await named(names)).toEqual([['home.tr2'], ['one.tr2', 'puzzle_1: P5'], ['two.tr2', 'puzzle_1: P10']]);
+    it('are the placeholders of the script and nothing at all where it has no more, as on a PC', async () => {
+        const names = { key_1: ['k1', ' P4 ', '\x02\x1f'], puzzle_1: ['P1', '', 'P10'] };
+        expect(await named(names)).toEqual([['home.tr2', 'puzzle_1: P1', 'key_1: k1'], ['one.tr2', 'key_1: P4'], ['two.tr2', 'puzzle_1: P10']]);
+        const [, one, two] = await levelNames(names);
+        expect([one.puzzle_item_1, one.key_item_1, two.key_item_1, two.key_item_2]).toEqual([' ', 'P4', undefined, ' ']);
+    });
+
+    it('stay TRX\'s own where the script is cut short', async () => {
+        const names = { key_1: ['k1', 'P4'], puzzle_1: ['P1', 'P5', 'P10'] };
         expect(await named(names, { cut: 1 })).toEqual([['home.tr2'], ['one.tr2'], ['two.tr2']]);
         expect(await named({}, { cut: 1000 })).toEqual([['home.tr2'], ['one.tr2'], ['two.tr2']]);
+    });
+});
+
+describe('the words of the program an author wrote anew', () => {
+    const LEVELS = ['home.tr2', 'one.tr2'];
+    // As many texts as the programs of II and III have, those of the English original where the test uses them.
+    const texts = (count: number, own: Record<number, string>): string[] => Array.from({ length: count }, (_, i) => own[i] ?? `Text ${i}`);
+    const ENGLISH = { 0: 'INVENTORY', 4: 'Load Game', 36: 'Pistols', 51: 'Small Medi Pack', 53: 'Small Medi Pack', 76: 'of', 78: 'of' };
+
+    async function words(game: number, own: Record<number, string>, ownPc: Record<number, string> = {}) {
+        const list = game === 3 ? texts(92, { ...ENGLISH, ...own }) : texts(89, { ...ENGLISH, ...own });
+        const end = [...s16(list.length), ...block(list), ...block(texts(41, { 1: 'Demo Mode', ...ownPc })), ...Array.from({ length: 10 }).flatMap(() => block([], LEVELS.length))];
+        const files = await setupCustomGameflow([
+            { path: `games/${mod}/tombpc.dat`, data: Uint8Array.from([...script(LEVELS, {}, LEVELS, {}), ...end]) },
+            ...LEVELS.map((name) => ({ path: `games/${mod}/levels/${name}`, data: level(game) })),
+        ], mod, game, false);
+        return Object.fromEntries(files.filter(({ path }) => /\/strings[^/]*\.json5$/.test(path)).map(({ path, data }) => [/strings-?(.*)\.json5$/.exec(path)![1], flattenStrings(parseJSON5(new TextDecoder().decode(data)))]));
+    }
+
+    it('are what a player reads, in every language TRX has', async () => {
+        const said = await words(2, { 0: 'INVENTAR', 36: 'Rost;ge Pistolen', 51: 'Kleiner Verbandskasten', 76: 'von' }, { 1: 'Vorf~uhrung' });
+        expect(Object.keys(said).sort()).toEqual(['', 'de', 'en-gb', 'es', 'fr', 'gd', 'it', 'pl', 'ru', 'uk']);
+        for (const strings of Object.values(said)) {
+            expect(strings.get('general/inventory_ring/heading_inventory')).toBe('INVENTAR');
+            expect(strings.get('objects/pistols_item/name')).toBe('Rost:ge Pistolen');
+            expect(strings.get('objects/small_medipack_item/name')).toBe('Kleiner Verbandskasten');
+            expect(strings.get('general/stats/detail_fmt')).toBe('%d von %d');
+            expect(strings.get('general/misc/demo_mode')).toBe('Vorführung');
+        }
+    });
+
+    it('are TRX\'s own where they are those of the original, in the language of the player', async () => {
+        for (const [game, medipack] of [[2, 51], [3, 53]]) {
+            for (const strings of Object.values(await words(game, { [medipack]: 'SMALL MEDI-PACK' }))) {
+                for (const path of ['general/inventory_ring/heading_inventory', 'general/passport/load_game', 'objects/pistols_item/name', 'objects/small_medipack_item/name', 'general/stats/detail_fmt', 'general/misc/demo_mode']) {
+                    expect(strings.has(path), path).toBe(false);
+                }
+            }
+        }
+    });
+
+    it('stand in other places in Tomb Raider III, which has artefacts too', async () => {
+        const strings = (await words(3, { 41: 'P90', 53: 'Mazzo di cure', 81: 'Ora Dagger', 82: 'The Eye Of Isis', 83: '' }))[''];
+        expect(strings.get('objects/mp5_item/name')).toBe('P90');
+        expect(strings.has('objects/m16_item/name')).toBe(false);
+        expect(strings.get('objects/small_medipack_item/name')).toBe('Mazzo di cure');
+        expect(strings.get('objects/quest_item_2/name')).toBe('Ora Dagger');
+        expect(strings.has('objects/quest_item_3/name')).toBe(false);
+        expect(strings.get('objects/quest_item_4/name')).toBe(' ');
     });
 });
 
@@ -332,6 +398,8 @@ describe('what a level has no model of for the inventory', () => {
 
     it('is left alone in Tomb Raider II', async () => {
         expect(await added(2, [[], [PISTOL_MOVES], []])).toEqual([[], [], []]);
+    });
+});
 
 describe('the music of a game made for the original program', () => {
     it('is the tune that program plays under the statistics of a level', async () => {
