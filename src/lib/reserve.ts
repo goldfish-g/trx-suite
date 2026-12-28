@@ -62,6 +62,11 @@ function wasRoomFileThere(): boolean {
     }
 }
 
+/** Takes a file out of reach for a full device again, for a write failed where that one was taken for room. */
+export function doubtRoom(): void {
+    noteRoomFile(false);
+}
+
 /** Whether that made any room. */
 export async function giveUpReserve(): Promise<boolean> {
     const { bytes } = await ask({ file: RESERVE_FILE, bytes: 0 });
@@ -73,7 +78,9 @@ export async function giveUpReserve(): Promise<boolean> {
  * Whether the device has this much room, as far as the browser lets anyone
  * know. Once Chromium has cleared the whole site for want of room, it refuses
  * the site's files until it is started again. The file was there, so that is
- * what happened, and nothing is left that a write could harm: go on.
+ * what happened, and nothing is left that a write could harm: go on. Started
+ * again on a device that is still full, it refuses them as well: then the
+ * write fails, and whoever tried says so (doubtRoom).
  */
 export async function isThereRoom(bytes: number): Promise<boolean> {
     const { full, outOfReach, error } = await ask({ file: ROOM_FILE, bytes });

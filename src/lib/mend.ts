@@ -15,7 +15,7 @@
 // app, which cannot be opened to remove a game before.
 
 import { create } from 'zustand';
-import { giveUpReserve, isThereRoom } from './reserve';
+import { doubtRoom, giveUpReserve, isThereRoom } from './reserve';
 
 /** Set from the failure until the journal is replaced; every page of the app goes by it. */
 const HURT_KEY = 'trx-suite:storage-hurt';
@@ -140,6 +140,8 @@ async function mend(): Promise<void> {
         await replaceJournal();
     } catch (error) {
         console.warn('[storage] the journal could not be replaced:', error);
+        // Room that was only taken for granted was none, then.
+        doubtRoom();
         // With room for it, the browser cannot open its databases at all, and says why.
         if (await isThereRoom(ROOM_BYTES)) throw error;
         // The room went to something else meanwhile. Nothing may open yet.
