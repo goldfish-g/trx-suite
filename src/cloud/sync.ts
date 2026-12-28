@@ -416,7 +416,9 @@ async function bringProfiles(index: CloudIndex, account: string): Promise<void> 
     }
 }
 
-async function syncEverySaves(index: CloudIndex, account: string): Promise<void> {
+/** Returns the first trouble there was with a profile's saves, for the player to know. */
+async function syncEverySaves(index: CloudIndex, account: string): Promise<unknown> {
+    let trouble: unknown;
     const remote = new Map(index.profiles.map((profile) => [profile.id, profile]));
     for (const profile of await listProfiles()) {
         const there = remote.get(profile.id);
@@ -428,9 +430,11 @@ async function syncEverySaves(index: CloudIndex, account: string): Promise<void>
                 // One profile's trouble does not hold up the others'.
                 if (error instanceof CloudUnreachableError || (error instanceof CloudError && error.status === 401)) throw error;
                 console.warn(`[cloud] the saves of ${profile.name} (${mod}) did not sync:`, error);
+                trouble ??= error;
             }
         }
     }
+    return trouble;
 }
 
 // ----------------------------------------------------------- settings
@@ -520,6 +524,8 @@ export async function deleteFromCloud(title: string): Promise<void> {
     const index = await deleteCloudTitle(title);
     await applyRemovals(index, keyOf(index));
     synced(index);
+    // There may be room now for saves the cloud refused before.
+    void syncCloudNow();
 }
 
 // --------------------------------------------------------------- sync
@@ -546,8 +552,9 @@ async function runSync(): Promise<void> {
         const sentSettings = await syncSettings(index);
         if (sentProfiles || sentLevels || sentSettings) index = await fetchCloudIndex();
         await bringProfiles(index, owner);
-        await syncEverySaves(index, owner);
+        const trouble = await syncEverySaves(index, owner);
         synced(await fetchCloudIndex());
+        if (trouble !== undefined) useCloud.setState({ status: 'error', error: describeCloudError(trouble) });
     } catch (error) {
         if (error instanceof CloudError && error.status === 401) {
             useCloud.setState({ status: 'off' });
