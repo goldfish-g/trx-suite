@@ -326,8 +326,8 @@ describe('the light of an animating object', () => {
 describe('a cutscene', () => {
     const LEVELS = ['data\\HOME.TR2', 'data\\ONE.TR2'];
 
-    /** The original program's script with these cutscenes, and nothing to play. */
-    function script(scenes: string[]): Uint8Array {
+    /** The original program's script with these cutscenes, and nothing to play but what it does when it starts. */
+    function script(scenes: string[], atStart: number[] = []): Uint8Array {
         const block = (names: string[]): number[] => {
             const texts = names.map((name) => [...new TextEncoder().encode(name), 0]);
             return [...s16(...texts.map((_, i) => texts.slice(0, i).flat().length)), ...s16(texts.flat().length), ...texts.flat()];
@@ -335,14 +335,14 @@ describe('a cutscene', () => {
         return Uint8Array.from([
             ...s32(3), ...zeros(256), ...s16(124), ...zeros(64), ...s16(LEVELS.length, 0, 0, 0, scenes.length), ...zeros(50), // options
             ...block(LEVELS), ...block([]), ...block([]), ...block([]), ...block(LEVELS), ...block(scenes),
-            ...zeros((LEVELS.length + 1) * 2), ...s16(2, 9), // where each level's sequence starts, and one that ends at once
+            ...s16(0, ...LEVELS.map(() => atStart.length * 2)), ...s16(atStart.length * 2 + 2, ...atStart, 9), // where each level's sequence starts, and one that ends at once
         ]);
     }
 
     /** Such a game converted: its game flow, and the scripts it comes with. */
-    async function convert(gameVersion: number, names: string[], data = Uint8Array.of(1, 2, 3)) {
+    async function convert(gameVersion: number, names: string[], data = Uint8Array.of(1, 2, 3), atStart: number[] = []) {
         const files: MappedFile[] = [
-            { path: `games/${mod}/tombpc.dat`, data: script(names.map((name) => `data\\${name.toUpperCase()}`)) },
+            { path: `games/${mod}/tombpc.dat`, data: script(names.map((name) => `data\\${name.toUpperCase()}`), atStart) },
             ...['home.tr2', 'one.tr2', ...names].map((name): MappedFile => ({ path: `games/${mod}/levels/${name}`, data })),
         ];
         const out = await setupCustomGameflow(files, mod, gameVersion, false, 'Test');
@@ -383,6 +383,15 @@ describe('a cutscene', () => {
         expect(flow.cutscenes).toHaveLength(2);
         for (const scene of flow.cutscenes) expect(scene.injections[0]).toBe('cut2_setup.bin');
         expect(scripts).toEqual([]);
+    });
+
+    it('plays when the program starts, where the script says so (TRCustoms 2224)', async () => {
+        const [track, scene] = [10, 5];
+        const { flow } = await convert(3, ['mine.tr2', 'dream.tr2'], undefined, [track, 66, scene, 1]);
+        expect(flow.title.sequence).toEqual([{ type: 'play_cutscene', cutscene_id: 1 }, { type: 'exit_to_title' }]);
+        expect(flow.cutscenes.map(({ path, music_track }: { path: string; music_track: number }) => [path, music_track])).toEqual([['mine.tr2', -1], ['dream.tr2', 66]]);
+        // One the game does not bring is left out.
+        expect((await convert(3, ['mine.tr2'], undefined, [scene, 1])).flow.title.sequence).toEqual([{ type: 'exit_to_title' }]);
     });
 
     it('that changes Lara\'s clothes, or puts a can into her hand, still does (TRCustoms 2551, 3065)', async () => {
