@@ -61,22 +61,33 @@ describe('a Tomb Raider I game without a script', () => {
     });
 });
 
-describe('the secrets in the statistics of a Tomb Raider I game', () => {
+describe('the secrets in the statistics', () => {
     const STOCK = [0, 3, 3, 5, 3, 4, 3, 3, 3, 2, 3, 3, 1, 3, 3, 3];
     const text = (words: string): Uint8Array => new TextEncoder().encode(words);
 
-    /** A program for Windows with these numbers, as bytes, or as longs in the one of the add-on. */
-    function program(numbers: number[], addOn = false): Uint8Array {
-        const table = numbers.flatMap((number) => (addOn ? s32(number) : [number]));
-        const code = [0x66, 0xd1, 0x2d, ...s32(0x45bb12), 0x49, 0x75, 0xed, ...(addOn ? [0x8b, 0x0c, 0xad] : [0x0f, 0xbe, 0x8d]), ...s32(0x453000 + 8)];
+    /** A program for Windows with these numbers: as bytes, as longs in the one of the add-on, or as Tomb Raider III has them. */
+    function program(numbers: number[], kind: 'first' | 'add-on' | 'third' | 'community' = 'first'): Uint8Array {
+        const table = numbers.flatMap((number) => (kind === 'first' ? [number] : kind === 'add-on' ? s32(number) : s16(number)));
+        const list = s32(0x453000 + 8);
+        const code = [0x66, 0xd1, 0x2d, ...s32(0x45bb12), ...{
+            first: [0x49, 0x75, 0xed, 0x0f, 0xbe, 0x8d, ...list],
+            'add-on': [0x49, 0x75, 0xed, 0x8b, 0x0c, 0xad, ...list],
+            // One that reads another list comes before it.
+            third: [0x66, 0x8b, 0x04, 0x45, ...s32(0x453000), 0x90, 0x66, 0x8b, 0x04, 0x45, ...list, 0x66, 0x3b, 0xc6, 0x74, 0x25],
+            community: [0x0f, 0xb7, 0x04, 0x45, ...list, 0x66, 0x85, 0xc0, 0x74, 0x6d],
+        }[kind]];
         const header = [0x4d, 0x5a, ...zeros(58), ...s32(64), ...s32(0x4550), ...s16(0x14c, 2), ...zeros(12), ...s16(56, 0), ...zeros(28), ...s32(0x400000), ...zeros(24)];
         const section = (at: number, size: number, file: number): number[] => [...zeros(8), ...s32(size), ...s32(at), ...s32(size), ...s32(file), ...zeros(16)];
         const start = header.length + 80;
         return Uint8Array.from([...header, ...section(0x1000, code.length, start), ...section(0x53000, 8 + table.length, start + code.length), ...code, ...zeros(8), ...table]);
     }
 
-    /** A level with so many secrets, the last of them counted by two triggers. */
-    const level = (secrets: number): Uint8Array => {
+    /** A level with so many secrets, the last of them counted by two triggers, and with these dragons. */
+    const level = (secrets: number, dragons: number[] = []): Uint8Array => {
+        if (dragons.length > 0) {
+            const items = dragons.flatMap((id) => [...s16(id), ...zeros(22)]);
+            return Uint8Array.from([...s32(0x2d), ...zeros(1792), ...s32(0, 0), ...s16(0), ...zeros(19 * 4), ...s32(dragons.length), ...items]);
+        }
         const floor = Array.from({ length: secrets + 1 }, (_, i) => [0x8004, 0, 0x8000 | (secrets === 0 ? 0 : 10 << 10 | Math.min(i, secrets - 1))]);
         const sectors = floor.flatMap((_, i) => [...s16(1 + i * 3), ...zeros(6)]);
         const room = [...zeros(16), ...s32(0), ...s16(0), ...s16(floor.length, 1), ...sectors, ...zeros(2), ...s16(0), ...s16(0), ...zeros(4)];
@@ -109,12 +120,68 @@ describe('the secrets in the statistics of a Tomb Raider I game', () => {
     it('are as many as the author wrote into the program, and none as well, which TRX says nothing of (TRCustoms 3316, 3358)', async () => {
         const own = [0, 0, 21, 0, ...STOCK.slice(4)];
         expect(await said({ 'tombati.exe': program(own) }, { level1: 0, level2: 21, level3a: 1, level3b: 3 })).toEqual({ level1: 0, level3a: 0 });
-        expect(await said({ 'tombati.exe': program(own), 'tombub.exe': program([3, 4, 6, 1], true) }, { level1: 1, end: 2, end2: 1 })).toEqual({ level1: 0, end: 6 });
+        expect(await said({ 'tombati.exe': program(own), 'tombub.exe': program([3, 4, 6, 1], 'add-on') }, { level1: 1, end: 2, end2: 1 })).toEqual({ level1: 0, end: 6 });
     });
 
-    it('are left alone where the level has that many, and in the other games', async () => {
+    it('are left alone where the level has that many', async () => {
         expect(await said({ 'tombati.exe': program(STOCK) }, { level1: 3, level3a: 5 })).toBeNull();
-        expect(await said({ 'tomb2.exe': program(STOCK) }, { level1: 0 }, 2)).toBeNull();
+    });
+
+    /** What a game with a script says after its levels, and at the end: how many there are, and the levels it looks in. */
+    async function scripted(gameVersion: 2 | 3, programs: Record<string, Uint8Array>, secrets: Record<string, number | number[]>, places: Record<string, number[]>, demos = 0) {
+        const names = Object.keys(places);
+        // The first sequence is that of the program's start, and the last level ends the game.
+        const tombpc = tomb3Script('data\\title.pcx', [], names, [s16(9), ...names.map((name, i) => s16(...places[name]!, 4, i, i === names.length - 1 ? 15 : 6, 9))]);
+        tombpc.set(s16(demos), 262 + 74);
+        const levels = Object.entries(secrets).map(([name, count]) => ({ name: `${name}.tr2`, data: typeof count === 'number' ? level(count) : level(0, count) }));
+        const files: MappedFile[] = [
+            { path: `games/${mod}/tombpc.dat`, data: tombpc },
+            { path: `games/${mod}/gameflow.json5`, data: text(JSON.stringify({ levels: levels.map(({ name }, i) => ({ path: name, sequence: [{ type: 'loop_game' }, { type: i === levels.length - 1 ? 'total_stats' : 'level_stats' }] })) })) },
+            ...levels.map(({ name, data }) => ({ path: `games/${mod}/levels/${name}`, data })),
+        ];
+        countSecretsAsProgram(files, mod, gameVersion, Object.entries(programs).map(([path, data]) => ({ path, data })), '-- as shipped\n');
+        const script = files.find(({ path }) => path === `games/${mod}/scripts/_game.lua`);
+        if (script === undefined) return null;
+        const lua = new TextDecoder().decode(script.data);
+        return {
+            after: Object.fromEntries([...lua.matchAll(/^ {4}\["([^"]+)"\] = (-?\d+),$/gm)].map(([, name, number]) => [name, Number(number)])),
+            all: /maxes\.secrets = "(\d+)"/.exec(lua)?.[1],
+            within: /within = \{ (.*) \}/.exec(lua)?.[1]?.match(/\w+(?="\])/g),
+        };
+    }
+
+    it('are as many as the program of Tomb Raider III has for that place in the list, and at the end all of them (TRCustoms 2026, 3322)', async () => {
+        const places = { home: [], one: [], two: [], three: [], four: [] };
+        // The original's 6, 4, 5 and 0. Two levels of the list did not come with the game.
+        for (const programs of [{ 'tomb3.exe': program([0, 6, 4, 5, 0], 'third') }, {}] as Record<string, Uint8Array>[]) {
+            expect(await scripted(3, programs, { one: 0, two: 4 }, places)).toEqual({ after: { one: 6 }, all: '15' });
+        }
+        // An author's, with a level that says "None", and a demo, which the end leaves out.
+        expect(await scripted(3, { 'tomb3.exe': program([0, 0, 2, 1, 7], 'third') }, { one: 0, two: 2, three: 3 }, places, 1)).toEqual({ after: { one: 0, three: 1 }, all: '3' });
+        expect(await scripted(3, { 'tomb3.exe': program([0, 1, 2, 0, 0], 'third') }, { one: 1, two: 2 }, places)).toBeNull();
+    });
+
+    it('are those of the script with the community\'s program for Tomb Raider III (TRCustoms 3524, 3574)', async () => {
+        const places = { home: [], one: [20, 3], two: [], three: [20, 0] };
+        const secrets = { one: 3, two: 1, three: 0 };
+        expect(await scripted(3, { 'tomb3.exe': program([0, 6, 4, 5], 'community') }, secrets, places)).toEqual({ after: { two: 4, three: 0 }, all: '7' });
+        // The original does not read it.
+        expect(await scripted(3, { 'tomb3.exe': program([0, 6, 4, 5], 'third') }, secrets, places)).toEqual({ after: { one: 6, two: 4, three: 5 }, all: '15' });
+    });
+
+    it('are the dragons found in Tomb Raider II, or none, and three for each level at the end (TRCustoms 2996, 3764)', async () => {
+        const places = { home: [], one: [], two: [], three: [20, 0], four: [20, 0], five: [], six: [] };
+        const secrets = { one: [190, 191, 192], two: 0, three: 0, four: [191], five: 2, six: [190] };
+        const after = { two: 3, four: 0, five: 3 };
+        // The original leaves out the last two levels of the list.
+        expect(await scripted(2, { 'tomb2.exe': text('MZ') }, secrets, places)).toEqual({ after, all: '12', within: ['one', 'two', 'three', 'four'] });
+        expect(await scripted(2, { 'tomb2.exe': text('MZ'), 'tr2main.dll': text('one of the first') }, secrets, places)).toMatchObject({ all: '12' });
+        expect(await scripted(2, { 'tomb2.exe': text('MZ'), 'tr2main.dll': text('StatsBackgroundMode') }, secrets, places)).toEqual({ after, all: '12', within: ['one', 'two', 'three', 'four', 'five', 'six'] });
+        // TR2Main takes the script's numbers, other than the original.
+        const numbers = { home: [], one: [20, 1], two: [20, 2], three: [] };
+        expect(await scripted(2, { 'tr2main.dll': text('StatsBackgroundMode') }, { one: [190], two: [190, 191] }, numbers)).toEqual({ after: {}, all: '6', within: ['one', 'two', 'three'] });
+        expect(await scripted(2, { 'tr2main.dll': text('StatsBackgroundMode') }, { one: [190], two: [190, 191], three: [190, 191, 192] }, numbers)).toBeNull();
+        expect(await scripted(2, { 'tomb2.exe': text('MZ') }, { one: [190] }, { home: [], one: [] })).toEqual({ after: {}, all: '0', within: null });
     });
 });
 
