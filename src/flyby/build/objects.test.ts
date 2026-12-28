@@ -28,6 +28,12 @@ describe('what the background shows of a level', () => {
         for (const [name, id] of Object.entries(things)) expect(shownObject(level(engine, id), item(id))?.objectId, name).toBe(id);
     });
 
+    it('leaves out what a level keeps in such a kind that is alive or flies', () => {
+        expect(shownObject({ ...level(3, 352), fileName: 'scotland.tr2' }, item(352))).toBeNull();
+        expect(shownObject({ ...level(3, 352), fileName: 'compound.tr2' }, item(352))?.objectId).toBe(352);
+        expect(shownObject({ ...level(4, 435), fileName: 'bikebit.tr4' }, item(435))).toBeNull();
+    });
+
     it('shows a jade warrior of TR2 as the statue it is until it wakes', () => {
         expect(shownObject(level(2, 41, 42), item(41))?.objectId).toBe(42);
         expect(shownObject(level(2, 43, 44), item(43))?.objectId).toBe(44);

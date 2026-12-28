@@ -628,7 +628,7 @@ export async function parseLevel(bytes: Uint8Array, fileName = ''): Promise<Leve
         const tileCount = mainCount + misc.length / TILE_BYTES;
         const tiles = tilesFrom32Bit(concat([tiles32.subarray(0, mainCount * TILE_BYTES), misc]), tileCount);
         const { end: _end, ...rest } = withoutPalette(level);
-        return { engine, tiles, tileCount, ...rest };
+        return { engine, fileName: fileName.toLowerCase(), tiles, tileCount, ...rest };
     }
 
     let tiles8: Uint8Array;
@@ -675,6 +675,7 @@ export async function parseLevel(bytes: Uint8Array, fileName = ''): Promise<Leve
     const { end, ...rest } = withoutPalette(level);
     return {
         engine,
+        fileName: fileName.toLowerCase(),
         tiles: concat([tiles!, swatches]),
         tileCount: tileCount + 1,
         ...rest,

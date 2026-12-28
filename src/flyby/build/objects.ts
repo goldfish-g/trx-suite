@@ -43,19 +43,36 @@ const PICKUPS: Record<number, ReadonlySet<number>> = {
     4: kinds([175, 257], [296, 305], [349, 359], [361, 364], [366, 373]),
 };
 
+/**
+ * TR3 and TR4 have kinds that each level fills with a decoration of its own.
+ * Nearly all of it belongs to the place, but these are alive, or fly and
+ * would hang in the air: the fish of an aquarium; the helicopters over the
+ * castle and above the tunnel; fish, a lizard, a rat, a wounded soldier.
+ */
+const FILLED_BY_THE_LEVEL: Record<string, ReadonlySet<number>> = {
+    'office.tr2': kinds([350, 353]),
+    'scotland.tr2': kinds(352),
+    'willsden.tr2': kinds(352),
+    'chunnel.tr2': kinds(351),
+    'alexhub2.tr4': kinds(453),
+    'ang_race.tr4': kinds(449),
+    'bikebit.tr4': kinds(435),
+    'joby3a.tr4': kinds(443),
+};
+
 /** TR2's jade warriors are placed as the men they turn into, and look like these statues until they do. */
 const STATUES: Record<number, Record<number, number>> = { 2: { 41: 42, 43: 44 } };
 
 /** Whether an object is one of those that are alive or lie there to be picked up. */
-export function isLeftOut(engine: number, objectId: number): boolean {
-    return ALIVE[engine]!.has(objectId) || PICKUPS[engine]!.has(objectId);
+export function isLeftOut(engine: number, objectId: number, fileName = ''): boolean {
+    return ALIVE[engine]!.has(objectId) || PICKUPS[engine]!.has(objectId) || (FILLED_BY_THE_LEVEL[fileName]?.has(objectId) ?? false);
 }
 
 /** What to draw for an item, or null for nothing. */
 export function shownObject(level: Level, item: Item): MoveableDef | null {
     if (item.objectId === LARA || item.objectId === SKYBOX[level.engine]) return null;
     if (level.engine !== 4 && item.flags & UNSEEN) return null;
-    if (isLeftOut(level.engine, item.objectId)) return null;
+    if (isLeftOut(level.engine, item.objectId, level.fileName)) return null;
     const statue = STATUES[level.engine]?.[item.objectId];
     const def = (statue === undefined ? undefined : level.moveables.get(statue)) ?? level.moveables.get(item.objectId);
     return def === undefined || def.meshCount === 0 ? null : def;
