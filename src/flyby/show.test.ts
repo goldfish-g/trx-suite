@@ -144,6 +144,26 @@ describe('the show behind the menu', () => {
         expect([...layers[0]!.flown].sort()).toEqual([0, 1]);
     });
 
+    it('plays on through all flights of the level the server gives', async () => {
+        games = [{ ...game('tr3', 'HOUSE.TR2'), id: 'server' }];
+        counts = { 'tr3/HOUSE.TR2': 4 };
+        await begin();
+        for (let i = 0; i < 11; i++) await flyToEnd();
+        const { flown } = layers[0]!;
+        expect(layers).toHaveLength(1);
+        for (const round of [0, 4, 8]) expect(flown.slice(round, round + 4).sort()).toEqual([0, 1, 2, 3]);
+        expect(new Set([...themes, ...fades])).toEqual(new Set(['tr3']));
+    });
+
+    it('shows Croft Manor as often as any level of the game, with any of its flights', async () => {
+        games = [game('tr3', 'a.tr2', 'b.tr2', 'house.tr2', 'c.tr2')];
+        counts = { 'tr3/a.tr2': 1, 'tr3/b.tr2': 1, 'tr3/house.tr2': 4, 'tr3/c.tr2': 1 };
+        await begin();
+        for (let i = 0; i < 159; i++) await flyToEnd();
+        for (let round = 0; round < 160; round += 4) expect(layers.slice(round, round + 4).filter(({ level }) => level === 'house.tr2')).toHaveLength(1);
+        expect(new Set(layers.filter(({ level }) => level === 'house.tr2').map(({ flown }) => flown[0]))).toEqual(new Set([0, 1, 2, 3]));
+    });
+
     it('shows a level nobody laid a flight through', async () => {
         games = [game('tr1', 'other.phd')];
         counts = {};

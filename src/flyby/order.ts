@@ -1,14 +1,14 @@
 // Which flight comes next. Flights of the same game mostly follow each other,
 // so that its music has time to play. Every flight of a game is shown once
 // before any comes again, two through the same level never follow each other if
-// the game has others, and the order is a new one each time. What has been
-// shown is remembered from visit to visit.
+// the game has others, nor does one flight if there is another, and the order
+// is a new one each time. What has been shown is remembered from visit to visit.
 
 /** One flight through a level of a game. */
 export interface Flight {
     /** The level it flies through: "tr1/level2.phd". */
     level: string;
-    /** Which of the level's flights, or null for a level whose flights are only planned when it is read. */
+    /** Which of the level's flights, or null for any: they count as one, or are only planned when the level is read. */
     index: number | null;
 }
 
@@ -48,7 +48,10 @@ export function nextFlight(all: readonly Flight[], shown: Shown, random: () => n
     const choices = good.length > 0 ? good : others.length > 0 ? others : names;
     const pick = <T>(from: readonly T[]): T => from[Math.min(from.length - 1, Math.floor(random() * from.length))]!;
     // By flight, not by level, so that a level with more of them comes no later than the rest.
-    return pick(pool.filter((flight) => choices.includes(flight.level)));
+    const open = pool.filter((flight) => choices.includes(flight.level));
+    // The only level of a game begins again, too, and not with the flight just shown.
+    const fresh = open.filter((flight) => flightKey(flight) !== shown.flights.at(-1));
+    return pick(fresh.length > 0 ? fresh : open);
 }
 
 /** What has been shown once this flight is, too. One that comes again begins its game anew. */

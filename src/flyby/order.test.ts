@@ -60,10 +60,16 @@ describe('the order of the flights', () => {
         expect(after.flights.filter((flight) => flight.startsWith('tr4/'))).toHaveLength(1);
     });
 
-    it('takes turns where there is only one level', () => {
-        const names = watch(game('tr2', 2), 6, 3).flights.map((flight) => flight.index);
-        expect(names[0]).not.toBe(names[1]);
-        expect(names[2]).not.toBe(names[3]);
+    it.each([2, 3, 4])('shows all %i flights of an only level before one comes again, and none twice in a row', (count) => {
+        for (let seed = 0; seed < 50; seed++) {
+            const names = watch(game('tr3', count), count * 5, seed).flights.map((flight) => flight.index);
+            for (let round = 0; round < 5; round++) expect(new Set(names.slice(round * count, (round + 1) * count)).size).toBe(count);
+            names.slice(1).forEach((name, i) => expect(name).not.toBe(names[i]));
+        }
+    });
+
+    it('shows the only flight there is again', () => {
+        expect(watch(game('tr3', 1), 3, 1).flights.map((flight) => flight.index)).toEqual([0, 0, 0]);
     });
 
     it('has nothing to show of a game without flights', () => {
