@@ -148,12 +148,14 @@ function press(element: HTMLElement): boolean {
 /**
  * After an action, such as deleting the focused row, the focus may be gone
  * from the layer; a gamepad or keyboard then gets it back on the first control.
+ * So does the layer below one that closed and had no focus to give back.
  */
 function refocusLater(layer: Layer): void {
     requestAnimationFrame(() =>
         requestAnimationFrame(() => {
             const device = useInputDevice.getState().device;
-            if (layers[layers.length - 1] === layer && (device === 'gamepad' || device === 'keyboard')) focusSomething();
+            const closed = !layers.includes(layer);
+            if ((closed || layers[layers.length - 1] === layer) && (device === 'gamepad' || device === 'keyboard')) focusSomething();
         }),
     );
 }
@@ -286,6 +288,22 @@ function onKeyDown(event: KeyboardEvent): void {
     if (dispatch(action, event.repeat)) event.preventDefault();
 }
 
+// --------------------------------------------------------------- mouse and touch
+
+/**
+ * A prompt takes no focus when it is clicked: its own button presses it, and
+ * with the focus on it, Enter would press it again, whatever Enter does on
+ * the screen. In a row the prompt itself hands the focus to the row.
+ */
+function onMouseDown(event: MouseEvent): void {
+    if (event.defaultPrevented || !(event.target instanceof Element)) return;
+    const prompt = event.target.closest('button[tabindex="-1"], a[tabindex="-1"]');
+    if (prompt === null || prompt.closest('[data-scope]') !== null) return;
+    // A text field is left all the same, or a phone's keyboard would stay up.
+    if (isTyping(document.activeElement)) (document.activeElement as HTMLElement).blur();
+    event.preventDefault();
+}
+
 // ------------------------------------------------------------- gamepads
 
 /** Standard-mapping button numbers. */
@@ -389,6 +407,7 @@ export function installInput(): void {
         }
     });
     window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('mousedown', onMouseDown);
     // Once the press is over, click included: a mouse and a finger need no key symbols,
     // and a button that loses its symbol under the press gets no click in Chrome and Safari.
     for (const over of ['pointerup', 'pointercancel'] as const) {

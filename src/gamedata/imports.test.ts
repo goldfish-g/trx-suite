@@ -134,19 +134,59 @@ it('lets the cloud know while the browser still waits for the player to say whet
     expect(asked).toHaveBeenCalled();
 });
 
+/** A server that does not give these files of the original game. */
+const lacks = (names: string[], status = 404) => async (url: string) =>
+    !url.startsWith('/api/original/')
+        ? new Response(tar('a.tr2', 'a level'))
+        : names.some((name) => url.endsWith(name))
+          ? new Response('', { status })
+          : new Response('the file', { headers: { 'x-file-name': url.includes('/music/') ? '2.flac' : 'a.file' } });
+const pathsOf = (id: string) => [...stores.files!.values()].filter((file) => file.gamedataId === id).map((file) => (file.path as string).replace('games/custom-a-level-1/', ''));
+
 it('does without a film the server lacks, but not without a level', async () => {
-    const lacks = (names: string[]) => async (url: string) =>
-        !url.startsWith('/api/original/') ? new Response(tar('a.tr2', 'a level')) : names.some((name) => url.endsWith(name)) ? new Response('', { status: 404 }) : new Response('the file');
     needs = ['logo.rpl', 'end.rpl'].map((name) => ({ kind: 'fmv', name, to: `fmv/${name}` }));
     vi.stubGlobal('fetch', lacks(['logo.rpl']));
     const { id } = await install(true);
     await settled();
     expect(stores.gamedata!.get(id)).toMatchObject({ status: 'ready' });
-    expect([...stores.files!.values()].map((file) => file.path)).toEqual(['games/custom-a-level-1/gameflow.json5', 'games/custom-a-level-1/fmv/end.rpl']);
+    expect(pathsOf(id)).toEqual(['gameflow.json5', 'fmv/end.rpl']);
 
     needs = [{ kind: 'level', name: 'boat.tr2', to: 'levels/boat.tr2' }];
     vi.stubGlobal('fetch', lacks(['boat.tr2']));
     const lacking = await install(true);
     await settled();
     expect(stores.gamedata!.get(lacking.id)).toMatchObject({ status: 'failed' });
+});
+
+it('brings a level in without the music that cannot be had now, and fetches it later', async () => {
+    needs = ['2', '57'].map((name) => ({ kind: 'music', name, to: `music/${name}` }));
+    vi.stubGlobal('fetch', lacks(['/57'], 500));
+    const { id } = await install(true);
+    await settled();
+    const { fetchLacking } = await import('./imports');
+    expect(pathsOf(id)).toEqual(['gameflow.json5', 'music/2.flac']);
+    expect(stores.gamedata!.get(id)).toMatchObject({ status: 'ready', fileCount: 2, lacks: [{ game: 'tr2', kind: 'music', name: '57', path: 'games/custom-a-level-1/music/57' }] });
+
+    // Not yet, and then it is there.
+    await fetchLacking();
+    expect(pathsOf(id)).toHaveLength(2);
+    vi.stubGlobal('fetch', lacks([]));
+    await fetchLacking();
+    expect(pathsOf(id)).toEqual(['gameflow.json5', 'music/2.flac', 'music/57.flac']);
+    expect(stores.gamedata!.get(id)).toMatchObject({ status: 'ready', fileCount: 3, sizeBytes: 18, lacks: undefined });
+});
+
+it('keeps no music for a level that was removed meanwhile', async () => {
+    needs = [{ kind: 'music', name: '2', to: 'music/2' }];
+    vi.stubGlobal('fetch', lacks(['/2'], 500));
+    const { id } = await install(true);
+    await settled();
+    const { fetchLacking } = await import('./imports');
+    vi.stubGlobal('fetch', async (url: string) => {
+        stores.gamedata!.delete(id);
+        stores.files!.clear();
+        return lacks([])(url);
+    });
+    await fetchLacking();
+    expect(stores.files!.size).toBe(0);
 });

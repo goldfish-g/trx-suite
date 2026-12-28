@@ -100,12 +100,12 @@ export interface PickedFiles {
     archive?: File;
 }
 
-export async function inspectPicked(files: File[], fromFolder: boolean): Promise<PickedFiles> {
+export async function inspectPicked(files: File[], fromFolder: boolean, detect = detectGame): Promise<PickedFiles> {
     const entries = await readPicked(files, fromFolder);
     const first = files[0];
     const name = fromFolder ? (first?.webkitRelativePath.split('/')[0] ?? 'Folder') : (first?.name ?? 'Files');
     const archive = !fromFolder && files.length === 1 ? first : undefined;
-    return { name, entries, detection: await detectGame(entries), archive };
+    return { name, entries, detection: await detect(entries), archive };
 }
 
 export function describeDetection(detection: Detection): string {

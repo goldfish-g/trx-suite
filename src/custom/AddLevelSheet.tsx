@@ -3,6 +3,7 @@
 // are converted for TRX as they come in.
 
 import { useState } from 'react';
+import { detectCustomLevel } from '../games/detect';
 import type { GameDataRecord } from '../gamedata/types';
 import { useLibrary } from '../library/store';
 import { describeDetection, describeError, inspectPicked, type PickedFiles } from '../menu/actions';
@@ -26,7 +27,7 @@ export function AddLevelSheet({ onClose, onAdded }: { onClose(): void; onAdded(r
         setError(null);
         setPicked(null);
         try {
-            const result = await inspectPicked(files, fromFolder);
+            const result = await inspectPicked(files, fromFolder, detectCustomLevel);
             setPicked(result);
             setLevel(result.detection.kind === 'level' ? (result.detection.levels[0] ?? '') : '');
         } catch (problem) {

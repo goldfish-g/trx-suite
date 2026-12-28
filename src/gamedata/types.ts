@@ -23,6 +23,14 @@ export type GameDataLayout = 'game' | 'custom' | 'level';
 
 export type GameDataStatus = 'importing' | 'ready' | 'failed';
 
+/** A file of an original game, by its kind and name there, and its path in the engine's root, a track's without its extension. */
+export interface LackingFile {
+    game: string;
+    kind: 'music' | 'fmv';
+    name: string;
+    path: string;
+}
+
 /** What the library keeps of every game. */
 interface GameDataCommon {
     id: string;
@@ -62,6 +70,12 @@ export interface TrxGameData extends GameDataCommon {
     convert?: boolean;
     /** The official game a custom level builds on, from its gameflow's "extends". */
     extendsMod?: string;
+    /**
+     * Music and films of the original game (tr1, tr2 or tr3) the level uses
+     * and came in without, as the server did not give them. It plays without
+     * them until they are here.
+     */
+    lacks?: LackingFile[];
 }
 
 /** A game made with TombEngine, whose files lie as its converter laid them out. */

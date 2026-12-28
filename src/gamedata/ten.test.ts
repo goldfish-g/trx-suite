@@ -53,6 +53,7 @@ beforeEach(() => {
     free = 1_000_000;
     requests = [];
     convert = keeping('Scripts/Gameflow.lua', 'Data/a.ten');
+    vi.stubGlobal('window', new EventTarget());
     vi.stubGlobal('IDBKeyRange', { bound: (lower: unknown) => ({ lower }) });
     vi.stubGlobal('navigator', { onLine: true, storage: { estimate: async () => ({ quota: free, usage: 0 }), persist: async () => true } });
     vi.stubGlobal('fetch', async (url: string) => {

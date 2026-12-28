@@ -1,6 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { createHash } from 'node:crypto';
+import { describe, expect, it, vi } from 'vitest';
 import type { ArchiveEntry } from '../lib/archive';
-import { detectGame, engineFromHeader, readModMeta } from './detect';
+import { detectCustomLevel, detectGame, engineFromHeader, readModMeta } from './detect';
 import { GAME_LEVELS } from './levels';
 
 // The first bytes of real level files, read from the GOG releases.
@@ -10,6 +11,11 @@ const HEADERS = {
     3: [0x38, 0, 0x18, 0xff],
     4: [0x54, 0x52, 0x34, 0],
 } as const;
+
+/** Files that only hold these bytes stand for the original's own levels. */
+vi.mock('./originals', () => ({
+    ORIGINAL_LEVELS: new Set([[0x20, 0, 0, 0], [0x2d, 0, 0, 0], [0x38, 0, 0x18, 0xff]].map((bytes) => createHash('sha1').update('blob 4\0').update(new Uint8Array(bytes)).digest('hex').slice(0, 16))),
+}));
 
 function file(path: string, content: string | readonly number[] = 'x'): ArchiveEntry {
     const blob = new Blob([typeof content === 'string' ? content : new Uint8Array(content)]);
@@ -167,6 +173,15 @@ describe('detectGame', () => {
         expect(detection).toMatchObject({ kind: 'custom', engine: 2, name: 'One Night', root: 'games/one-night/' });
     });
 
+    it('takes level files that come with a program for a game to convert', async () => {
+        // Tomb Raider I has its script built into the program.
+        const game = [file('Pack/DATA/LEVEL1.PHD', HEADERS[1]), file('Pack/DATA/TITLE.PHD', HEADERS[1]), file('Pack/tombati.exe')];
+        expect(await detectGame(game)).toMatchObject({ kind: 'convert', reason: expect.stringMatching(/program/) });
+        // TRX has no levels for the fourth game to convert to, and without a level it is no game.
+        expect(await detectGame([file('Pack/joby.tr4', HEADERS[4]), file('Pack/tomb4.exe')])).toMatchObject({ kind: 'level', engine: 4 });
+        expect(await detectGame([file('Pack/setup.exe')])).toMatchObject({ kind: 'unknown' });
+    });
+
     it('explains what it cannot read', async () => {
         expect(await detectGame([file('readme.txt')])).toMatchObject({ kind: 'unknown' });
         expect(await detectGame([file('fake.tr2', 'not a level')])).toMatchObject({ kind: 'unknown' });
@@ -174,5 +189,36 @@ describe('detectGame', () => {
         expect(await detectGame([file('mod/gameflow.json5', '{ "name": "No engine" }')])).toMatchObject({
             kind: 'convert',
         });
+    });
+});
+
+describe('detectCustomLevel', () => {
+    const own = (path: string) => file(path, 'a level a builder made');
+
+    it('takes levels with the names of a game for a custom level', async () => {
+        for (const [mod, engine] of [['tr1', 1], ['tr2-gm', 2], ['tr3', 3]] as const) {
+            // One level of the builder's is enough: the others may be what the game still shipped with.
+            const [first, ...others] = levels(mod, engine);
+            const detection = await detectCustomLevel([...others, own(first!.path)]);
+            expect(detection, mod).toMatchObject({ kind: 'convert', reason: expect.stringMatching(/named like/) });
+        }
+        // A whole TRX with the level in the place of the game's.
+        const trx = [file('games/tr3/gameflow.json5', '{ "engine": 3 }'), own('games/tr3/levels/jungle.tr2'), file('TRX.exe')];
+        expect(await detectCustomLevel(trx)).toMatchObject({ kind: 'convert' });
+    });
+
+    it('still says when the files are the game itself', async () => {
+        expect(await detectCustomLevel([file('tomb3.exe'), ...levels('tr3', 3)])).toMatchObject({ kind: 'game', game: { mod: 'tr3' } });
+        expect(await detectCustomLevel(levels('tr4', 4))).toMatchObject({ kind: 'game', game: { mod: 'tr4' } });
+    });
+
+    it('leaves a TombEngine game to its converter, with its program and classic levels beside it', async () => {
+        const files = [file('My Game/TombEngine.exe'), file('My Game/Scripts/Gameflow.lua'), file('My Game/Data/a.ten'), own('My Game/DATA/LEVEL1.PHD'), ...levels('tr1', 1)];
+        expect(await detectCustomLevel(files)).toEqual({ kind: 'ten' });
+    });
+
+    it('leaves level files that come alone as they are', async () => {
+        expect(await detectCustomLevel([own('MyLevel.phd')])).toMatchObject({ kind: 'unknown' });
+        expect(await detectCustomLevel([file('MyLevel.phd', HEADERS[1]), file('readme.txt')])).toMatchObject({ kind: 'level', engine: 1 });
     });
 });
