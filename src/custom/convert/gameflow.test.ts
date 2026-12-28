@@ -4,6 +4,8 @@ import { describe, expect, it } from 'vitest';
 import { keepAuthorSettings } from '../../../converter/client/src/converter/authorsettings.ts';
 import { processFiles } from '../../../converter/client/src/converter/gamedata.ts';
 import { setupCustomGameflow } from '../../../converter/client/src/converter/gameflow.ts';
+import { readLevelObjects } from '../../../converter/client/src/converter/level.ts';
+import { migrateToCurrentTRX } from '../../../converter/client/src/converter/migrate.ts';
 import type { MappedFile } from '../../../converter/client/src/converter/types.ts';
 
 const encoder = new TextEncoder();
@@ -275,5 +277,51 @@ describe('the game flow of an archive with more than one', () => {
 
     it('is another where that one is in letters of its own', () => {
         expect(taken([file('Game/tombpc.dat', titled('Training')), file('Game/data/tombpc.dat', titled('TPEHNHL'))])).toContain('Training');
+    });
+});
+
+// 2271 and 2280: jungle.tr2 of either has no model at all for the inventory. tomb3.exe gave Lara her pistols,
+// medipacks and flares there, and the ring had their names with nothing to see above them.
+describe('what a level has no model of for the inventory', () => {
+    const LARA = 0, PISTOL_MOVES = 1, SHOTGUN_MOVES = 3;
+    const PISTOLS = 185, SHOTGUN = 186, SMALL = 201, LARGE = 202, FLARES = 203, STOPWATCH = 146, KEY = 228, SHELLS_OPTION = 194;
+    const ALWAYS = [STOPWATCH, SMALL, LARGE, FLARES];
+    const LEVELS = ['home.tr2', 'one.tr2', 'two.tr2'];
+
+    /** A level with nothing but these objects, of as many meshes as Lara has, all of them the same, and things lying in it. */
+    const holding = (game: number, objects: number[], lying: number[]): Uint8Array => Uint8Array.from([
+        ...s32(game === 2 ? 45 : 0xff180038), ...zeros(1792), ...s32(0, 0), ...s16(0), ...s32(0), // palettes, pages, rooms, floor data
+        ...s32(12), ...zeros(24), ...s32(15), ...zeros(15 * 4), ...s32(0, 0, 0, 0, 0, 0), // the mesh, and up to the frames
+        ...s32(objects.length), ...objects.flatMap((id) => [...s32(id), ...s16(15, 0), ...s32(0, 0), ...s16(0xffff)]),
+        ...zeros(4 * 9), ...s32(lying.length), ...lying.flatMap((id) => [...s16(id), ...zeros(22)]), ...zeros(9000),
+    ]);
+
+    /** The models each level of a game has that it did not bring, for levels with these objects and things lying in them. */
+    async function added(game: number, has: number[][], lying: number[][] = [[], [], []], says: Record<number, number[]> = {}) {
+        const upload = [
+            { path: `games/${mod}/tombpc.dat`, data: script(LEVELS, says) },
+            ...LEVELS.map((name, i) => ({ path: `games/${mod}/levels/${name}`, data: holding(game, [LARA, ...has[i]!, ...lying[i]!], lying[i]!) })),
+        ];
+        const { files } = await migrateToCurrentTRX(await setupCustomGameflow(upload, mod, game, false), { modDir: mod, gameVersion: game, upload });
+        return LEVELS.map((name, i) => readLevelObjects(files.find((file) => file.path === `games/${mod}/levels/${name}`)!.data)!.objects
+            .map(({ id }) => id).filter((id) => id < 300 && id !== LARA && !has[i]!.includes(id) && !lying[i]!.includes(id)).sort((a, b) => a - b));
+    }
+
+    it('is hers all the same, but for the home: the pistols where she has moves with them, medipacks and flares', async () => {
+        expect(await added(3, [[], [PISTOL_MOVES], [PISTOL_MOVES, PISTOLS, ...ALWAYS]])).toEqual([[STOPWATCH], [STOPWATCH, PISTOLS, SMALL, LARGE, FLARES], []]);
+    });
+
+    it('is hers where it lies in the level, and what stays with her in the other levels too', async () => {
+        const moves = [PISTOL_MOVES, PISTOLS, SHOTGUN_MOVES, ...ALWAYS];
+        expect(await added(3, [moves, moves, moves], [[], [161, 224], []])).toEqual([[], [SHOTGUN, KEY], [SHOTGUN]]);
+    });
+
+    it('is hers where the script gives it', async () => {
+        const moves = [PISTOL_MOVES, PISTOLS, SHOTGUN_MOVES, ...ALWAYS];
+        expect(await added(3, [moves, moves, moves], undefined, { 1: [GIVE, 1009] })).toEqual([[], [SHELLS_OPTION], [SHELLS_OPTION]]);
+    });
+
+    it('is left alone in Tomb Raider II', async () => {
+        expect(await added(2, [[], [PISTOL_MOVES], []])).toEqual([[], [], []]);
     });
 });
