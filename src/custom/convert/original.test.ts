@@ -18,6 +18,7 @@ import { settleSoundTables } from '../../../converter/client/src/converter/sound
 import { keepStartPicture, ORIGINAL_NOTICES } from '../../../converter/client/src/converter/startpicture.ts';
 import { blobId } from '../../../converter/client/src/converter/stock.ts';
 import { endSunsets } from '../../../converter/client/src/converter/sunset.ts';
+import { keepTitlePictures, ORIGINAL_LOADING_PICTURES, ORIGINAL_TITLES } from '../../../converter/client/src/converter/titlepictures.ts';
 import type { MappedFile } from '../../../converter/client/src/converter/types.ts';
 
 const mod = 'custom-original';
@@ -449,6 +450,81 @@ describe('the picture its own program shows when it starts', () => {
         expect(await start(2, { 'My game/data/legal.pcx': OWN })).toBeUndefined();
         expect(await start(2, { 'My game/Tomb2.exe': TOMB2, 'My game/data/legal.pcx': new Uint8Array() })).toBeUndefined();
         expect(await start(2, { 'My game/Tomb2.exe': TOMB2, 'My game/data/legal.pcx': OWN, 'My game/cfg/TR2X_gameflow.json5': OWN })).toBeUndefined();
+    });
+});
+
+describe('the pictures of the builder behind the title menu and while a level loads', () => {
+    const text = (...words: string[]): Uint8Array => new TextEncoder().encode(words.join('\0'));
+    const TOMB2 = text('data\\title.pcx', 'data\\legal.pcx');
+    const TR2MAIN = text('pix', '.png', 'data\\title.pcx');
+    const [OWN, OTHER, ORIGINAL] = [Uint8Array.of(1, 2, 3), Uint8Array.of(4, 5, 6), Uint8Array.of(7, 8, 9)];
+
+    async function keep(gameVersion: number, upload: Record<string, Uint8Array>, files: MappedFile[] = [], levels: object[] = []) {
+        const flow = { path: `games/${mod}/gameflow.json5`, data: text(JSON.stringify({ main_menu_picture: 'title_eu.webp', levels })) };
+        const all = { 'My game/data/one.tr2': OTHER, ...upload };
+        const id = await blobId(ORIGINAL);
+        const lists = [ORIGINAL_TITLES[gameVersion]!, ORIGINAL_LOADING_PICTURES];
+        for (const list of lists) list.add(id);
+        try {
+            files.push(flow);
+            await keepTitlePictures(files, mod, gameVersion, Object.entries(all).map(([path, data]) => ({ path, data })));
+        } finally {
+            for (const list of lists) list.delete(id);
+        }
+        const images = Object.fromEntries(files.filter(({ path }) => path.includes('/images/')).map(({ path, data }) => [path.split('/images/')[1], data]));
+        return { flow: JSON.parse(new TextDecoder().decode(flow.data)), images, files };
+    }
+
+    it('take the place of the original title in Tomb Raider II', async () => {
+        const { flow, images } = await keep(2, { 'My game/Tomb2.exe': TOMB2, 'My game/data/TITLE.PCX': OWN });
+        expect(flow.main_menu_picture).toBe('title.pcx');
+        expect(images).toEqual({ 'title.pcx': OWN });
+        expect((await keep(2, { 'My game/Tomb2.exe': TOMB2, 'My game/data/title.pcx': ORIGINAL })).flow.main_menu_picture).toBe('title_eu.webp');
+        // What TR2Main shows in place of the builder's stays there as well.
+        expect((await keep(2, { 'My game/Tomb2.exe': TOMB2, 'My game/TR2Main.dll': TR2MAIN, 'My game/data/title.pcx': OWN, 'My game/pix/title.png': ORIGINAL })).flow.main_menu_picture).toBe('title_eu.webp');
+    });
+
+    it('show for each shape of screen the builder drew one for, and win over an original in another', async () => {
+        const program = { 'My game/Tomb2.exe': TOMB2, 'My game/TR2Main.dll': TR2MAIN, 'My game/data/title.pcx': ORIGINAL };
+        const both = await keep(2, { ...program, 'My game/pix/16x9/title.png': OWN, 'My game/pix/4x3/title.png': OTHER, 'My game/pix/3x2/title.png': OWN });
+        expect(both.flow.main_menu_picture).toBe('title.png');
+        expect(both.images).toEqual({ 'title.png': OWN, '4x3/title.png': OTHER });
+        const one = await keep(2, { ...program, 'My game/pix/16x9/title.png': ORIGINAL, 'My game/pix/4x3/title.png': OWN });
+        expect(one.images).toEqual({ 'title.png': OWN });
+    });
+
+    /** A script of Tomb Raider III with a home and two levels, whose title and loading pictures are these. The first plays a film before it starts, the second names no picture. */
+    async function convert(title: string, pictures: string[], upload: Record<string, Uint8Array>) {
+        const block = (words: string[]): number[] => {
+            const texts = words.map((word) => [...new TextEncoder().encode(word), 0]);
+            return [...s16(...texts.map((_, i) => texts.slice(0, i).flat().length)), ...s16(texts.flat().length), ...texts.flat()];
+        };
+        const sequences = [s16(9), s16(12, 0, 4, 0, 6, 9), s16(10, 34, 12, 1, 3, 0, 4, 1, 6, 9), s16(4, 2, 6, 9)];
+        const script = Uint8Array.from([
+            ...s32(3), ...zeros(256), ...s16(124), ...zeros(64), ...s16(3, pictures.length, 2, 1, 0), ...zeros(50), // options
+            ...block(['Home', 'One', 'Two']), ...block(pictures), ...block(['data\\title.tr2', title]), ...block(['fmv\\one.rpl']), ...block(['data\\HOME.TR2', 'data\\ONE.TR2', 'data\\TWO.TR2']), ...block([]),
+            ...s16(...sequences.map((_, i) => sequences.slice(0, i).flat().length), sequences.flat().length), ...sequences.flat(),
+        ]);
+        const files = await setupCustomGameflow([
+            { path: `games/${mod}/tombpc.dat`, data: script },
+            ...['levels/home.tr2', 'levels/one.tr2', 'levels/two.tr2', 'fmv/one.mp4'].map((name): MappedFile => ({ path: `games/${mod}/${name}`, data: OTHER })),
+        ], mod, 3, false, 'Test');
+        const flowFile = files.splice(files.findIndex((file) => file.path === `games/${mod}/gameflow.json5`), 1)[0]!;
+        const { levels } = JSON.parse(new TextDecoder().decode(flowFile.data));
+        const out = await keep(3, { 'My game/data/tombpc.dat': script, ...upload }, files, levels);
+        const shown = out.flow.levels.map(({ sequence }: { sequence: { type: string; path?: string }[] }) => sequence.filter(({ type }) => /^(?:loading_screen|play_fmv|loop_game)$/.test(type)).map(({ type, path }) => path ?? type));
+        return { title: out.flow.main_menu_picture, shown, images: out.images, always: out.files.some(({ path, data }) => /settings/.test(path) && new TextDecoder().decode(data).includes('"loading_screens": "always"')) };
+    }
+
+    it('are the ones the script of Tomb Raider III names', async () => {
+        const pictures = ['pix\\house.bmp', 'pix\\castle.bmp'];
+        const upload = { 'My game/pix/TitleUK.bmp': OWN, 'My game/Pix/HOUSE.bmp': ORIGINAL, 'My game/Pix/Castle.bmp': OTHER };
+        const out = await convert('pix\\titleuk.bmp', pictures, upload);
+        expect(out).toMatchObject({ title: 'titleuk.bmp', always: true, images: { 'titleuk.bmp': OWN, 'castle.bmp': OTHER } });
+        // The original's stays out. The builder's shows as the level loads, and for the next one too, which names none.
+        expect(out.shown).toEqual([['loop_game'], ['play_fmv', 'castle.bmp', 'loop_game'], ['castle.bmp', 'loop_game']]);
+        const none = await convert('pix\\titleuk.bmp', pictures, { 'My game/pix/titleuk.bmp': ORIGINAL, 'My game/Pix/HOUSE.bmp': ORIGINAL });
+        expect(none).toEqual({ title: 'title_eu.webp', shown: [['loop_game'], ['play_fmv', 'loop_game'], ['loop_game']], images: {}, always: false });
     });
 });
 
