@@ -172,6 +172,27 @@ describe('a TR1X game', () => {
     });
 
     it.each([
+        [{ disable_cine: true }, ['loop_game', 'play_cutscene', 'level_stats', 'level_complete'], ['loop_game', 'level_complete']],
+        [{ enable_cine: false }, ['loop_game', 'play_cutscene', 'level_stats', 'level_complete'], ['loop_game', 'level_complete']],
+        [{ disable_cine: false }, ['loop_game', 'play_cutscene'], ['loop_game', 'level_stats', 'level_complete']],
+        [{ enable_cutscenes: false }, ['loop_game', 'play_cutscene'], ['loop_game', 'level_stats', 'level_complete']],
+    ])('shows the statistics after a scene its author left out before TR1X 4.10 (TRCustoms 3346, 3645, %o)', async (settings, level, scene) => {
+        const events = (...types: string[]) => types.map((type) => ({ type }));
+        const { gameflow } = await convert([
+            { path: 'cfg/Tomb1Main.json5', data: json(settings) },
+            { path: 'cfg/Tomb1Main_gameflow.json5', data: json({ levels: [
+                { ...legacyLevel('data/level3b.phd'), sequence: [...events('start_game', 'loop_game', 'stop_game'), { type: 'exit_to_cine', level_id: 1 }] },
+                { ...legacyLevel('data/cut1.phd'), type: 'cutscene', sequence: [...events('start_cine', 'loop_cine', 'stop_cine'), { type: 'level_stats', level_id: 0 }, { type: 'exit_to_level', level_id: 0 }] },
+            ] }) },
+            { path: 'data/level3b.phd', data: TR1_LEVEL },
+            { path: 'data/cut1.phd', data: TR1_LEVEL },
+        ], 'custom-tr1x-scenes');
+        const types = (entry: { sequence: { type: string }[] }) => entry.sequence.map((event) => event.type);
+        expect(types(gameflow.levels[0])).toEqual(level);
+        expect(types(gameflow.cutscenes[0])).toEqual(scene);
+    });
+
+    it.each([
         ['TR1X 4.1.2', { force_game_modes: false, force_save_crystals: true }, { game_modes_policy: 'never', save_crystal_mode: 'save' }],
         ['T1M 2.16', { force_disable_game_modes: true, force_enable_save_crystals: false }, { game_modes_policy: 'never' }],
         ['TR1X 4.5', { force_game_modes: null, force_save_crystals: null }, {}],

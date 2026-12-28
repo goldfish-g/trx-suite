@@ -136,9 +136,9 @@ describe('a level for the original program', () => {
 
     it('keeps the settings its archive came with beside it, and a light they name', async () => {
         const came = (settings: Record<string, unknown>) => start([...game(TR3_LEVEL), { path: 'Game/cfg/TR3X.json5', data: json(settings) }]);
-        expect((await came({ fov_value: 70, gamma: 2.0 })).settings).toEqual({ fov_value: 70, gamma: 2.0, lighting_curve: 'flat' });
-        const named = await came({ fov_value: 70, lighting_curve: 'saturate' });
-        expect(named.settings).toEqual({ fov_value: 70, lighting_curve: 'saturate' });
+        expect((await came({ fov: 70, gamma: 2.0 })).settings).toEqual({ fov: 70, gamma: 2.0, lighting_curve: 'flat' });
+        const named = await came({ fov: 70, lighting_curve: 'saturate' });
+        expect(named.settings).toEqual({ fov: 70, lighting_curve: 'saturate' });
         expect(named.notes).toEqual([]);
     });
 
@@ -147,8 +147,8 @@ describe('a level for the original program', () => {
         expect(settings).toEqual({ lighting_contrast: 'low' });
         expect(enforced?.lighting_contrast).toBeUndefined();
         expect(notes).toHaveLength(1);
-        const named = await start([...game(TR2_LEVEL), { path: 'Game/cfg/TR2X.json5', data: json({ fov_value: 70, lighting_contrast: 'high' }) }], 2);
-        expect(named.settings).toEqual({ fov_value: 70, lighting_contrast: 'high' });
+        const named = await start([...game(TR2_LEVEL), { path: 'Game/cfg/TR2X.json5', data: json({ fov: 70, lighting_contrast: 'high' }) }], 2);
+        expect(named.settings).toEqual({ fov: 70, lighting_contrast: 'high' });
         expect(named.notes).toEqual([]);
     });
 
