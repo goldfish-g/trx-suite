@@ -34,7 +34,12 @@ function script(levels: string[], says: Record<number, number[]> = {}, titles = 
     ]);
 }
 
-const level = (game: number): Uint8Array => Uint8Array.from([...s32(game === 2 ? 45 : 0xff180038), ...zeros(1792 + 256)]);
+/** A level with nothing in it but these things, by their numbers. */
+const level = (game: number, things: number[] = []): Uint8Array => Uint8Array.from([
+    ...s32(game === 2 ? 45 : 0xff180038), ...zeros(1792 + 86), ...s32(things.length), ...things.flatMap((thing) => [...s16(thing), ...zeros(22)]), ...zeros(256),
+]);
+/** The numbers of four puzzle pieces, four keys, two pickups and, in III, four artefacts. */
+const things = (game: number): number[] => (game === 2 ? [174, 175, 176, 177, 193, 194, 195, 196, 205, 206] : [205, 206, 207, 208, 224, 225, 226, 227, 236, 237, 240, 241, 242, 243]);
 const mod = 'custom-1';
 
 /** The game flow of a game with these levels, those the archive brings, and what the script says. */
@@ -214,13 +219,13 @@ describe('the names of keys, puzzle pieces and pickups', () => {
         [...s16(2), ...block(['Inventory', 'Option']), ...block([], 41), ...LISTS.flatMap((list) => block(names[list] ?? [], levels))];
 
     /** What the strings files of a game say of its levels, in short. They all say the same. */
-    async function named(names: Record<string, string[]>, { game = 2, titles = LEVELS, levels = LEVELS, starts = {}, brings = LEVELS, cut = 0 } = {}) {
+    async function named(names: Record<string, string[]>, { game = 2, titles = LEVELS, levels = LEVELS, starts = {}, brings = LEVELS, cut = 0, lying = things(game) } = {}) {
         const end = tail(names, levels.length);
         const files = await setupCustomGameflow([
             { path: `games/${mod}/tombpc.dat`, data: Uint8Array.from([...script(levels, {}, titles, starts), ...end.slice(0, end.length - cut)]) },
-            ...brings.map((name) => ({ path: `games/${mod}/levels/${name}`, data: level(game) })),
+            ...brings.map((name) => ({ path: `games/${mod}/levels/${name}`, data: level(game, lying) })),
         ], mod, game, false);
-        const strings = files.filter(({ path }) => /\/strings[^/]*\.json5$/.test(path)).map(({ data }) => JSON.stringify(JSON.parse(new TextDecoder().decode(data)).levels)).filter((levels) => levels !== undefined);
+        const strings = files.filter(({ path }) => /\/strings[^/]*\.json5$/.test(path)).map(({ data }) => JSON.stringify(JSON.parse(new TextDecoder().decode(data)).levels));
         expect(strings.length).toBeGreaterThan(1);
         expect(new Set(strings).size).toBe(1);
         const said = JSON.parse(strings[0]) as { title: string; objects?: Record<string, { name: string }> }[];
@@ -230,7 +235,7 @@ describe('the names of keys, puzzle pieces and pickups', () => {
     async function levelNames(names: Record<string, string[]>): Promise<Record<string, string>[]> {
         const files = await setupCustomGameflow([
             { path: `games/${mod}/tombpc.dat`, data: Uint8Array.from([...script(LEVELS, {}, LEVELS, {}), ...tail(names, LEVELS.length)]) },
-            ...LEVELS.map((name) => ({ path: `games/${mod}/levels/${name}`, data: level(2) })),
+            ...LEVELS.map((name) => ({ path: `games/${mod}/levels/${name}`, data: level(2, things(2)) })),
         ], mod, 2, false);
         const strings = JSON.parse(new TextDecoder().decode(files.find(({ path }) => path.endsWith('/strings.json5'))!.data)) as { levels: { objects?: Record<string, { name: string }> }[] };
         return strings.levels.map(({ objects }) => Object.fromEntries(Object.entries(objects ?? {}).map(([thing, { name }]) => [thing, name])));
@@ -266,6 +271,12 @@ describe('the names of keys, puzzle pieces and pickups', () => {
         expect([one.puzzle_item_1, one.key_item_1, two.key_item_1, two.key_item_2]).toEqual([' ', 'P4', undefined, ' ']);
     });
 
+    it('are left out where a tool wrote the placeholder and the level has no such thing', async () => {
+        const names = { key_1: ['K1', 'K1', 'Rusty Key'], puzzle_1: ['P1', '', 'P1'] };
+        expect(await named(names, { lying: [193] })).toEqual([['home.tr2', 'key_1: K1'], ['one.tr2', 'key_1: K1'], ['two.tr2', 'key_1: Rusty Key']]);
+        expect(await named(names, { lying: [174] })).toEqual([['home.tr2', 'puzzle_1: P1'], ['one.tr2'], ['two.tr2', 'puzzle_1: P1', 'key_1: Rusty Key']]);
+    });
+
     it('stay TRX\'s own where the script is cut short', async () => {
         const names = { key_1: ['k1', 'P4'], puzzle_1: ['P1', 'P5', 'P10'] };
         expect(await named(names, { cut: 1 })).toEqual([['home.tr2'], ['one.tr2'], ['two.tr2']]);
@@ -279,12 +290,12 @@ describe('the words of the program an author wrote anew', () => {
     const texts = (count: number, own: Record<number, string>): string[] => Array.from({ length: count }, (_, i) => own[i] ?? `Text ${i}`);
     const ENGLISH = { 0: 'INVENTORY', 4: 'Load Game', 36: 'Pistols', 51: 'Small Medi Pack', 53: 'Small Medi Pack', 76: 'of', 78: 'of' };
 
-    async function words(game: number, own: Record<number, string>, ownPc: Record<number, string> = {}) {
+    async function words(game: number, own: Record<number, string>, ownPc: Record<number, string> = {}, lying: number[] = []) {
         const list = game === 3 ? texts(92, { ...ENGLISH, ...own }) : texts(89, { ...ENGLISH, ...own });
         const end = [...s16(list.length), ...block(list), ...block(texts(41, { 1: 'Demo Mode', ...ownPc })), ...Array.from({ length: 10 }).flatMap(() => block([], LEVELS.length))];
         const files = await setupCustomGameflow([
             { path: `games/${mod}/tombpc.dat`, data: Uint8Array.from([...script(LEVELS, {}, LEVELS, {}), ...end]) },
-            ...LEVELS.map((name) => ({ path: `games/${mod}/levels/${name}`, data: level(game) })),
+            ...LEVELS.map((name) => ({ path: `games/${mod}/levels/${name}`, data: level(game, lying) })),
         ], mod, game, false);
         return Object.fromEntries(files.filter(({ path }) => /\/strings[^/]*\.json5$/.test(path)).map(({ path, data }) => [/strings-?(.*)\.json5$/.exec(path)![1], flattenStrings(parseJSON5(new TextDecoder().decode(data)))]));
     }
@@ -312,13 +323,18 @@ describe('the words of the program an author wrote anew', () => {
     });
 
     it('stand in other places in Tomb Raider III, which has artefacts too', async () => {
-        const strings = (await words(3, { 41: 'P90', 53: 'Mazzo di cure', 81: 'Ora Dagger', 82: 'The Eye Of Isis', 83: '' }))[''];
+        const own = { 41: 'P90', 53: 'Mazzo di cure', 81: 'Ora Dagger', 82: 'The Eye Of Isis', 83: '' };
+        const strings = (await words(3, own, {}, things(3)))[''];
         expect(strings.get('objects/mp5_item/name')).toBe('P90');
         expect(strings.has('objects/m16_item/name')).toBe(false);
         expect(strings.get('objects/small_medipack_item/name')).toBe('Mazzo di cure');
         expect(strings.get('objects/quest_item_2/name')).toBe('Ora Dagger');
         expect(strings.has('objects/quest_item_3/name')).toBe(false);
         expect(strings.get('objects/quest_item_4/name')).toBe(' ');
+        // Nobody reads the names of artefacts in a game without them.
+        const without = (await words(3, own, {}, things(2)))[''];
+        expect(without.get('objects/mp5_item/name')).toBe('P90');
+        expect([...without.keys()].filter((path) => path.startsWith('objects/quest_item_'))).toEqual([]);
     });
 });
 
