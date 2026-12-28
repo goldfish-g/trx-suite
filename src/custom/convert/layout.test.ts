@@ -196,6 +196,29 @@ describe('a TR1X game', () => {
         ], 'custom-tr1x-loading');
         expect(gameflow.enforced_config).toMatchObject({ loading_screens: 'always', look_mode: 'unrestricted', remember_gun_status: false });
     });
+
+    it('forces and hides what its older settings became (TRCustoms 3733, 3800)', async () => {
+        const { gameflow } = await convert([
+            { path: 'cfg/TR1X_gameflow.json5', data: json({
+                enforced_config: {
+                    disable_magnums: true, disable_shotgun: true, disable_uzis: true, enable_detailed_stats: true, enable_deaths_counter: true,
+                    fov_value: 69, fov_vertical: true, underwater_music_mode: 'full', texture_filter: 0, sound_volume: 5,
+                },
+                hidden_config: ['disable_magnums', 'disable_shotgun', 'disable_uzis', 'fov_value', 'enable_deaths_counter', 'enable_skybox'],
+                levels: [legacyLevel('data/level1.phd')],
+            }) },
+            { path: 'data/level1.phd', data: TR1_LEVEL },
+        ], 'custom-tr1x-enforced');
+        const { enforced_config: enforced, hidden_config: hidden } = gameflow;
+        expect(enforced).toMatchObject({
+            disable_extra_guns: true, style: 'bare', show_totals: true, show_ammo: false, show_deaths: true,
+            fov: 85, underwater_music_volume: 1, underwater_ambient_volume: 1, texture_filter: 'point', sound_volume: 0.5,
+        });
+        for (const gone of ['disable_shotgun', 'enable_detailed_stats', 'fov_value', 'fov_vertical', 'underwater_music_mode']) expect(enforced).not.toHaveProperty(gone);
+        // How loud the rest is stays the player's.
+        expect(enforced).not.toHaveProperty('master_volume');
+        expect(hidden).toEqual(['disable_extra_guns', 'fov', 'show_deaths', 'enable_skybox']);
+    });
 });
 
 describe('a TR2X game', () => {
@@ -209,6 +232,19 @@ describe('a TR2X game', () => {
             { path: 'data/cut1.tr2', data: TR2_LEVEL },
         ], 'custom-tr2x-cut');
         expect(gameflow.cutscenes[0].sequence).toEqual([{ type: 'loop_game' }]);
+    });
+
+    it('forces the view its formula made of the one it forces (TRCustoms 3812)', async () => {
+        const forced = async (config: Record<string, unknown>) => (await convert([
+            { path: 'cfg/TR2X_gameflow.json5', data: json({
+                enforced_config: config,
+                levels: [{ path: 'data/wall.tr2', type: 'normal', music_track: 0, sequence: [{ type: 'loop_game' }] }],
+            }) },
+            { path: 'data/wall.tr2', data: TR2_LEVEL },
+        ], 'custom-tr2x-view')).gameflow.enforced_config;
+        expect(await forced({ fov: 80, use_psx_fov: true })).toMatchObject({ fov: 70 });
+        // The formula alone left the angle to the player.
+        expect(await forced({ use_psx_fov: true, enable_braid: true })).not.toHaveProperty('fov');
     });
 
     it('keeps the monks on Lara\'s side, as tomb2.exe and TR2X had them', async () => {
