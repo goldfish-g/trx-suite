@@ -2,6 +2,7 @@
 // save, out of what the app can download again. The games stay: the player put
 // them there.
 
+import { engineAddresses } from '../engine/versions';
 import { getDb } from './db';
 import { discardPartial, partsInUse } from './download';
 import { isChromium, isStorageHurt } from './mend';
@@ -36,10 +37,11 @@ export async function makeRoom(engineVersion: string): Promise<boolean> {
     // No database opens before there is room, not even to delete from.
     if (isStorageHurt()) return giveUpReserve();
     const db = await getDb();
-    const playing = new URL(`/engines/${engineVersion}/`, location.href).href;
-    const builds = (await db.getAllKeys('stored')).filter((key) => !key.startsWith(playing));
+    const addresses = engineAddresses(engineVersion);
+    const playing = (url: string) => addresses.some((address) => url.startsWith(address));
+    const builds = (await db.getAllKeys('stored')).filter((key) => !playing(key));
     const inUse = await partsInUse();
-    const halves = builds.length > 0 ? [] : (await db.getAll('partials')).filter(({ key, url }) => !url.startsWith(playing) && !inUse.has(key)).map(({ key }) => key);
+    const halves = builds.length > 0 ? [] : (await db.getAll('partials')).filter(({ key, url }) => !playing(url) && !inUse.has(key)).map(({ key }) => key);
     for (const key of builds) await db.delete('stored', key);
     for (const key of halves) await discardPartial(key);
     const dropped = [...builds, ...halves];

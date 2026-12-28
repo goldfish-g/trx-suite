@@ -2,10 +2,10 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-async function withOffered(list: string[], online = true) {
+async function withOffered(list: string[], online = true, data?: Record<string, string>) {
     vi.resetModules();
     vi.stubGlobal('navigator', { onLine: online });
-    vi.stubGlobal('fetch', async () => new Response(JSON.stringify({ versions: list })));
+    vi.stubGlobal('fetch', async () => new Response(JSON.stringify({ versions: list, data })));
     return import('./versions');
 }
 
@@ -31,5 +31,38 @@ describe('engine versions', () => {
     it('leaves a profile on its build offline, where the browser may still hold it', async () => {
         const { offeredEngine } = await withOffered(['1.12-17-g319a4c2'], false);
         expect(await offeredEngine('1.5.0')).toBe('1.5.0');
+    });
+});
+
+describe('the data file two builds share', () => {
+    const kept = new Map<string, string>();
+    beforeEach(() => {
+        kept.clear();
+        vi.stubGlobal('location', { href: 'https://tombs.example/play/1' });
+        vi.stubGlobal('localStorage', { getItem: (key: string) => kept.get(key) ?? null, setItem: (key: string, value: string) => kept.set(key, value) });
+    });
+    afterEach(() => vi.unstubAllGlobals());
+
+    it('comes from the older build\'s address, the program from its own', async () => {
+        const { loadEngineVersions, dataBuildOf, engineAddresses } = await withOffered(['1.13-27'], true, { '1.13-27': '1.13-23' });
+        await loadEngineVersions();
+        expect(dataBuildOf('1.13-27')).toBe('1.13-23');
+        expect(engineAddresses('1.13-27')).toEqual(['https://tombs.example/engines/1.13-27/', 'https://tombs.example/engines/1.13-23/TRX.data']);
+    });
+
+    it('is each build\'s own where the manifest names no other', async () => {
+        const { loadEngineVersions, dataBuildOf } = await withOffered(['1.13-27', '1.13-23']);
+        await loadEngineVersions();
+        expect(dataBuildOf('1.13-27')).toBe('1.13-27');
+        expect(dataBuildOf('1.13-23')).toBe('1.13-23');
+    });
+
+    it('is known offline too, and once the server offers other builds', async () => {
+        await (await withOffered(['1.13-27'], true, { '1.13-27': '1.13-23' })).loadEngineVersions();
+        expect((await withOffered([], false)).dataBuildOf('1.13-27')).toBe('1.13-23');
+        const later = await withOffered(['1.14'], true, { '1.14': '1.14-pre' });
+        await later.loadEngineVersions();
+        expect(later.dataBuildOf('1.13-27')).toBe('1.13-23');
+        expect(later.dataBuildOf('1.14')).toBe('1.14-pre');
     });
 });
