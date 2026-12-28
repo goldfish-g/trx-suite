@@ -5,17 +5,19 @@
 // file by file and writes the levels that came out the same into
 // src/custom/convert/same.json.
 //
-//   node scripts/compare-converters.mjs <older check.mjs> <newer check.mjs> <results.jsonl> <collection>... [--workers=2]
+//   node scripts/compare-converters.mjs <older check.mjs> <newer check.mjs> <results folder> <collection>... [--workers=2]
 //
 // A checker is what `vite build -c vite.checker.config.ts` makes. A
 // collection is a folder with <level id>.zip files and a levels.tsv, whose
 // columns are engine, level id, file id, size, date and name. The results
-// file keeps one line per level: a run that was interrupted goes on where it
-// was, and the lines of the others say which files changed.
+// folder keeps what each converter made, one line per level in
+// <converter>.jsonl: a run that was interrupted goes on where it was, and the
+// next release needs only its own converter run. <older>-<newer>.txt says
+// which files of which level changed.
 
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { appendFileSync, createReadStream, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, createReadStream, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -24,7 +26,7 @@ const args = process.argv.slice(2);
 const workers = Number(args.find((arg) => arg.startsWith('--workers='))?.slice(10) ?? 2);
 const [older, newer, results, ...collections] = args.filter((arg) => !arg.startsWith('--'));
 if (collections.length === 0) {
-    console.error('usage: node scripts/compare-converters.mjs <older check.mjs> <newer check.mjs> <results.jsonl> <collection>... [--workers=2]');
+    console.error('usage: node scripts/compare-converters.mjs <older check.mjs> <newer check.mjs> <results folder> <collection>... [--workers=2]');
     process.exit(2);
 }
 const TABLE = fileURLToPath(new URL('../src/custom/convert/same.json', import.meta.url));
@@ -64,44 +66,53 @@ async function convert(checker, level) {
     }
 }
 
-async function compare(level) {
-    const before = await convert(older, level);
-    const after = before === null ? null : await convert(newer, level);
-    if (after === null) return false;
-    const changed = [...new Set([...Object.keys(before), ...Object.keys(after)])].filter((file) => before[file] !== after[file]).sort();
-    appendFileSync(results, `${JSON.stringify({ level: level.id, file: level.file, changed })}\n`);
-    return true;
+/** Converts the levels that are not in the converter's results yet, and returns those results by level. */
+async function convertAll(checker, version, levels) {
+    const file = join(results, `${version}.jsonl`);
+    const read = () => new Map((existsSync(file) ? readFileSync(file, 'utf8').trim().split('\n') : []).filter(Boolean).map((line) => [JSON.parse(line).level, JSON.parse(line)]));
+    const done = read();
+    const todo = levels.filter((level) => done.get(level.id)?.file !== level.file);
+    console.log(`${version}: ${todo.length} levels to convert, ${levels.length - todo.length} done before`);
+    const one = async (level) => {
+        const files = await convert(checker, level);
+        if (files !== null) appendFileSync(file, `${JSON.stringify({ level: level.id, file: level.file, files })}\n`);
+        return files !== null;
+    };
+    const again = [];
+    await Promise.all(Array.from({ length: workers }, async () => {
+        for (let level = todo.shift(); level !== undefined; level = todo.shift()) {
+            if (!(await one(level))) again.push(level);
+        }
+    }));
+    // A large level needs the memory for itself.
+    for (const level of again) {
+        if (!(await one(level))) console.log(`${level.id} was not converted: the converter ended early`);
+    }
+    return read();
 }
 
-const from = JSON.parse((await run(older, '--version')).answer).version;
-const to = JSON.parse((await run(newer, '--version')).answer).version;
-const head = JSON.stringify({ from, to });
-if (!existsSync(results)) writeFileSync(results, `${head}\n`);
-const read = () => readFileSync(results, 'utf8').trim().split('\n');
-if (read()[0] !== head) throw new Error(`${results} compares other converters: ${read()[0]}`);
-
-const done = new Set(read().slice(1).map((line) => JSON.parse(line).level));
 const levels = collections.flatMap((folder) =>
     readFileSync(join(folder, 'levels.tsv'), 'utf8').split('\n').map((line) => line.split('\t'))
         .filter((cells) => Number(cells[1]) > 0)
         .map((cells) => ({ id: Number(cells[1]), file: Number(cells[2]), name: cells[5] || `Level ${cells[1]}`, archive: join(folder, `${cells[1]}.zip`) })))
-    .filter((level) => existsSync(level.archive) && !done.has(level.id));
-console.log(`${from} -> ${to}: ${levels.length} levels to compare, ${done.size} done before`);
+    .filter((level) => existsSync(level.archive));
+const from = JSON.parse((await run(older, '--version')).answer).version;
+const to = JSON.parse((await run(newer, '--version')).answer).version;
+mkdirSync(results, { recursive: true });
+const before = await convertAll(older, from, levels);
+const after = await convertAll(newer, to, levels);
 
-const again = [];
-await Promise.all(Array.from({ length: workers }, async () => {
-    for (let level = levels.shift(); level !== undefined; level = levels.shift()) {
-        if (!(await compare(level))) again.push(level);
-    }
-}));
-// A large level needs the memory for itself.
-for (const level of again) {
-    if (!(await compare(level))) console.log(`${level.id} was not compared: a converter ended early`);
+const same = [];
+const report = [];
+for (const { id, file, name } of levels) {
+    const [a, b] = [before.get(id)?.files, after.get(id)?.files];
+    if (a === undefined || b === undefined) continue;
+    const changed = [...new Set([...Object.keys(a), ...Object.keys(b)])].filter((path) => a[path] !== b[path]).sort();
+    if (changed.length === 0) same.push(file);
+    else report.push(`${id} ${name}: ${changed.join(', ')}`);
 }
-
-const lines = read().slice(1).map((line) => JSON.parse(line));
-const same = lines.filter((line) => line.changed.length === 0).map((line) => line.file);
+writeFileSync(join(results, `${from}-${to}.txt`), `${report.join('\n')}\n`);
 const table = JSON.parse(readFileSync(TABLE, 'utf8'));
 const kept = table.to === to ? table.from : {};
-writeFileSync(TABLE, `${JSON.stringify({ to, from: { ...kept, [from]: [...new Set(same)].sort((a, b) => a - b) } })}\n`);
-console.log(`${lines.length} compared: ${same.length} the same, ${lines.length - same.length} changed`);
+writeFileSync(TABLE, `${JSON.stringify({ to, from: { ...kept, [from]: [...new Set(same)].sort((x, y) => x - y) } })}\n`);
+console.log(`${same.length} levels come out the same, ${report.length} change`);
