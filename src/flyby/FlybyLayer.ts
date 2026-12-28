@@ -182,6 +182,8 @@ export class FlybyLayer {
     cullingEnabled = true;
     /** Off once nothing but the camera moves. */
     private live = true;
+    /** The first picture has been drawn. */
+    private begun = false;
     private readonly stillMaterials: THREE.Material[];
 
     private readonly engine: number;
@@ -447,6 +449,12 @@ export class FlybyLayer {
         const [x, y] = waverPixels(this.engine, renderer.domElement.height);
         this.waver.value.set((2 * x) / renderer.domElement.width, (2 * y) / renderer.domElement.height);
         this.weather?.drawn.resize(renderer.domElement.width, renderer.domElement.height);
+        if (!this.begun) {
+            // The first picture is still black: the shader for water is built now,
+            // and not when the first of it comes into view and would hold up the flight.
+            if (this.live) renderer.compile(this.scene, this.camera);
+            this.begun = true;
+        }
         renderer.render(this.scene, this.camera);
     }
 
