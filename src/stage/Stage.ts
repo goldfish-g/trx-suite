@@ -3,7 +3,7 @@
 // GPU context.
 
 import * as THREE from 'three';
-import { Sharpness } from './sharpness';
+import { LOWEST, Sharpness, SLOWEST_PACE } from './sharpness';
 
 export interface Viewport {
     width: number;
@@ -20,6 +20,8 @@ export interface Layer {
 /** The flyby: it only needs the screen's aspect ratio. */
 export interface BackgroundLayer {
     update(dt: number, aspect: number): void;
+    /** Moves nothing but the camera from now on. */
+    standStill(): void;
     render(renderer: THREE.WebGLRenderer): void;
     dispose(): void;
 }
@@ -39,6 +41,10 @@ export class Stage {
     private readonly observer: ResizeObserver;
     private viewport: Viewport = { width: 1, height: 1, aspect: 1 };
     private readonly sharpness: Sharpness;
+    /** Seconds spent drawing too slowly at the lowest sharpness. */
+    private crawling = 0;
+    /** Drawing a level that lives is too much for this device. */
+    private weak = false;
 
     constructor(canvas: HTMLCanvasElement) {
         this.canvas = canvas;
@@ -80,6 +86,7 @@ export class Stage {
                 this.renderer.setPixelRatio(this.sharpness.ratio);
                 this.resize();
             }
+            this.mind(elapsed);
             this.draw(dt);
         };
         this.frame = requestAnimationFrame(tick);
@@ -88,6 +95,20 @@ export class Stage {
     stop(): void {
         cancelAnimationFrame(this.frame);
         this.frame = 0;
+    }
+
+    /**
+     * Under 28 a second at the lowest sharpness: the water and weather have to
+     * go. (A phone that saves power draws an even 30, and may keep them.)
+     */
+    private mind(elapsed: number): void {
+        if (elapsed > 0.5) return; // the tab was in the background
+        const crawls = this.sharpness.ratio < LOWEST + 0.05 && elapsed > SLOWEST_PACE;
+        this.crawling = Math.max(0, this.crawling + (crawls ? elapsed : -elapsed));
+        if (this.crawling > 3 && !this.weak) {
+            this.weak = true;
+            this.background?.standStill();
+        }
     }
 
     private draw(dt: number): void {
@@ -108,6 +129,7 @@ export class Stage {
     setBackground(layer: Stage['background']): void {
         const old = this.background;
         this.background = layer;
+        if (this.weak) layer?.standStill();
         old?.dispose();
     }
 

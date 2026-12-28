@@ -1,30 +1,86 @@
 // Draws a level as the menu's background and flies a camera through it,
 // fading between routes. The look follows the original renderer: textures
 // multiplied by baked vertex light, sharp texels, and depth fading into the
-// dark.
+// dark. What moves in the level (build/live.ts) the vertex shader moves.
 
 import * as THREE from 'three';
-import type { SceneChunk } from './build/geometry';
+import { UNIT, WATER_TINT, type SceneChunk } from './build/geometry';
+import { isAlive, MOST_LAMPS, SLIDE_PERIODS, TABLE_WIDTH } from './build/live';
+import { FRAMES_PER_SECOND, LampClock, roomFlicker, roomPulse, slideOffset, textureStep, waverPixels, waveTurn } from './clock';
 import type { PreparedLevel, RouteData } from './prepare';
 import { CameraAim, createPlayer, type RoutePlayer } from './route/player';
 import { RoomCuller } from './visibility';
+import { OpenAir, Weather, type WeatherKind } from './weather';
+import { WeatherMesh } from './WeatherMesh';
 
 const VERTEX = /* glsl */ `
-in float layer;
 in vec3 shade;
+in vec4 turn; // tile, where its run starts, how many (<< 8) and which, flags (packFlags)
+in vec4 wave; // where in the swing (256 to a turn), light swinging, light always, lift
 uniform float uFogNear;
 uniform float uFogFar;
 out vec2 vUv;
 flat out float vLayer;
 out vec3 vShade;
 out float vFog;
+#ifdef ALIVE
+uniform highp sampler2D uCorners;
+uniform int uStep;
+uniform vec2 uSlide;
+uniform float uTurn; // how far through its swing the water is
+uniform vec2 uWaver; // how far water distorts a room, of the screen
+uniform vec3 uWaterTint;
+uniform float uBrightest;
+uniform vec2 uRoomLight; // flickering, pulsing
+uniform vec4 uLamps[${MOST_LAMPS}]; // place and reach
+uniform vec3 uLampColours[${MOST_LAMPS}];
+const float WHOLE_TURN = 6.2831853;
+#endif
 
 void main() {
-    vec4 viewPosition = modelViewMatrix * vec4(position, 1.0);
-    gl_Position = projectionMatrix * viewPosition;
+    vec3 place = position;
     vUv = uv;
-    vLayer = layer;
+    vLayer = turn.x;
     vShade = shade;
+    vec2 waver = vec2(0.0);
+#ifdef ALIVE
+    int flags = int(turn.w);
+    int run = int(turn.z);
+    if (run != 0) {
+        int which = ((run & 255) + uStep) % (run >> 8);
+        int corner = int(turn.y) + which * 4 + (flags & 3);
+        vec3 to = texelFetch(uCorners, ivec2(corner % ${TABLE_WIDTH}, corner / ${TABLE_WIDTH}), 0).xyz;
+        vUv = to.xy;
+        vLayer = to.z;
+        int slide = (flags >> 4) & 3;
+        if (slide != 0) vUv.y += slide == 1 ? uSlide.x : uSlide.y;
+    }
+    vec3 light = vec3(0.0);
+    if (wave.y != 0.0 || wave.z != 0.0 || wave.w != 0.0) {
+        float swing = sin(WHOLE_TURN * (uTurn + wave.x / 256.0));
+        place.y += wave.w * swing / 1024.0;
+        light = vec3((wave.y * swing + wave.z) / 128.0);
+    }
+    int lit = flags >> 6;
+    if ((lit & 1) != 0) {
+        float strength = float(lit >> 2);
+        light -= (strength - 16.0) / 8.0 * ((lit & 2) == 0 ? uRoomLight.x : uRoomLight.y);
+    } else if (lit != 0) {
+        int lamp = (lit >> 1) - 1;
+        light += max(0.0, 1.0 - distance(position, uLamps[lamp].xyz) / uLamps[lamp].w) * uLampColours[lamp];
+    }
+    if (light != vec3(0.0)) {
+        vec3 tint = (flags & 8) != 0 ? uWaterTint : vec3(1.0);
+        vShade = clamp(shade + light * tint, vec3(0.0), max(shade, uBrightest * tint));
+    }
+    if ((flags & 4) != 0) {
+        float at = WHOLE_TURN * (uTurn + length(position) * 32.0);
+        waver = uWaver * vec2(sin(at), cos(at));
+    }
+#endif
+    vec4 viewPosition = modelViewMatrix * vec4(place, 1.0);
+    gl_Position = projectionMatrix * viewPosition;
+    gl_Position.xy += waver * gl_Position.w;
     vFog = smoothstep(uFogNear, uFogFar, length(viewPosition.xyz));
 }
 `;
@@ -56,23 +112,45 @@ void main() {
 
 export interface FlybyOptions {
     reducedMotion: boolean;
+    /** Rain or snow in the level's open rooms. */
+    weather?: WeatherKind | null;
 }
 
 const SPEED = 1.15; // squares a second
 const FADE_SECONDS = 1.4;
 const BASE_FOV = 78; // horizontal, degrees
+const WATERFALL_SLIDE = -7; // texels a frame, TR4's waterfall objects
+const WEATHER_BEFORE = 90; // frames of rain or snow before the camera arrives
 
 function chunkGeometry(chunk: SceneChunk): THREE.BufferGeometry {
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute('position', new THREE.BufferAttribute(chunk.positions, 3));
     geometry.setAttribute('uv', new THREE.BufferAttribute(chunk.uvs, 2));
-    geometry.setAttribute('layer', new THREE.BufferAttribute(chunk.layers, 1));
     geometry.setAttribute('shade', new THREE.BufferAttribute(chunk.shades, 3));
+    geometry.setAttribute('turn', new THREE.BufferAttribute(chunk.turns, 4));
+    geometry.setAttribute('wave', new THREE.BufferAttribute(chunk.waves, 4));
     geometry.setIndex(new THREE.BufferAttribute(chunk.indices, 1));
     geometry.addGroup(0, chunk.additiveStart, 0);
     geometry.addGroup(chunk.additiveStart, chunk.indices.length - chunk.additiveStart, 1);
     geometry.computeBoundingSphere();
     return geometry;
+}
+
+/** The things that move, as the shaders take them; one set for all of a level's materials. */
+function liveUniforms(engine: number, corners: THREE.DataTexture) {
+    return {
+        uCorners: { value: corners },
+        uStep: { value: 0 },
+        uSlide: { value: new THREE.Vector2() },
+        uTurn: { value: 0 },
+        uWaterTint: { value: new THREE.Vector3(...WATER_TINT) },
+        // TR3 never lights a texture above its own brightness; the others go up to twice that.
+        uBrightest: { value: engine === 3 ? 1 : 2 },
+        uRoomLight: { value: new THREE.Vector2() },
+        // Flat lists: three.js packs lists of vectors anew for every material and frame.
+        uLamps: { value: new Float32Array(MOST_LAMPS * 4).fill(1) },
+        uLampColours: { value: new Float32Array(MOST_LAMPS * 3) },
+    };
 }
 
 export class FlybyLayer {
@@ -102,6 +180,25 @@ export class FlybyLayer {
     visibleCount = 0;
     /** Off draws every room, to check culling hides nothing that shows. */
     cullingEnabled = true;
+    /** Off once nothing but the camera moves. */
+    private live = true;
+    /** The first picture has been drawn. */
+    private begun = false;
+    private readonly stillMaterials: THREE.Material[];
+
+    private readonly engine: number;
+    private readonly slide: number;
+    private readonly corners: THREE.DataTexture;
+    private readonly moving: ReturnType<typeof liveUniforms>;
+    private readonly waver = { value: new THREE.Vector2() };
+    /** How long the level has been moving, in the games' frames. */
+    private frames = 0;
+    private readonly lamps: { room: number; clock: LampClock }[];
+    /** The rooms water distorts, drawn once more as they are, behind themselves, where the distortion opens cracks. */
+    private readonly backings = new Map<number, THREE.Mesh>();
+    private readonly weather: { falling: Weather; drawn: WeatherMesh } | null = null;
+    /** The camera is somewhere new, where it has rained all along. */
+    private arrived = true;
 
     constructor(prepared: PreparedLevel, options: FlybyOptions) {
         const { scene } = prepared;
@@ -109,6 +206,15 @@ export class FlybyLayer {
         this.speed = options.reducedMotion ? SPEED * 0.5 : SPEED;
         this.routes = prepared.routes;
         this.culler = new RoomCuller(scene.visibility);
+        this.engine = scene.engine;
+        this.slide = scene.slide;
+        this.corners = new THREE.DataTexture(scene.corners as Float32Array<ArrayBuffer>, TABLE_WIDTH, scene.corners.length / 4 / TABLE_WIDTH, THREE.RGBAFormat, THREE.FloatType);
+        this.corners.needsUpdate = true;
+        this.moving = liveUniforms(scene.engine, this.corners);
+        this.lamps = scene.lamps.map((lamp, i) => {
+            this.moving.uLamps.value.set([lamp.x * UNIT, -lamp.y * UNIT, -lamp.z * UNIT], i * 4);
+            return { room: lamp.room, clock: new LampClock(lamp.kind, Math.random) };
+        });
 
         this.texture = new THREE.DataArrayTexture(scene.tiles as Uint8Array<ArrayBuffer>, 256, 256, scene.tileCount);
         this.texture.format = THREE.RGBAFormat;
@@ -120,9 +226,10 @@ export class FlybyLayer {
         this.texture.generateMipmaps = true;
         this.texture.needsUpdate = true;
 
-        const makeMaterial = (additive: boolean, fog: boolean) => {
+        const makeMaterial = (additive: boolean, fog: boolean, alive = false, backing = false) => {
             const material = new THREE.ShaderMaterial({
                 glslVersion: THREE.GLSL3,
+                defines: alive ? { ALIVE: '' } : {},
                 vertexShader: VERTEX,
                 fragmentShader: FRAGMENT,
                 uniforms: {
@@ -132,6 +239,7 @@ export class FlybyLayer {
                     uFogFar: { value: fog ? 26 : 2e6 },
                     uFade: this.fade,
                     uAdditive: { value: additive ? 1 : 0 },
+                    ...(alive ? { ...this.moving, uWaver: backing ? { value: new THREE.Vector2() } : this.waver } : {}),
                 },
                 // The sky (no fog) draws before the level, glows and all: as a
                 // transparent material three.js would draw its glows after the
@@ -140,14 +248,22 @@ export class FlybyLayer {
                 blending: additive ? THREE.AdditiveBlending : THREE.NoBlending,
                 depthWrite: !additive && fog,
                 depthTest: fog,
+                // Behind the room it belongs to, by more than the distortion can shift it.
+                polygonOffset: backing,
+                polygonOffsetFactor: 4,
+                polygonOffsetUnits: 4,
             });
             this.materials.push(material);
             return material;
         };
+        // Rooms where nothing moves keep the short program: most rooms of most levels.
         const roomMaterials = [makeMaterial(false, true), makeMaterial(true, true)];
+        this.stillMaterials = roomMaterials;
+        const aliveMaterials = [makeMaterial(false, true, true), makeMaterial(true, true, true)];
+        const backing = makeMaterial(false, true, true, true);
         if (scene.sky !== null) {
             // Levels with a sky are outdoors: let the view reach further.
-            for (const material of roomMaterials) {
+            for (const material of [...roomMaterials, ...aliveMaterials, backing]) {
                 material.uniforms.uFogNear!.value = 12;
                 material.uniforms.uFogFar!.value = 42;
             }
@@ -158,10 +274,19 @@ export class FlybyLayer {
         for (const chunk of scene.chunks) {
             const geometry = chunkGeometry(chunk);
             this.geometries.push(geometry);
-            const mesh = new THREE.Mesh(geometry, roomMaterials);
+            const mesh = new THREE.Mesh(geometry, isAlive(chunk.turns, chunk.waves) ? aliveMaterials : roomMaterials);
             mesh.matrixAutoUpdate = false;
             this.scene.add(mesh);
             this.roomMeshes.set(chunk.room, mesh);
+            if (chunk.water && scene.engine <= 3) {
+                const behind = new THREE.Mesh(geometry, [backing]);
+                behind.matrixAutoUpdate = false;
+                // After the rooms: only the cracks are left to draw.
+                behind.renderOrder = 0.5;
+                behind.visible = false;
+                this.scene.add(behind);
+                this.backings.set(chunk.room, behind);
+            }
             geometry.computeBoundingBox();
             if (geometry.boundingBox !== null) bounds.union(geometry.boundingBox);
         }
@@ -174,8 +299,22 @@ export class FlybyLayer {
             this.sky = sky;
             this.scene.add(sky);
         }
+        if (options.weather && !options.reducedMotion) {
+            const falling = new Weather(options.weather, new OpenAir(scene.visibility));
+            this.weather = { falling, drawn: new WeatherMesh(falling, this.fade) };
+            this.scene.add(this.weather.drawn.mesh);
+        }
         bounds.getCenter(this.orbitCentre);
+        if (options.reducedMotion) this.standStill();
         this.nextRoute();
+    }
+
+    /** Moves nothing but the camera from now on: the level as its file has it. */
+    standStill(): void {
+        this.live = false;
+        for (const mesh of this.roomMeshes.values()) mesh.material = this.stillMaterials;
+        for (const mesh of this.backings.values()) mesh.visible = false;
+        if (this.weather !== null) this.weather.drawn.mesh.visible = false;
     }
 
     /** Holds the camera at a moment of a route, for previews and screenshots. */
@@ -218,6 +357,7 @@ export class FlybyLayer {
         this.player = createPlayer(route, this.speed);
         this.time = 0;
         this.aim.reset();
+        this.arrived = true;
     }
 
     update(dt: number, aspect: number): void {
@@ -261,9 +401,60 @@ export class FlybyLayer {
             mesh.visible = visible === null || visible.has(room);
             if (mesh.visible) this.visibleCount++;
         }
+        this.move(dt);
+    }
+
+    /** Moves the level's water, textures and lamps on by `dt` seconds. */
+    private move(dt: number): void {
+        if (!this.live) return;
+        const { moving, engine } = this;
+        for (const [room, mesh] of this.backings) mesh.visible = this.roomMeshes.get(room)!.visible;
+        const before = Math.floor(this.frames);
+        this.frames += dt * FRAMES_PER_SECOND;
+        moving.uStep.value = textureStep(engine, this.frames);
+        moving.uSlide.value.set(
+            slideOffset(-this.slide, SLIDE_PERIODS[0], this.frames) / 256,
+            slideOffset(WATERFALL_SLIDE, SLIDE_PERIODS[1], this.frames) / 256,
+        );
+        moving.uTurn.value = waveTurn(engine, this.frames);
+        moving.uRoomLight.value.y = roomPulse(this.frames);
+        // What changes by chance changes once a frame of the games', however fast the screen is.
+        for (let frame = before; frame < Math.floor(this.frames); frame++) {
+            moving.uRoomLight.value.x = roomFlicker(Math.random);
+            this.lamps.forEach(({ room, clock }, i) => {
+                // A lamp comes on when the camera first sees its room, as it does for Lara walking in.
+                if (this.roomMeshes.get(room)?.visible !== true) return;
+                clock.step();
+                const { r, g, b, reach } = clock.light;
+                moving.uLamps.value[i * 4 + 3] = reach * UNIT;
+                moving.uLampColours.value.set([r, g, b], i * 3);
+            });
+        }
+        if (this.weather !== null) this.fall(this.weather, Math.floor(this.frames) - before);
+    }
+
+    /** Lets it rain or snow for this many frames more. */
+    private fall({ falling, drawn }: { falling: Weather; drawn: WeatherMesh }, frames: number): void {
+        if (this.arrived) {
+            falling.clear();
+            frames = WEATHER_BEFORE;
+            this.arrived = false;
+        }
+        const { x, y, z } = this.camera.position;
+        for (let i = 0; i < frames; i++) falling.step(x / UNIT, -y / UNIT, -z / UNIT, this.target.y > y);
+        drawn.update(this.frames % 1);
     }
 
     render(renderer: THREE.WebGLRenderer): void {
+        const [x, y] = waverPixels(this.engine, renderer.domElement.height);
+        this.waver.value.set((2 * x) / renderer.domElement.width, (2 * y) / renderer.domElement.height);
+        this.weather?.drawn.resize(renderer.domElement.width, renderer.domElement.height);
+        if (!this.begun) {
+            // The first picture is still black: the shader for water is built now,
+            // and not when the first of it comes into view and would hold up the flight.
+            if (this.live) renderer.compile(this.scene, this.camera);
+            this.begun = true;
+        }
         renderer.render(this.scene, this.camera);
     }
 
@@ -271,5 +462,7 @@ export class FlybyLayer {
         for (const geometry of this.geometries) geometry.dispose();
         for (const material of this.materials) material.dispose();
         this.texture.dispose();
+        this.corners.dispose();
+        this.weather?.drawn.dispose();
     }
 }

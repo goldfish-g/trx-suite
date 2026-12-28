@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { FlybyLayer } from '../src/flyby/FlybyLayer';
 import { loadPreparedLevel } from '../src/flyby/load';
+import type { WeatherKind } from '../src/flyby/weather';
 
 const params = new URLSearchParams(location.search);
 const url = params.get('level') ?? '/gd/tr3/app/DATA/HOUSE.TR2';
@@ -19,7 +20,7 @@ async function main() {
     const started = performance.now();
     const bytes = new Uint8Array(await (await fetch(url)).arrayBuffer());
     const prepared = await loadPreparedLevel(bytes, url.slice(url.lastIndexOf('/') + 1), Number(new URLSearchParams(location.search).get('seed') ?? 1));
-    const layer = new FlybyLayer(prepared, { reducedMotion: false });
+    const layer = new FlybyLayer(prepared, { reducedMotion: false, weather: params.get('weather') as WeatherKind | null });
     // Routes are random; a seed in the URL keeps a preview repeatable.
 
     const loadMs = Math.round(performance.now() - started);

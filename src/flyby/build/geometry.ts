@@ -1,7 +1,8 @@
 // Turns a parsed level into flat vertex arrays the GPU draws: one chunk per
 // room, holding the room itself and the static meshes and objects standing
-// in it, posed as they first appear. Everything is baked into world space,
-// since nothing moves in the background.
+// in it, posed as they first appear. Everything is baked into world space;
+// what moves (live.ts) goes with every corner as a few small numbers, and the
+// graphics card moves it.
 //
 // Coordinates change here from the files' (x east, y down, z north, 1024
 // units to a square) to three.js's (y up), scaled so a square is one unit:
@@ -12,7 +13,8 @@ import { Matrix4, Vector3 } from 'three';
 import { poseMoveable as pose } from '../../../shared/level/pose.ts';
 import type { Face, Level, Mesh, MoveableDef, ObjectTexture, Room, Shade } from '../../../shared/level/types.ts';
 import type { Horizon } from './horizons';
-import { ROOM_WATER } from '../../../shared/level/types.ts';
+import { ROOM_LIGHT_FLICKER, ROOM_LIGHT_PULSE, ROOM_OPEN, ROOM_WATER } from '../../../shared/level/types.ts';
+import { ATTRIBUTE_FIXED, causticWave, findLamps, lampAt, MovingTextures, packFlags, roomWave, STILL, textureCorners, type Lamp, type Wave } from './live';
 
 export const UNIT = 1 / 1024;
 
@@ -22,10 +24,12 @@ export interface SceneChunk {
     positions: Float32Array;
     /** Texture coordinates within a tile, 0–1. */
     uvs: Float32Array;
-    /** The tile each vertex samples. */
-    layers: Float32Array;
     /** Light multiplier per vertex, where 1 shows the texture as it is. */
     shades: Float32Array;
+    /** The tile each vertex samples, then how its texture moves: where its run starts in LevelScene.corners, how many textures (<< 8) and which of them it shows first, and the flags of live.ts. */
+    turns: Uint16Array;
+    /** How each vertex moves with the water (live.ts). */
+    waves: Int8Array;
     indices: Uint32Array;
     /** Indices from here on blend additively. */
     additiveStart: number;
@@ -41,6 +45,11 @@ export interface LevelScene {
     sky: SceneChunk | null;
     /** What the camera needs to tell which rooms it can see. */
     visibility: RoomVisibility[];
+    /** Where on the tiles the corners of the moving textures lie, in rows of 256: u, v, tile and nothing. */
+    corners: Float32Array;
+    /** How many texels a frame the textures slide that the level's script moves. */
+    slide: number;
+    lamps: Lamp[];
 }
 
 /**
@@ -49,6 +58,9 @@ export interface LevelScene {
  */
 export interface RoomVisibility {
     index: number;
+    water: boolean;
+    /** Open to the wind, and so to rain and snow. */
+    open: boolean;
     x: number;
     z: number;
     sectorsX: number;
@@ -61,26 +73,47 @@ export interface RoomVisibility {
     portals: { toRoom: number; normal: [number, number, number]; corners: number[] }[];
 }
 
-const WATER_TINT: Shade = [0.55, 0.85, 1.0];
+export const WATER_TINT: Shade = [0.55, 0.85, 1.0];
 const LIGHT_DIRECTION = new Vector3(0.35, 0.85, 0.4).normalize();
 const SKYBOX_IDS: Record<number, number> = { 2: 254, 3: 355, 4: 459 };
 /** Objects that only exist to steer the game and draw nothing useful. */
 const LARA = 0;
 
+/** A corner of a face: where it is in three.js space, its light, and how it moves. */
+interface Corner {
+    p: Vector3;
+    shade: Shade;
+    wave?: Wave;
+    /** Water distorts it, seen from above. */
+    wavers?: boolean;
+    /** TR2: how its room's light moves, and how strongly. */
+    mode?: number;
+    strength?: number;
+}
+
+/** What moves in the whole level. */
+interface LevelLife {
+    textures: MovingTextures;
+    lamps: readonly Lamp[];
+}
+
 class ChunkBuilder {
     positions: number[] = [];
     uvs: number[] = [];
-    layers: number[] = [];
     shades: number[] = [];
+    turns: number[] = [];
+    waves: number[] = [];
     opaque: number[] = [];
     additive: number[] = [];
 
+    readonly water: boolean;
     private readonly textures: readonly ObjectTexture[];
-    private readonly tint: Shade | null;
+    private readonly life: LevelLife | null;
 
-    constructor(textures: readonly ObjectTexture[], tint: Shade | null) {
+    constructor(textures: readonly ObjectTexture[], water: boolean, life: LevelLife | null) {
         this.textures = textures;
-        this.tint = tint;
+        this.water = water;
+        this.life = life;
     }
 
     /**
@@ -88,34 +121,33 @@ class ChunkBuilder {
      * space) and shade. The files wind faces opposite to three.js, so corners
      * go in reverse.
      */
-    face(face: Face, corner: (vertex: number) => { p: Vector3; shade: Shade }, blend: boolean): void {
+    face(face: Face, corner: (vertex: number) => Corner, blend: boolean): void {
         const texture = this.textures[face.texture];
         if (texture === undefined) return;
         const additive = blend || texture.attributes === 2;
         const count = face.vertices.length;
         const base = this.positions.length / 3;
-        // Corners sit on texel edges; pulling them half a texel inwards keeps
-        // smooth filtering from bleeding in the neighbouring texture.
-        let centreU = 0;
-        let centreV = 0;
+        const corners = textureCorners(texture, count);
+        const turn = this.life?.textures.turn(face.texture, count) ?? null;
+        const lamps = this.life?.lamps ?? [];
+        const tint = this.water ? WATER_TINT : null;
         for (let i = 0; i < count; i++) {
-            centreU += (texture.uv[i] ?? texture.uv[0]!).u / count;
-            centreV += (texture.uv[i] ?? texture.uv[0]!).v / count;
-        }
-        for (let i = 0; i < count; i++) {
-            const { p, shade } = corner(face.vertices[i]!);
-            const uv = texture.uv[i] ?? texture.uv[0]!;
-            const u = uv.u + Math.sign(centreU - uv.u) * Math.min(0.5, Math.abs(centreU - uv.u));
-            const v = uv.v + Math.sign(centreV - uv.v) * Math.min(0.5, Math.abs(centreV - uv.v));
+            const { p, shade, wave = STILL, wavers = false, mode = 0, strength = 0 } = corner(face.vertices[i]!);
             this.positions.push(p.x, p.y, p.z);
-            this.uvs.push(u / 256, v / 256);
-            this.layers.push(texture.tile);
-            const tint = this.tint;
+            this.uvs.push(corners[i * 2]!, corners[i * 2 + 1]!);
             this.shades.push(
                 shade[0] * (tint?.[0] ?? 1),
                 shade[1] * (tint?.[1] ?? 1),
                 shade[2] * (tint?.[2] ?? 1),
             );
+            const lamp = lamps.length === 0 ? 0 : lampAt(lamps, p.x / UNIT, -p.y / UNIT, -p.z / UNIT);
+            this.turns.push(
+                texture.tile,
+                turn?.start ?? 0,
+                turn === null ? 0 : (turn.count << 8) | turn.place,
+                packFlags({ corner: i, wavers, water: this.water, slide: turn?.slide ?? 0, lamp, mode, strength }),
+            );
+            this.waves.push(...wave);
         }
         const target = additive ? this.additive : this.opaque;
         const reversed = Array.from({ length: count }, (_, i) => base + count - 1 - i);
@@ -126,16 +158,17 @@ class ChunkBuilder {
         }
     }
 
-    build(room: number, water: boolean): SceneChunk {
+    build(room: number): SceneChunk {
         return {
             room,
             positions: new Float32Array(this.positions),
             uvs: new Float32Array(this.uvs),
-            layers: new Float32Array(this.layers),
             shades: new Float32Array(this.shades),
+            turns: new Uint16Array(this.turns),
+            waves: new Int8Array(this.waves),
             indices: new Uint32Array([...this.opaque, ...this.additive]),
             additiveStart: this.opaque.length,
-            water,
+            water: this.water,
         };
     }
 
@@ -143,6 +176,9 @@ class ChunkBuilder {
         return this.opaque.length === 0 && this.additive.length === 0;
     }
 }
+
+/** What the files write for no room above or below. */
+const NO_ROOM = 255;
 
 function toThree(x: number, y: number, z: number, out = new Vector3()): Vector3 {
     return out.set(x * UNIT, -y * UNIT, -z * UNIT);
@@ -167,7 +203,12 @@ function addMesh(builder: ChunkBuilder, mesh: Mesh, matrix: Matrix4, shade: Shad
         const light = 0.7 + 0.45 * Math.max(0, normal.dot(LIGHT_DIRECTION));
         return [shade[0] * light, shade[1] * light, shade[2] * light];
     });
-    const corner = (vertex: number) => ({ p: points[vertex] ?? points[0]!, shade: shades[vertex] ?? shade });
+    // TR1 and TR2 let the light under water play over the things in it too.
+    const caustics = engine <= 2 && builder.water;
+    const corner = (vertex: number): Corner => {
+        const p = points[vertex] ?? points[0]!;
+        return { p, shade: shades[vertex] ?? shade, ...(caustics ? { wave: causticWave(p.x / UNIT, -p.y / UNIT, -p.z / UNIT) } : {}) };
+    };
     for (const face of [...mesh.quads, ...mesh.triangles]) {
         builder.face(face, corner, engine === 4 && (face.effects & 1) !== 0);
     }
@@ -183,12 +224,26 @@ function yawMatrix(x: number, y: number, z: number, angle: number): Matrix4 {
     return new Matrix4().setPosition(toThree(x, y, z)).multiply(rotation);
 }
 
+/** The height of a water room's surface, whose corners keep still so that the shore above meets them, or null under more water. */
+function surfaceOf(level: Level, room: Room): number | null {
+    const above = new Set(room.sectors.map((sector) => sector.roomAbove).filter((index) => index !== NO_ROOM));
+    const flooded = above.size > 0 && [...above].every((index) => ((level.rooms[index]?.flags ?? 0) & ROOM_WATER) !== 0);
+    return flooded ? null : room.yTop;
+}
+
 function addRoom(level: Level, room: Room, builder: ChunkBuilder): void {
     const points = room.vertices.map((v) => toThree(v.x, v.y, v.z));
-    const corner = (vertex: number) => {
-        const v = room.vertices[vertex] ?? room.vertices[0]!;
-        return { p: points[vertex] ?? points[0]!, shade: v.shade };
-    };
+    const early = level.engine <= 2;
+    const surface = builder.water && level.engine <= 3 ? surfaceOf(level, room) : null;
+    const changing = level.engine === 2 && (room.lightMode === ROOM_LIGHT_FLICKER || room.lightMode === ROOM_LIGHT_PULSE);
+    const corners = room.vertices.map((v, i): Corner => ({
+        p: points[i]!,
+        shade: v.shade,
+        wave: early ? (builder.water ? causticWave(v.x, v.y, v.z) : STILL) : roomWave(level.engine, v.attributes, room.waterScheme, v.x, v.y, v.z),
+        wavers: builder.water && level.engine <= 3 && (v.attributes & ATTRIBUTE_FIXED) === 0 && v.y !== surface,
+        ...(changing ? { mode: room.lightMode, strength: v.attributes & 31 } : {}),
+    }));
+    const corner = (vertex: number) => corners[vertex] ?? corners[0]!;
     for (const face of [...room.quads, ...room.triangles]) builder.face(face, corner, false);
 
     for (const placed of room.statics) {
@@ -281,6 +336,7 @@ function buildSky(level: Level, horizon: Horizon | null): SceneChunk | null {
     let textures = level.objectTextures;
     const builder = new ChunkBuilder(
         level.engine === 4 ? (textures = [...textures, cloudTexture(level)]) : textures,
+        false,
         null,
     );
     if (level.engine === 4 && horizon !== null) addClouds(builder, horizon, textures.length - 1);
@@ -289,7 +345,7 @@ function buildSky(level: Level, horizon: Horizon | null): SceneChunk | null {
         const mesh = level.meshes[def.firstMesh + i];
         if (mesh !== undefined) addMesh(builder, mesh, matrices[i]!, [1, 1, 1], level.engine);
     }
-    return builder.empty ? null : builder.build(-1, false);
+    return builder.empty ? null : builder.build(-1);
 }
 
 /** TR4's sky texture: the whole of the file's last tile. */
@@ -315,22 +371,22 @@ export function flippedRooms(level: Level): Set<number> {
     return flipped;
 }
 
-export function buildScene(level: Level, horizon: Horizon | null = null): LevelScene {
+/** `slide` is how many texels a frame the level's script moves the textures that slide (TR4). */
+export function buildScene(level: Level, horizon: Horizon | null = null, slide = 0): LevelScene {
     const flipped = flippedRooms(level);
+    const life = { textures: new MovingTextures(level, slide !== 0), lamps: findLamps(level) };
     const builders = new Map<number, ChunkBuilder>();
     for (const room of level.rooms) {
         if (flipped.has(room.index)) continue;
         const water = (room.flags & ROOM_WATER) !== 0;
-        const builder = new ChunkBuilder(level.objectTextures, water ? WATER_TINT : null);
+        const builder = new ChunkBuilder(level.objectTextures, water, life);
         addRoom(level, room, builder);
         builders.set(room.index, builder);
     }
     addItems(level, builders);
     const chunks: SceneChunk[] = [];
     for (const [index, builder] of builders) {
-        if (builder.empty) continue;
-        const room = level.rooms[index]!;
-        chunks.push(builder.build(index, (room.flags & ROOM_WATER) !== 0));
+        if (!builder.empty) chunks.push(builder.build(index));
     }
     return {
         engine: level.engine,
@@ -339,6 +395,9 @@ export function buildScene(level: Level, horizon: Horizon | null = null): LevelS
         chunks,
         sky: buildSky(level, horizon),
         visibility: roomVisibility(level),
+        corners: life.textures.build(),
+        slide,
+        lamps: life.lamps,
     };
 }
 
@@ -349,6 +408,8 @@ export function roomVisibility(level: Level): RoomVisibility[] {
     // camera must never think it is in one.
     return level.rooms.filter((room) => !flipped.has(room.index)).map((room) => ({
         index: room.index,
+        water: (room.flags & ROOM_WATER) !== 0,
+        open: (room.flags & ROOM_OPEN) !== 0,
         x: room.x,
         z: room.z,
         sectorsX: room.sectorsX,
@@ -367,13 +428,14 @@ export function roomVisibility(level: Level): RoomVisibility[] {
 
 /** The buffers of a scene, to hand to another thread without copying. */
 export function sceneTransferables(scene: LevelScene): ArrayBuffer[] {
-    const buffers: ArrayBuffer[] = [scene.tiles.buffer as ArrayBuffer];
+    const buffers: ArrayBuffer[] = [scene.tiles.buffer as ArrayBuffer, scene.corners.buffer as ArrayBuffer];
     for (const chunk of scene.sky === null ? scene.chunks : [...scene.chunks, scene.sky]) {
         buffers.push(
             chunk.positions.buffer as ArrayBuffer,
             chunk.uvs.buffer as ArrayBuffer,
-            chunk.layers.buffer as ArrayBuffer,
             chunk.shades.buffer as ArrayBuffer,
+            chunk.turns.buffer as ArrayBuffer,
+            chunk.waves.buffer as ArrayBuffer,
             chunk.indices.buffer as ArrayBuffer,
         );
     }

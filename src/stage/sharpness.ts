@@ -16,8 +16,8 @@ const EASY = 1 / 58;
 const SLOW_FRAMES = 45;
 const EASY_FRAMES = 600;
 /** The slowest pace, in seconds a frame, that is taken for a device's own. Below it every bit helps. */
-const SLOWEST_PACE = 1 / 28;
-const LOWEST = 0.6;
+export const SLOWEST_PACE = 1 / 28;
+export const LOWEST = 0.6;
 const STEP = 0.2;
 /** How often more pixels may turn out too many before no more are tried. */
 const CHANCES = 3;

@@ -77,9 +77,18 @@ export interface Room {
     /** The room this one turns into when the level flips, or -1. */
     alternateRoom: number;
     flags: number;
+    /** TR2: how the room's light moves (ROOM_LIGHT_*). */
+    lightMode: number;
+    /** TR3 and TR4: which of the engine's strengths of waves and shimmer the room's water has. */
+    waterScheme: number;
 }
 
 export const ROOM_WATER = 0x1;
+/** The room is open to the wind, and so to rain and snow. */
+export const ROOM_OPEN = 0x20;
+
+export const ROOM_LIGHT_FLICKER = 1;
+export const ROOM_LIGHT_PULSE = 2;
 
 export interface MeshVertex {
     x: number;
@@ -166,6 +175,10 @@ export interface Level {
     moveables: Map<number, MoveableDef>;
     statics: Map<number, StaticDef>;
     objectTextures: ObjectTexture[];
+    /** Runs of textures that take each other's place in turn: water, lava, screens. */
+    animatedTextures: number[][];
+    /** TR4: how many of those runs, from the first, slide instead where the level's script says so. */
+    slidingRuns: number;
     items: Item[];
     flybyCameras: FlybyCamera[];
     /** Floor data: what each square does (slopes, portals, triggers, climbable walls), indexed by Sector.floorData. */
