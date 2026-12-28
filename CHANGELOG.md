@@ -17,12 +17,15 @@ players rely on.
 - The levels behind the menu are alive: water flows, lamps flicker, fires burn, it
   rains and snows.
 - The menu stays sharp on a phone that saves power.
-- Old levels show the pictures their builder made: at the start, behind the title,
-  while a level loads, and with the credits at the end, as in The Chalice III.
-- Old levels use the words their builder wrote for the menus, the items and the
-  statistics.
-- The statistics of old Tomb Raider III levels have their tune, and music that was
-  silent in some old levels plays.
+- Old levels of all three games show the pictures their builder made: at the start,
+  behind the title, while a level loads, and with the credits at the end, as in The
+  Chalice III. An old Tomb Raider III level without credits ends on its own picture
+  instead of a black screen.
+- Old levels use the names and words their builder wrote for the levels, the items, the
+  menus and the statistics.
+- Old Tomb Raider I levels have their music, the statistics of old Tomb Raider III
+  levels have their tune, and music that was silent in some old levels plays.
+- The statistics of old levels say how many secrets there are, as on a PC.
 - After the last level a builder sent, you see the statistics and the game closes, as
   on a PC.
 - Pictures show whole, with black bars where their shape differs from your screen.
@@ -40,14 +43,20 @@ players rely on.
   builder chose.
 - Most custom levels say "New conversion available" in your library: choose
   Re-download on the level's page. The saves stay.
+- A level you add from a file is now the same as from TRCustoms. Some came without
+  their title, names and music: add these again and delete the old ones. Others could
+  not be added at all.
+- A level comes in even when a piece of its music cannot be downloaded. The piece
+  follows later.
 - If you have the engine of 1.2, the new one is a small download of about 34 MB.
 - The account page says when the cloud refused a save, and why.
 - In Firefox, profiles and saves from another device appear right after a download.
 - Smaller repairs: a press exactly on a key symbol was lost, Lara could not draw her
   pistols in some levels, floors were blurred in the distance in some levels, some
   levels wrote program messages on the picture, a nearly full device downloaded a new
-  engine over and over, and a full one showed an internal error after a restart of
-  the browser.
+  engine over and over, a full one showed an internal error after a restart of the
+  browser, and Enter opened the same panel again instead of the game after a click on
+  Sign in, Settings or Details.
 
 ## 1.2 (2026-12-27)
 
