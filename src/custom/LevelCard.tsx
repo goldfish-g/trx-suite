@@ -18,7 +18,7 @@ import { CheckIcon, CloudIcon, DownloadIcon, PlayIcon, TrashIcon } from '../ui/i
 import { ProgressBar } from '../ui/ProgressBar';
 import { Prompt } from '../ui/Prompt';
 import { installFromCloud, playCustomLevel, removeCustomLevel } from './actions';
-import { CONVERTER_VERSION } from './convert';
+import { newConversionOffered } from './convert/offer';
 import { otherCopy } from './copies';
 import { authorsLine, lengthLabel, ratingTone } from './labels';
 
@@ -152,7 +152,7 @@ export function InstalledCard({ record, info, progress, lastPlayed, inCloud = fa
                 {formatBytes(record.sizeBytes)}
                 {lastPlayed !== null ? ` · played ${formatWhen(lastPlayed)}` : ' · not played yet'}
                 {profiles > 1 ? ` · ${profiles} profiles` : ''}
-                {record.convert === true && record.convertedWith !== CONVERTER_VERSION ? (
+                {newConversionOffered(record) ? (
                     <span className="level-card__fresh">New conversion available</span>
                 ) : null}
             </span>

@@ -20,7 +20,7 @@ import { useAccount } from '../account/store';
 import { cloudLevelFor, deleteFromCloud, useCloud } from '../cloud/sync';
 import { cloudLevelOf, cloudProfilesOf } from '../cloud/view';
 import { installFromCloud, installFromTrcustoms, playCustomLevel, redownloadCustomLevel, removeCustomLevel } from './actions';
-import { CONVERTER_VERSION } from './convert';
+import { newConversionOffered } from './convert/offer';
 import { fetchLevelDetails } from './api';
 import { installedCopy, otherCopy, shownRecord } from './copies';
 import { Description } from './Description';
@@ -213,8 +213,8 @@ export function LevelDetails({ summary: given, recordId, cloudMod, onClose }: Pr
     const source = record?.source;
     const newerFile = source?.kind === 'trcustoms' && level?.file != null && level.file.version > source.version ? level.file : null;
     const sameFile = source?.kind === 'trcustoms' && level?.file != null && level.file.id === source.fileId ? level.file : undefined;
-    // A level converted by another converter than this one may lack its fixes.
-    const stale = record?.convert === true && record.status === 'ready' && record.convertedWith !== CONVERTER_VERSION;
+    // The converter of this version may make something better of it.
+    const stale = record !== undefined && newConversionOffered(record);
     const canRedownload = record !== undefined && record.status === 'ready' && record.source.kind !== 'upload';
     const replacing = record?.status === 'importing' && record.replacing !== undefined;
 
