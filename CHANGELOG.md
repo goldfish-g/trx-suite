@@ -9,7 +9,9 @@ players rely on.
 
 - New flights behind the menu, through every official game: longer, each to something
   worth seeing, such as the Great Wall, the Sphinx or the rivers of gold. One follows
-  the other, and none comes again before you have seen all others of its game.
+  the other, mostly within one game and its expansion so that the music has time to
+  play, and none comes again before you have seen all others of its game. When the game
+  changes, the old music fades out with the picture and the new one starts with the next.
 - The levels behind the menu live: water and waterfalls, lamps, fires, smoke, clouds,
   rain and snow move as they do in the games.
 - Title pictures, loading pictures, logos and credits show whole, with black bars

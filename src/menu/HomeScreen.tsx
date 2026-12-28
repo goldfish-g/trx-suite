@@ -186,7 +186,7 @@ export function HomeScreen() {
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
 
-    // The levels flying by: another game each visit, and on request.
+    // The levels flying by, and another one on request.
     useEffect(() => {
         const show = new FlybyShow({ stage: () => stageRef.current, reducedMotion: reducedMotion(), onLevel: ({ caption }) => setCaption(caption) });
         void show.start();

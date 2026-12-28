@@ -44,10 +44,14 @@ menu, store sign-in and offline support.
   `src/flyby/route/planned.test.ts` flies every one against its level for
   room and jolts.
 - **The menu shows one flight after another** (`src/flyby/show.ts`), each
-  through another level of the same game, so that its music plays on. The
-  next level is read during the last seconds of a flight. All flights of a
-  game are shown before one comes again, in a new order each time
-  (`order.ts`), and the next visit goes on where this one ended.
+  through another level. The first is from any game. Then the next is most
+  likely of the same game or its expansion, which play the same music, and
+  less and less likely so with each flight, until after eight it is any
+  again (`order.ts`): about four minutes in one game, enough for its theme
+  to play through. All flights of a game are shown before one comes again,
+  in a new order each time, also from visit to visit. The next level is read
+  during the last seconds of a flight; when the game changes, the music
+  fades out with the picture and the other theme starts with the next.
 - **Nobody stands about in them** (`src/flyby/build/objects.ts`): creatures,
   people, save crystals and things to pick up are left out, by the kinds of
   object of each game. Doors, statues, traps, vehicles and the dead stay.

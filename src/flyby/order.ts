@@ -1,7 +1,8 @@
-// Which flight comes next. Every flight of a game is shown once before any
-// comes again, two through the same level never follow each other if the game
-// has others, and the order is a new one each time. What has been shown is
-// remembered from visit to visit.
+// Which flight comes next. Flights of the same game mostly follow each other,
+// so that its music has time to play. Every flight of a game is shown once
+// before any comes again, two through the same level never follow each other if
+// the game has others, and the order is a new one each time. What has been
+// shown is remembered from visit to visit.
 
 /** One flight through a level of a game. */
 export interface Flight {
@@ -56,4 +57,31 @@ export function markShown(all: readonly Flight[], shown: Shown, flight: Flight):
     const game = new Set(all.map(flightKey));
     const kept = shown.flights.includes(key) ? shown.flights.filter((other) => !game.has(other)) : shown.flights;
     return { flights: [...kept, key], last: flight.level };
+}
+
+/** How many flights of one game have followed each other. */
+export interface Row {
+    game: string;
+    flights: number;
+}
+
+/** After this many flights of one game, the next one may be of any. */
+const LONGEST_ROW = 8;
+
+/**
+ * The game the next flight is from: any at first. Then most likely the same,
+ * so that its music has time to play, and less and less so the longer its
+ * row, until all games are open again.
+ */
+export function nextGame<T extends { id: string; levels: readonly unknown[] }>(games: readonly T[], row: Row | null, random: () => number = Math.random): T | null {
+    const same = games.find(({ id }) => id === row?.game);
+    if (same !== undefined && random() < 1 - (row!.flights / LONGEST_ROW) ** 2) return same;
+    // By level, not by game: a small one comes less often than a large one.
+    let at = random() * games.reduce((sum, { levels }) => sum + levels.length, 0);
+    return games.find(({ levels }) => (at -= levels.length) < 0) ?? games.at(-1) ?? null;
+}
+
+/** The row once a flight of this game has followed. */
+export function addToRow(row: Row | null, game: string): Row {
+    return { game, flights: row?.game === game ? row.flights + 1 : 1 };
 }

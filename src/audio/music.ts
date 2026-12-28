@@ -1,8 +1,8 @@
 // The menu's music: the main theme of the game whose level flies by,
 // looping. When the next level comes from a game with another theme, the
-// music fades out while that level loads, and the new theme starts, at
-// once, when the level shows. Between two levels of games that share a
-// theme (an expansion and its game) it plays on.
+// music fades out as the old level does, and the new theme starts, at once
+// and in full, when the new one shows. Between two levels of games that
+// share a theme (an expansion and its game) it plays on.
 //
 // One audio element plays every theme in turn: Safari lets a page start an
 // element by itself only once the player has started that element, so the
@@ -93,7 +93,7 @@ function silence(): void {
     current = null;
 }
 
-function fadeOut(): void {
+function fadeOut(seconds = FADE_SECONDS): void {
     const playing = current;
     // Nothing playing, or already on its way out.
     if (playing === null || playing.key === '' || player === null) return;
@@ -108,8 +108,8 @@ function fadeOut(): void {
     const now = output.context.currentTime;
     gain.gain.cancelScheduledValues(now);
     gain.gain.setValueAtTime(gain.gain.value, now);
-    gain.gain.linearRampToValueAtTime(0, now + FADE_SECONDS);
-    fading = new Promise<void>((resolve) => setTimeout(resolve, FADE_SECONDS * 1000)).then(() => {
+    gain.gain.linearRampToValueAtTime(0, now + seconds);
+    fading = new Promise<void>((resolve) => setTimeout(resolve, seconds * 1000)).then(() => {
         if (current?.url === playing.url) silence();
     });
 }
@@ -192,10 +192,15 @@ async function playWanted(): Promise<void> {
     start(theme.key, blob);
 }
 
-/** The level coming next is from this game: other music fades out while it loads. */
-export function nextTheme(theme: MenuTheme | null): void {
-    if (current !== null && current.key !== theme?.key) fadeOut();
+/** A level of this game may come next: its theme is made ready, while the other plays on. */
+export function loadTheme(theme: MenuTheme | null): void {
     if (theme !== null) void load(theme);
+}
+
+/** The level on screen makes way for one of this game: other music fades out, in this many seconds. */
+export function nextTheme(theme: MenuTheme | null, seconds?: number): void {
+    if (current !== null && current.key !== theme?.key) fadeOut(seconds);
+    loadTheme(theme);
 }
 
 /** This game's level is on screen: its theme plays, unless it already does. */

@@ -6,9 +6,15 @@ const layers: { options: FlybyOptions; flown: number[]; level: string }[] = [];
 let games: FlybyGame[] = [];
 let counts: Record<string, number | null> = {};
 const broken = new Set<string>();
+/** What the music is told: a theme to fade for, one to play. */
 const themes: string[] = [];
+const fades: string[] = [];
 
-vi.mock('../audio', () => ({ nextTheme: () => undefined, showTheme: (theme: { key: string } | null) => themes.push(theme?.key ?? '') }));
+vi.mock('../audio', () => ({
+    loadTheme: () => undefined,
+    nextTheme: (theme: { key: string } | null) => fades.push(theme?.key ?? ''),
+    showTheme: (theme: { key: string } | null) => themes.push(theme?.key ?? ''),
+}));
 vi.mock('./pick', () => ({ flybyGames: async () => games }));
 vi.mock('./weather', () => ({ levelWeather: () => null }));
 vi.mock('./planned', () => ({
@@ -57,6 +63,8 @@ const flyToEnd = async () => {
     const { options } = layers.at(-1)!;
     options.onEnding!();
     await settle();
+    options.onLeaving!();
+    await settle();
     options.onEnd!();
     await settle();
 };
@@ -72,7 +80,7 @@ const begin = async () => {
 describe('the show behind the menu', () => {
     beforeEach(() => {
         vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-        layers.length = backgrounds.length = captions.length = themes.length = 0;
+        layers.length = backgrounds.length = captions.length = themes.length = fades.length = 0;
         broken.clear();
         const stored = new Map([['trx-suite:flybys-shown', '{"flights":[],"last":null}']]);
         vi.stubGlobal('localStorage', { getItem: (key: string) => stored.get(key) ?? null, setItem: (key: string, value: string) => stored.set(key, value) });
@@ -90,13 +98,27 @@ describe('the show behind the menu', () => {
         expect(backgrounds.filter((layer) => layer === null)).toHaveLength(4);
     });
 
-    it('begins the next visit with another game', async () => {
-        games.push(game('tr2', 'x.tr2'));
+    it('fades the music before a level of another game, and no other', async () => {
+        games.push(game('tr2', 'x.tr2', 'y.tr2'));
+        Object.assign(counts, { 'tr2/x.tr2': 1, 'tr2/y.tr2': 1 });
+        await begin();
+        for (let i = 0; i < 60; i++) await flyToEnd();
+        expect(new Set(themes)).toEqual(new Set(['tr1', 'tr2']));
+        // Told of each flight's game as the one before it goes dark: the same game changes nothing.
+        expect(fades).toEqual(themes);
+        const changes = themes.slice(1).filter((theme, i) => theme !== themes[i]).length;
+        expect(changes).toBeGreaterThan(2);
+        expect(changes).toBeLessThan(20);
+    });
+
+    it('goes on with another game when this one can no longer be read', async () => {
+        games = [game('tr1', 'a.phd')];
+        await begin();
+        games = [game('tr1', 'b.phd'), game('tr2', 'x.tr2')];
         counts['tr2/x.tr2'] = 1;
-        await begin();
-        const first = themes[0];
-        await begin();
-        expect(themes[1]).not.toBe(first);
+        broken.add('b.phd');
+        await flyToEnd();
+        expect(layers.at(-1)!.level).toBe('x.tr2');
     });
 
     it('passes over a level that cannot be read', async () => {

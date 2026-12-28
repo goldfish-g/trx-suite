@@ -4,6 +4,7 @@
 
 import type { FlybyLevel, FlybyManifest } from '../../shared/api.ts';
 import { findOfficialGame, OFFICIAL_GAMES } from '../../shared/games.ts';
+import { MAIN_THEMES } from '../../shared/themes.ts';
 import { libraryTheme, serverTheme, type MenuTheme } from '../audio/themes';
 import { findDamagedGameData } from '../gamedata/damaged';
 import { getGameDataFile, listGameData, listGameDataPaths } from '../gamedata/store';
@@ -30,7 +31,7 @@ export interface FlybySource {
     load(): Promise<FlybyChoice | null>;
 }
 
-/** The levels of one game, or all those the server gives everyone. */
+/** The levels of one game and its expansion, which share their music, or all those the server gives everyone. */
 export interface FlybyGame {
     id: string;
     levels: FlybySource[];
@@ -44,25 +45,18 @@ function caption(mod: string, fileName: string): string {
     return game === undefined ? title : `${title} · ${game.title}`;
 }
 
-function shuffle<T>(items: T[]): T[] {
-    for (let i = items.length - 1; i > 0; i--) {
-        const j = Math.floor(Math.random() * (i + 1));
-        [items[i], items[j]] = [items[j]!, items[i]!];
-    }
-    return items;
-}
-
 async function libraryGames(): Promise<FlybyGame[]> {
     // Never a level, or music, from a game stored damaged.
     await findDamagedGameData();
     const records = (await listGameData()).filter(
         (record) => record.status === 'ready' && record.layout === 'game' && OFFICIAL_MODS.has(record.mod),
     );
-    const games: FlybyGame[] = [];
+    const games = new Map<string, FlybyGame>();
     for (const { id, mod } of records) {
         const files = await listGameDataPaths(id);
         const theme = libraryTheme(id, mod, files);
-        const levels: FlybySource[] = [];
+        const game = MAIN_THEMES[mod]?.key ?? mod;
+        const levels: FlybySource[] = games.get(game)?.levels ?? [];
         for (const path of files) {
             const fileName = path.slice(path.lastIndexOf('/') + 1);
             if (!path.includes('/levels/') || !isScenic(fileName)) continue;
@@ -77,9 +71,9 @@ async function libraryGames(): Promise<FlybyGame[]> {
                 },
             });
         }
-        if (levels.length > 0) games.push({ id: mod, levels });
+        if (levels.length > 0) games.set(game, { id: game, levels });
     }
-    return games;
+    return [...games.values()];
 }
 
 async function serverLevels(): Promise<FlybySource[]> {
@@ -108,7 +102,7 @@ async function serverLevels(): Promise<FlybySource[]> {
 /** The games to choose from, in any order. */
 export async function flybyGames(): Promise<FlybyGame[]> {
     const games = await libraryGames().catch(() => []);
-    if (games.length > 0) return shuffle(games);
+    if (games.length > 0) return games;
     const levels = await serverLevels().catch(() => []);
     return levels.length > 0 ? [{ id: 'server', levels }] : [];
 }

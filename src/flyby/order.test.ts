@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { seeded } from './prepare';
-import { markShown, nextFlight, type Flight, type Shown } from './order';
+import { addToRow, markShown, nextFlight, nextGame, type Flight, type Row, type Shown } from './order';
 
 /** A game with this many flights through each of its levels. */
 const game = (mod: string, ...counts: number[]): Flight[] => counts.flatMap((count, level) => Array.from({ length: count }, (_, index) => ({ level: `${mod}/level${level}`, index })));
@@ -68,5 +68,48 @@ describe('the order of the flights', () => {
 
     it('has nothing to show of a game without flights', () => {
         expect(nextFlight([], NOTHING)).toBeNull();
+    });
+});
+
+describe('the game of the next flight', () => {
+    // The levels of the four games with their expansions.
+    const games = Object.entries({ tr1: 19, tr2: 21, tr3: 24, tr4: 22 }).map(([id, count]) => ({ id, levels: Array.from({ length: count }) }));
+
+    /** How often the game after a row of this many flights is the same. */
+    const stays = (flights: number): number => {
+        const random = seeded(flights);
+        const times = 4000;
+        return Array.from({ length: times }, () => nextGame(games, { game: 'tr2', flights }, random)!.id).filter((id) => id === 'tr2').length / times;
+    };
+
+    it('is any at the start of a visit', () => {
+        const random = seeded(1);
+        const firsts = Array.from({ length: 200 }, () => nextGame(games, null, random)!.id);
+        for (const { id } of games) expect(firsts.filter((first) => first === id).length).toBeGreaterThan(20);
+    });
+
+    it('is mostly the same at first, and any after a long row', () => {
+        const chances = [1, 2, 3, 4, 5, 6, 7, 8, 12].map(stays);
+        expect(chances[0]).toBeGreaterThan(0.95);
+        chances.slice(1, 8).forEach((chance, i) => expect(chance).toBeLessThan(chances[i]!));
+        for (const chance of chances.slice(-2)) expect(chance).toBeCloseTo(21 / 86, 1);
+    });
+
+    it('leaves the music time to play', () => {
+        const random = seeded(7);
+        const rows: number[] = [];
+        let row: Row | null = null;
+        for (let i = 0; i < 20000; i++) {
+            const next: Row = addToRow(row, nextGame(games, row, random)!.id);
+            if (row !== null && next.game !== row.game) rows.push(row.flights);
+            row = next;
+        }
+        expect(rows.reduce((sum, flights) => sum + flights, 0) / rows.length).toBeGreaterThan(5);
+        expect(rows.filter((flights) => flights >= 3).length / rows.length).toBeGreaterThan(0.9);
+    });
+
+    it('is another one when the last is gone, and none without any', () => {
+        expect(nextGame(games.slice(1, 2), { game: 'tr1', flights: 1 })!.id).toBe('tr2');
+        expect(nextGame([], null)).toBeNull();
     });
 });

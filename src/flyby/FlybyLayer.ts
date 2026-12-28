@@ -133,6 +133,8 @@ export interface FlybyOptions {
     route?: number;
     /** A route is over in a few seconds. */
     onEnding?: () => void;
+    /** Its picture is about to go dark. */
+    onLeaving?: () => void;
     /** A route is over: the background stays dark until fly() or flyOn(). Without it, the next route follows. */
     onEnd?: () => void;
 }
@@ -142,6 +144,7 @@ const FADE_SECONDS = 1.4;
 /** At a cut the picture goes dark, and comes back, in this time. */
 const CUT_FADE_SECONDS = 0.7;
 const ENDING_SECONDS = 15; // onEnding comes this long before a route is over
+const LEAVING_SECONDS = 3; // and onLeaving this long: twice the time the picture takes to go dark
 const BASE_FOV = 78; // horizontal, degrees
 const WATERFALL_SLIDE = -7; // texels a frame, TR4's waterfall objects
 const WEATHER_BEFORE = 90; // frames of rain or snow before the camera arrives
@@ -228,7 +231,7 @@ export class FlybyLayer {
     private player: RoutePlayer | null = null;
     private route = 0;
     /** How far the end of this route has been told. */
-    private told: '' | 'ending' | 'end' = '';
+    private told: '' | 'ending' | 'leaving' | 'end' = '';
     private time = 0;
     /** Which take of the flight is on. */
     private take = 0;
@@ -454,12 +457,16 @@ export class FlybyLayer {
     }
 
     private tellEnd(left: number): void {
-        const { onEnding, onEnd } = this.options;
+        const { onEnding, onLeaving, onEnd } = this.options;
         if (left < ENDING_SECONDS && this.told === '') {
             this.told = 'ending';
             onEnding?.();
         }
-        if (left < 0 && this.told === 'ending') {
+        if (left < LEAVING_SECONDS && this.told === 'ending') {
+            this.told = 'leaving';
+            onLeaving?.();
+        }
+        if (left < 0 && this.told === 'leaving') {
             this.told = 'end';
             if (onEnd === undefined) this.flyOn();
             else onEnd();
