@@ -42,12 +42,11 @@ const float WHOLE_TURN = 6.2831853;
 void main() {
     vec3 place = position;
     vUv = uv;
-    vLayer = turn.x;
+    vLayer = float(int(turn.x) & 255);
     vShade = shade;
     vec2 waver = vec2(0.0);
 #ifdef ALIVE
     int flags = int(turn.w);
-    vLayer = float(int(turn.x) & 255);
     int run = int(turn.z);
     if (run != 0) {
         int which = ((run & 255) + uStep) % (run >> 8);

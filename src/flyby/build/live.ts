@@ -291,8 +291,9 @@ export function lampAt(lamps: readonly Lamp[], x: number, y: number, z: number):
     let nearest = Infinity;
     for (let i = 0; i < lamps.length; i++) {
         const lamp = lamps[i]!;
-        const distance = Math.hypot(lamp.x - x, lamp.y - y, lamp.z - z);
-        if (distance >= lamp.reach || distance >= nearest) continue;
+        // Squared, as this is asked for every corner of a level.
+        const distance = (lamp.x - x) ** 2 + (lamp.y - y) ** 2 + (lamp.z - z) ** 2;
+        if (distance >= lamp.reach ** 2 || distance >= nearest) continue;
         nearest = distance;
         best = i + 1;
     }

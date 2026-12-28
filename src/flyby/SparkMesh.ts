@@ -112,6 +112,8 @@ export class SparkMesh {
             transparent: !solid,
             blending: solid ? THREE.NoBlending : THREE.CustomBlending,
             blendEquation: way === 'dark' ? THREE.ReverseSubtractEquation : THREE.AddEquation,
+            // Only colours go down: the picture itself stays as solid as it is.
+            blendEquationAlpha: THREE.AddEquation,
             blendSrc: THREE.OneFactor,
             blendDst: THREE.OneFactor,
             depthWrite: solid,
