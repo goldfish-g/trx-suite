@@ -71,16 +71,18 @@ export function shadeOfThing(light: number, engine: LevelEngine): Shade {
 
 // ---------------------------------------------------------------- textures
 
-function tilesFrom8Bit(texels: Uint8Array, count: number, palette: Uint8Array): Uint8Array {
+export function tilesFrom8Bit(texels: Uint8Array, count: number, palette: Uint8Array): Uint8Array {
     const out = new Uint8Array(count * TILE_BYTES);
     for (let i = 0; i < count * TILE_TEXELS; i++) {
         const index = texels[i]!;
         const o = i * 4;
-        // Palettes hold 6-bit values; index 0 is see-through.
+        // Palettes hold 6-bit values. Index 0 is see-through and stays black: some
+        // palettes have pink or green there, which smooth filtering would draw as an edge.
+        if (index === 0) continue;
         out[o] = palette[index * 3]! * 4;
         out[o + 1] = palette[index * 3 + 1]! * 4;
         out[o + 2] = palette[index * 3 + 2]! * 4;
-        out[o + 3] = index === 0 ? 0 : 255;
+        out[o + 3] = 255;
     }
     return out;
 }

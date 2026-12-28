@@ -4,7 +4,7 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { levelEngine, parseLevel, readAnimatedTextures, shadeOfThing } from './parse.ts';
+import { levelEngine, parseLevel, readAnimatedTextures, shadeOfThing, tilesFrom8Bit } from './parse.ts';
 import { LevelFormatError } from './reader.ts';
 
 const LEVELS_DIR = process.env.TRX_LEVELS_DIR;
@@ -35,6 +35,17 @@ describe('levelEngine', () => {
         bytes[0] = 0x2d;
         await expect(parseLevel(bytes, 'broken.tr2')).rejects.toThrow();
         await expect(parseLevel(new Uint8Array([1, 2, 3, 4]), 'x.tr2')).rejects.toThrow(LevelFormatError);
+    });
+});
+
+describe('the textures of TR1', () => {
+    it('keep nothing of the colour a palette has for see-through', () => {
+        // Croft Manor has pink there, which came through at the edge of every railing and candle.
+        const palette = new Uint8Array(768);
+        palette.set([63, 0, 63, 10, 20, 30]);
+        const texels = new Uint8Array(256 * 256).fill(1);
+        texels[0] = 0;
+        expect([...tilesFrom8Bit(texels, 1, palette).subarray(0, 8)]).toEqual([0, 0, 0, 0, 40, 80, 120, 255]);
     });
 });
 
