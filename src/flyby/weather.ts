@@ -83,18 +83,23 @@ const REACH = 4096;
 const TOO_FAR = 6000;
 /** How high above the camera they start at most. */
 const HEIGHT = 2048;
+/** The original draws a flake as half of a square of four units for each step of its speed: the circle in it. */
+const FLAKE = 4 * (1 - Math.SQRT1_2);
 /** Snow this close to the camera goes out. */
 const TOO_NEAR = 128;
 
 /** The numbers kept for each drop or flake. */
 const N = { X: 0, Y: 1, Z: 2, VX: 3, VY: 4, VZ: 5, Life: 6, Stopped: 7, OldX: 8, OldY: 9, OldZ: 10, Size: 11 } as const;
 
-/** One drop or flake as it is drawn: the place of its lower end (file units), how bright, and from where it came. */
+/** One drop or flake as it is drawn: the place of its lower end or middle (file units), and how bright. */
 export interface Drop {
     x: number;
     y: number;
     z: number;
     light: number;
+    /** A flake's half width. */
+    size: number;
+    /** From a drop's lower end to its upper one. */
     dx: number;
     dy: number;
     dz: number;
@@ -230,7 +235,7 @@ export class Weather {
     /** Hands over everything that falls, `part` of the way from the last frame to this one. */
     each(part: number, take: (drop: Drop, index: number) => void): number {
         const d = this.drops;
-        const drop: Drop = { x: 0, y: 0, z: 0, light: 1, dx: 0, dy: 0, dz: 0 };
+        const drop: Drop = { x: 0, y: 0, z: 0, light: 1, size: 0, dx: 0, dy: 0, dz: 0 };
         let count = 0;
         for (let i = 0; i < MOST_DROPS; i++) {
             const at = i * N.Size;
@@ -246,6 +251,7 @@ export class Weather {
             } else {
                 // A flake comes up over its first seven frames, and goes out over its last nine.
                 const young = d[at + N.VY]! & 7;
+                drop.size = Math.floor(d[at + N.VY]! / 8) * FLAKE;
                 drop.light = ((young < 7 ? young : Math.min(life, 15)) * 8) / 255;
             }
             take(drop, count++);

@@ -147,6 +147,9 @@ describe('Weather', () => {
             const fell = flake.y - before[i]!.y;
             expect(fell).toBeGreaterThanOrEqual(0);
             expect(fell).toBeLessThanOrEqual(62);
+            // The heavier a flake, the faster it falls and the bigger it is.
+            expect(flake.size).toBeGreaterThan(9);
+            expect(flake.size).toBeLessThan(37);
             return flake.light;
         });
         expect(Math.max(...lights)).toBeCloseTo(120 / 255);

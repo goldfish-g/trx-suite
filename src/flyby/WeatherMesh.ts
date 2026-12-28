@@ -36,16 +36,19 @@ void main() {
 
 const SNOW_VERTEX = /* glsl */ `
 in vec4 drop; // its middle, how bright
-uniform vec2 uPixel; // the least half width of a flake, of the screen
+in float size; // its half width
+uniform float uAspect;
 out vec2 vAt;
 flat out float vLight;
 
-const float HALF = 8.0 / 1024.0;
+// The original keeps a flake between 4 and 16 of 480 lines, and shows about half of that.
+const float LEAST = 1.17 / 240.0;
+const float MOST = 4.7 / 240.0;
 
 void main() {
     vec4 middle = projectionMatrix * modelViewMatrix * vec4(drop.xyz, 1.0);
-    vec2 size = max(vec2(projectionMatrix[0][0], projectionMatrix[1][1]) * HALF, uPixel * middle.w);
-    gl_Position = middle + vec4(position.xy * size, 0.0, 0.0);
+    float high = clamp(size * projectionMatrix[1][1] / max(middle.w, 0.01), LEAST, MOST) * middle.w;
+    gl_Position = middle + vec4(position.xy * vec2(high / uAspect, high), 0.0, 0.0);
     vAt = position.xy;
     vLight = drop.w;
 }
@@ -68,7 +71,8 @@ export class WeatherMesh {
     private readonly geometry = new THREE.InstancedBufferGeometry();
     private readonly material: THREE.ShaderMaterial;
     private readonly drops = new THREE.InstancedBufferAttribute(new Float32Array(MOST_DROPS * 4), 4);
-    private readonly from = new THREE.InstancedBufferAttribute(new Float32Array(MOST_DROPS * 3), 3);
+    /** Rain: from the lower end to the upper one. Snow: the half width. */
+    private readonly shape: THREE.InstancedBufferAttribute;
 
     constructor(weather: Weather, fade: { value: number }) {
         this.weather = weather;
@@ -76,15 +80,17 @@ export class WeatherMesh {
         this.geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0]), 3));
         this.geometry.setIndex([0, 1, 2, 0, 2, 3]);
         this.drops.setUsage(THREE.DynamicDrawUsage);
-        this.from.setUsage(THREE.DynamicDrawUsage);
         this.geometry.setAttribute('drop', this.drops);
-        if (rain) this.geometry.setAttribute('from', this.from);
+        const numbers = rain ? 3 : 1;
+        this.shape = new THREE.InstancedBufferAttribute(new Float32Array(MOST_DROPS * numbers), numbers);
+        this.shape.setUsage(THREE.DynamicDrawUsage);
+        this.geometry.setAttribute(rain ? 'from' : 'size', this.shape);
         this.geometry.instanceCount = 0;
         this.material = new THREE.ShaderMaterial({
             glslVersion: THREE.GLSL3,
             vertexShader: rain ? RAIN_VERTEX : SNOW_VERTEX,
             fragmentShader: rain ? RAIN_FRAGMENT : SNOW_FRAGMENT,
-            uniforms: { uFade: fade, uPixel: { value: new THREE.Vector2() } },
+            uniforms: { uFade: fade, uPixel: { value: new THREE.Vector2() }, uAspect: { value: 1 } },
             transparent: true,
             blending: rain ? THREE.NormalBlending : THREE.AdditiveBlending,
             depthWrite: false,
@@ -100,19 +106,22 @@ export class WeatherMesh {
     /** Puts the drops where they are, `part` of the way from the last frame to this one. */
     update(part: number): void {
         const drops = this.drops.array as Float32Array;
-        const from = this.from.array as Float32Array;
+        const shape = this.shape.array as Float32Array;
+        const rain = this.weather.kind === 'rain';
         this.geometry.instanceCount = this.weather.each(part, (drop, i) => {
             drops.set([drop.x * UNIT, -drop.y * UNIT, -drop.z * UNIT, drop.light], i * 4);
-            from.set([drop.dx * UNIT, -drop.dy * UNIT, -drop.dz * UNIT], i * 3);
+            if (rain) shape.set([drop.dx * UNIT, -drop.dy * UNIT, -drop.dz * UNIT], i * 3);
+            else shape[i] = drop.size * UNIT;
         });
         this.drops.needsUpdate = true;
-        this.from.needsUpdate = true;
+        this.shape.needsUpdate = true;
     }
 
-    /** Fits the drops to the size of the picture: as wide as on the original's 480 lines, a little less than their share on a sharper one. */
+    /** Fits them to the picture: a drop is a line of the original's 480, and a little less than its share on a sharper picture. */
     resize(width: number, height: number): void {
         const half = Math.sqrt(height / 480) / 2;
         (this.material.uniforms.uPixel!.value as THREE.Vector2).set((2 * half) / width, (2 * half) / height);
+        this.material.uniforms.uAspect!.value = width / height;
     }
 
     dispose(): void {
