@@ -5,10 +5,29 @@ where `1.0.0` shows as `1.0`. A patch (1.0.1) fixes something, a minor
 version (1.1) adds something, and a major version (2.0) changes something
 players rely on.
 
-## Next
+## 1.2.1 (2026-12-28)
 
+- Title pictures, loading pictures, logos and credits show whole, with black bars
+  where their shape differs from your screen. Tomb Raider's title comes in 4:3 on a
+  screen of that shape.
+- On a phone the heading of the item ring stands below the two buttons at the top,
+  and turning the phone no longer squeezes the picture behind the ring.
 - Four custom levels show Lara in the clothes their builder played them in, such as
-  the bomber jacket in The Celtic Valley. Choose Re-download on the level's page.
+  the bomber jacket in The Celtic Valley.
+- Old levels that begin with a scene Lara plays show the whole scene, such as the
+  dinner in Winston in Trouble (Again).
+- Lara changes her look during a level where its builder made her do it, such as at
+  the wardrobe in Lara Croft Returns Remake.
+- Old Tomb Raider II levels show as far as their builder saw them, such as the
+  castle across the lake in Tomb Raider II Silver.
+- Custom levels that change say "New conversion available" in your library, and only
+  those: choose Re-download on the level's page. The saves stay.
+- If you have the engine of 1.2, the new one is a small download of about 34 MB.
+- The account page says when the cloud refused a save, and why.
+- In Firefox, profiles and saves from another device appear right after a download.
+- Smaller repairs: a press exactly on a key symbol was lost, some levels wrote
+  program messages on the picture, a nearly full device downloaded a new engine over
+  and over, and a full one showed an internal error after a restart of the browser.
 
 ## 1.2 (2026-12-27)
 
