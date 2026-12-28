@@ -1,0 +1,49 @@
+import { describe, expect, it } from 'vitest';
+import type { Face, Item, Level, Mesh, MoveableDef, ObjectTexture, Room } from '../../../shared/level/types.ts';
+import { buildScene } from './geometry';
+
+const corners = [{ u: 0, v: 0 }, { u: 64, v: 0 }, { u: 64, v: 64 }, { u: 0, v: 64 }];
+const texture = (tile: number): ObjectTexture => ({ attributes: 0, tile, uv: corners });
+
+function room(changes: Partial<Room> = {}): Room {
+    return {
+        index: 0, x: 0, z: 0, yTop: -4096, yBottom: 0, vertices: [], quads: [], triangles: [], portals: [], sectorsX: 1, sectorsZ: 1,
+        sectors: [{ floorData: 0, box: 0, roomBelow: 255, roomAbove: 255, floor: 0, ceiling: -4096 }], ambient: [1, 1, 1], statics: [],
+        alternateRoom: -1, flags: 0, lightMode: 0, waterScheme: 0, ...changes,
+    };
+}
+
+function level(changes: Partial<Level> = {}): Level {
+    return {
+        engine: 3, tiles: new Uint8Array(4), tileCount: 2, rooms: [room()], meshes: [], meshTree: new Int32Array(), frames: new Int16Array(),
+        moveables: new Map(), statics: new Map(), objectTextures: [texture(0), texture(1)], animatedTextures: [], slidingRuns: 0, items: [],
+        flybyCameras: [], floorData: new Uint16Array(), ...changes,
+    } as Level;
+}
+
+const face = (vertices: number[], number = 0): Face => ({ vertices, texture: number, doubleSided: false, effects: 0 });
+const mesh = (points: number[][], quads: Face[], triangles: Face[]): Mesh => ({
+    vertices: points.map(([x, y, z]) => ({ x: x!, y: y!, z: z! })), normals: null, shades: null, quads, triangles, empty: false,
+});
+const onlyMesh = (id: number) => new Map<number, MoveableDef>([[id, { objectId: id, meshCount: 1, firstMesh: 0, meshTree: 0, frame: 0, animation: 0 }]]);
+
+describe('the pyramid that marks what steers a level', () => {
+    const pyramid = (reach: number) => mesh(
+        [[-5, 12, reach], [116, 120, -reach], [-116, 120, -reach], [-116, -120, -reach], [116, -120, -reach]],
+        [face([1, 2, 3, 4])],
+        [face([0, 1, 2]), face([0, 2, 3]), face([0, 3, 4]), face([0, 4, 1])],
+    );
+    const drawn = (engine: 2 | 3 | 4, shape: Mesh) => buildScene(level({
+        engine, meshes: [shape], moveables: onlyMesh(305), items: [{ objectId: 305, room: 0, x: 0, y: 0, z: 0, angle: 0, flags: 0 } as Item],
+    })).chunks.length;
+
+    it('is never drawn', () => {
+        expect(drawn(3, pyramid(177))).toBe(0);
+        expect(drawn(4, pyramid(177))).toBe(0);
+    });
+
+    it('is only that very shape, and only in the games that have it', () => {
+        expect(drawn(3, pyramid(176))).toBe(1);
+        expect(drawn(2, pyramid(177))).toBe(1);
+    });
+});

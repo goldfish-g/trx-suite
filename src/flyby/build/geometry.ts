@@ -254,6 +254,20 @@ function addRoom(level: Level, room: Room, builder: ChunkBuilder): void {
     }
 }
 
+/**
+ * The one shape TR3 and TR4 give everything that only steers a level: a small
+ * pyramid lying on its side. Mist and fires, camera targets, the points guards
+ * walk between: more than forty kinds of object have it, nothing a player ever
+ * sees does, and the games never draw it.
+ */
+const MARKER = [116, 120, 177] as const;
+
+function isMarker(mesh: Mesh): boolean {
+    if (mesh.vertices.length !== 5 || mesh.quads.length !== 1 || mesh.triangles.length !== 4) return false;
+    const reach = (axis: 'x' | 'y' | 'z') => Math.max(...mesh.vertices.map((v) => Math.abs(v[axis])));
+    return reach('x') === MARKER[0] && reach('y') === MARKER[1] && reach('z') === MARKER[2];
+}
+
 function isDrawnItem(level: Level, objectId: number, flags: number): boolean {
     if (objectId === LARA) return false;
     if (level.engine !== 4 && flags & 0x0100) return false; // starts invisible
@@ -290,7 +304,7 @@ function addItems(level: Level, builders: Map<number, ChunkBuilder>): void {
         const builder = builders.get(item.room);
         if (def === undefined || builder === undefined || def.meshCount === 0) continue;
         const meshes = Array.from({ length: def.meshCount }, (_, i) => level.meshes[def.firstMesh + i]);
-        if (meshes.every((mesh) => mesh === undefined || mesh.empty)) continue;
+        if (meshes.every((mesh) => mesh === undefined || mesh.empty || (level.engine >= 3 && isMarker(mesh)))) continue;
         const room = level.rooms[item.room];
         const shade = room === undefined ? [1, 1, 1] as const : localShade(room, item.x, item.y, item.z);
         const matrices = poseMoveable(level, def, yawMatrix(item.x, item.y, item.z, item.angle));
