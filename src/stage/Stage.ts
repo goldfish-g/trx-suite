@@ -45,6 +45,7 @@ export class Stage {
     private ratio: number;
     private slowFrames = 0;
     private fastFrames = 0;
+    /** Seconds spent drawing too slowly at the lowest sharpness. */
     private crawling = 0;
     /** Drawing a level that lives is too much for this device. */
     private weak = false;
@@ -112,8 +113,9 @@ export class Stage {
         }
         // Under 28 a second at the lowest sharpness: the water and weather have
         // to go. (A phone that saves power draws an even 30, and may keep them.)
-        this.crawling = this.ratio <= LOWEST_RATIO && elapsed > 1 / 28 ? this.crawling + 1 : Math.max(0, this.crawling - 1);
-        if (this.crawling > 90 && !this.weak) {
+        const crawls = this.ratio < LOWEST_RATIO + 0.05 && elapsed > 1 / 28;
+        this.crawling = Math.max(0, this.crawling + (crawls ? elapsed : -elapsed));
+        if (this.crawling > 3 && !this.weak) {
             this.weak = true;
             this.background?.standStill();
         }
