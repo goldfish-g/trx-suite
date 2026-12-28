@@ -18,8 +18,8 @@ players rely on.
   the wardrobe in Lara Croft Returns Remake.
 - Old Tomb Raider II levels show as far as their builder saw them, such as the
   castle across the lake in Tomb Raider II Silver.
-- Only custom levels that change are offered a new conversion: choose Re-download on
-  the level's page. The saves stay.
+- Custom levels that change say "New conversion available" in your library, and only
+  those: choose Re-download on the level's page. The saves stay.
 - If you have the engine of 1.2, the new one is a small download of about 34 MB.
 - The account page says when the cloud refused a save, and why.
 - In Firefox, profiles and saves from another device appear right after a download.
