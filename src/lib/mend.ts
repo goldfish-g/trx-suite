@@ -16,7 +16,7 @@
 
 import { create } from 'zustand';
 import { saysNoRoom } from './noRoom';
-import { doubtRoom, giveUpReserve, isThereRoom } from './reserve';
+import { giveUpReserve, lookForRoom } from './reserve';
 
 /** Set from the failure until the journal is replaced; every page of the app goes by it. */
 const HURT_KEY = 'trx-suite:storage-hurt';
@@ -37,15 +37,19 @@ export const LOOK_AGAIN_MAX_MS = 120_000;
 
 /** The device was looked at just now, and has no room. */
 export class DeviceFullError extends DOMException {
-    constructor() {
+    /** Whether the browser would not notice room before it is started again. */
+    readonly untilRestart: boolean;
+
+    constructor(untilRestart = false) {
         super('The device is full.', 'QuotaExceededError');
+        this.untilRestart = untilRestart;
     }
 }
 
 export const isChromium = () => typeof navigator !== 'undefined' && 'userAgentData' in navigator;
 
-/** Whether the library waits for room on the device, which the player should know. */
-export const useStorageFull = create<{ full: boolean }>(() => ({ full: false }));
+/** Whether the library waits for room on the device, and whether room alone will do: the player should know. */
+export const useStorageFull = create<{ full: boolean; restart: boolean }>(() => ({ full: false, restart: false }));
 
 /** Stands in for the mark where the page may not keep one, and in a worker, which has no localStorage. */
 let hurtHere = false;
@@ -103,7 +107,9 @@ export async function storageMendedAtLast(): Promise<void> {
         const error = await storageMended().then(() => null, (reason: unknown) => reason);
         // A worker's page hears of it instead.
         const full = saysNoRoom(error) && typeof document !== 'undefined';
-        if (useStorageFull.getState().full !== full) useStorageFull.setState({ full });
+        const restart = full && error instanceof DeviceFullError && error.untilRestart;
+        const shown = useStorageFull.getState();
+        if (shown.full !== full || shown.restart !== restart) useStorageFull.setState({ full, restart });
         if (error === null) return;
         if (!full) throw error;
         await comeBackOr(wait);
@@ -129,19 +135,18 @@ function comeBackOr(ms: number): Promise<void> {
 }
 
 async function mend(): Promise<void> {
-    if (!(await isThereRoom(ROOM_BYTES)) && !((await giveUpReserve()) && (await isThereRoom(ROOM_BYTES)))) {
-        throw new DeviceFullError();
-    }
+    let room = await lookForRoom(ROOM_BYTES);
+    if (room === 'no' && (await giveUpReserve())) room = await lookForRoom(ROOM_BYTES);
+    if (room === 'no') throw new DeviceFullError();
     try {
         await replaceJournal();
     } catch (error) {
         console.warn('[storage] the journal could not be replaced:', error);
-        // Room that was only taken for granted was none, then.
-        doubtRoom();
         // With room for it, the browser cannot open its databases at all, and says why.
-        if (await isThereRoom(ROOM_BYTES)) throw error;
-        // The room went to something else meanwhile. Nothing may open yet.
-        throw new DeviceFullError();
+        if (room === 'yes' && (await lookForRoom(ROOM_BYTES)) === 'yes') throw error;
+        // Assumed room was none, or it went to something else meanwhile. Nothing may open yet. A browser that
+        // refuses its files goes on refusing the databases too, with room or without, until it is started again.
+        throw new DeviceFullError(room === 'assumed');
     }
     noteStorageMended();
     console.info('[storage] there is room again, and the databases have a new journal');

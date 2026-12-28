@@ -101,11 +101,11 @@ export function createAdapters(hooks: AdapterHooks): SessionAdapters {
                 if (storage.loaded) continue;
                 await readStorage(idbfs(), storage.mount);
                 storage.loaded = true;
+                keeping.noteRead(storage.mount);
                 // Reading in replaces what the directory holds, so the
                 // directories the engine writes into come after it.
                 engine.fs.mkdirTree(`${storage.path}/saves`);
                 engine.fs.mkdirTree(`${storage.path}/cfg`);
-                keeping.noteRead(storage.mount);
                 hooks.storageRead?.(storage.path);
             }
         },

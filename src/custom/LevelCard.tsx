@@ -11,13 +11,15 @@ import { cancelRedownload, retryImport, type ImportProgress } from '../gamedata/
 import type { GameDataRecord, LevelInfoRecord } from '../gamedata/types';
 import { ENGINE_NAMES, type EngineNumber } from '../games/catalog';
 import { describeProgress } from '../library/describe';
+import { useLibrary } from '../library/store';
 import { formatBytes, formatWhen } from '../ui/format';
 import { GameText } from '../ui/GameText';
 import { CheckIcon, CloudIcon, DownloadIcon, PlayIcon, TrashIcon } from '../ui/icons';
 import { ProgressBar } from '../ui/ProgressBar';
 import { Prompt } from '../ui/Prompt';
 import { installFromCloud, playCustomLevel, removeCustomLevel } from './actions';
-import { CONVERTER_VERSION } from './convert';
+import { newConversionOffered } from './convert/offer';
+import { otherCopy } from './copies';
 import { authorsLine, lengthLabel, ratingTone } from './labels';
 
 /** An object URL for a stored image, for as long as the card shows it. */
@@ -129,6 +131,7 @@ interface InstalledCardProps {
 
 export function InstalledCard({ record, info, progress, lastPlayed, inCloud = false, profiles = 0, onDetails }: InstalledCardProps) {
     const [confirm, setConfirm] = useState(false);
+    const spare = useLibrary((state) => otherCopy(state.gamedata, record) !== undefined);
     const cover = useObjectUrl(info?.cover);
     const facts: Facts = info?.details ?? { name: record.name, authors: [], rating: null, difficulty: null, duration: null };
 
@@ -149,7 +152,7 @@ export function InstalledCard({ record, info, progress, lastPlayed, inCloud = fa
                 {formatBytes(record.sizeBytes)}
                 {lastPlayed !== null ? ` · played ${formatWhen(lastPlayed)}` : ' · not played yet'}
                 {profiles > 1 ? ` · ${profiles} profiles` : ''}
-                {record.convert === true && record.convertedWith !== CONVERTER_VERSION ? (
+                {newConversionOffered(record) ? (
                     <span className="level-card__fresh">New conversion available</span>
                 ) : null}
             </span>
@@ -173,8 +176,14 @@ export function InstalledCard({ record, info, progress, lastPlayed, inCloud = fa
             <span className="level-card__prompts">
                 {confirm ? (
                     <>
-                        <span className="level-card__ask">{inCloud ? 'Remove it from this device? Your cloud keeps it and its saves.' : 'Delete it with its saves?'}</span>
-                        <Prompt variant="row" action="confirm" label={inCloud ? 'Remove' : 'Delete'} className="prompt--danger" onPress={() => void removeCustomLevel(record, inCloud)} />
+                        <span className="level-card__ask">
+                            {spare
+                                ? 'Remove this copy? The other one keeps the saves.'
+                                : inCloud
+                                  ? 'Remove it from this device? Your cloud keeps it and its saves.'
+                                  : 'Delete it with its saves?'}
+                        </span>
+                        <Prompt variant="row" action="confirm" label={spare || inCloud ? 'Remove' : 'Delete'} className="prompt--danger" onPress={() => void removeCustomLevel(record, inCloud)} />
                         <Prompt variant="row" action="back" label="Keep" onPress={() => setConfirm(false)} />
                     </>
                 ) : (

@@ -17,7 +17,7 @@
 import { create } from 'zustand';
 import type { CustomLevelDetails, CustomLevelSummary } from '../../shared/api.ts';
 import type { CloudFile, CloudIndex, CloudLevel, CloudLevelSource, CloudProfile, CloudProfileMeta, CloudSaves, PutLevelRequest } from '../../shared/cloud.ts';
-import { refreshAccount, useAccount } from '../account/store';
+import { refreshAccount, serverOutOfReach, useAccount } from '../account/store';
 import { loadEngineVersions } from '../engine/versions';
 import { gameFor } from '../gamedata/copies';
 import { getGameData, listGameData, listLevelInfo } from '../gamedata/store';
@@ -140,6 +140,21 @@ async function forgetBaseOfLostStorage(profileId: string, mod: string): Promise<
 type SavesOutcome = 'synced' | 'deferred';
 
 /**
+ * A save the cloud lists, or null when what comes is not that save: it was
+ * cut short on the way, which Firefox does not always tell, or it is damaged
+ * or gone on the server.
+ */
+async function fetchSave(file: CloudFile, signal?: AbortSignal): Promise<Uint8Array | null> {
+    try {
+        const bytes = await fetchCloudFile(file.hash, signal);
+        return (await sha256Hex(bytes)) === file.hash ? bytes : null;
+    } catch (error) {
+        if (error instanceof CloudError && error.status === 404) return null;
+        throw error;
+    }
+}
+
+/**
  * Merges a profile's saves for one game with the cloud's. With writeLocal
  * off, as while the game runs, it only sends this device's changes, and
  * leaves anything the cloud changed for later.
@@ -153,6 +168,9 @@ async function syncSaves(
     signal?: AbortSignal,
 ): Promise<SavesOutcome> {
     const root = profileStoragePath(profile.id, mod);
+    // Before the saves: a sync in another tab writes them first and this last,
+    // and a save it has just brought in must not look like one replaced here.
+    const stored = await getBase(profile.id, mod);
     const files = await readSaveFiles(root);
     const local: Record<string, CloudFile> = {};
     const bytes = new Map<string, Uint8Array>();
@@ -160,16 +178,21 @@ async function syncSaves(
         local[file.path] = { hash: await sha256Hex(file.bytes), size: file.bytes.byteLength, mtime: file.mtime };
         bytes.set(file.path, file.bytes);
     }
-    const stored = await getBase(profile.id, mod);
+    let theirs: CloudSaves = remote ?? { rev: 0, updatedAt: '', files: {} };
+    // A cloud behind what was agreed on lost its data, or got an older copy back:
+    // what it lacks was not deleted, and goes up again.
+    const whole = stored?.account === account && theirs.rev >= stored.rev;
     // A storage with nothing in it at all was lost, not emptied by the player:
     // the cloud's saves come back instead of going too.
-    const base = stored?.account === account && (files.length > 0 || !(await isStorageNew(root))) ? stored.files : {};
-    let theirs: CloudSaves = remote ?? { rev: 0, updatedAt: '', files: {} };
+    const base = whole && (files.length > 0 || !(await isStorageNew(root))) ? stored.files : {};
 
     for (let attempt = 0; attempt < 3; attempt++) {
         const merged = mergeSaves(local, theirs.files, base);
         const changesHere = merged.download.length > 0 || merged.removeLocal.length > 0;
-        if (!writeLocal && changesHere) return 'deferred';
+        // Only what did not arrive before the game may still be missing while it runs.
+        const expected = merged.removeLocal.length === 0 && merged.download.every((path) => stored?.missing?.[path] !== undefined);
+        if (!writeLocal && !expected) return 'deferred';
+        const missing = Object.fromEntries(merged.download.map((path) => [path, merged.result[path]!]));
 
         let agreed = theirs;
         if (merged.upload) {
@@ -190,18 +213,35 @@ async function syncSaves(
             }
         }
 
-        if (changesHere) {
+        let failure: unknown;
+        if (writeLocal && changesHere) {
             const writes: SaveFileData[] = [];
-            for (const path of merged.download) {
-                const file = merged.result[path]!;
-                writes.push({ path, bytes: await fetchCloudFile(file.hash, signal), mtime: file.mtime });
+            for (const [path, file] of Object.entries(missing)) {
+                try {
+                    const content = await fetchSave(file, signal);
+                    if (content !== null) writes.push({ path, bytes: content, mtime: file.mtime });
+                    else console.warn(`[cloud] ${path} did not arrive whole; the one here stays until the next sync`);
+                } catch (error) {
+                    // What did not come is missing, and the rest is settled all the same: with the
+                    // old base, a save sent above would still count as changed here. It would come
+                    // back once another device deletes it, and could win over a newer one.
+                    failure ??= error;
+                    // A server that answers may still have the others.
+                    if (!(error instanceof CloudError)) break;
+                }
             }
-            // Past here the device changes; a game about to read these saves waits for it.
-            signal?.throwIfAborted();
-            await writeSaveFiles(root, writes, merged.removeLocal);
+            // The device changes here, also when time ran out: a game about to read these saves waits for it.
+            await writeSaveFiles(root, writes, merged.removeLocal, local);
+            for (const { path } of writes) delete missing[path];
             if (!profile.storageMods.includes(mod)) await noteStorageMod(profile.id, mod);
         }
-        await putBase({ key: `${profile.id}/${mod}`, profileId: profile.id, mod, account, rev: agreed.rev, files: merged.result });
+        const agreedFiles = { ...merged.result };
+        for (const path of Object.keys(missing)) {
+            if (base[path] === undefined) delete agreedFiles[path];
+            else agreedFiles[path] = base[path];
+        }
+        await putBase({ key: `${profile.id}/${mod}`, profileId: profile.id, mod, account, rev: agreed.rev, files: agreedFiles, missing });
+        if (failure !== undefined) throw failure;
         return 'synced';
     }
     return 'deferred';
@@ -377,7 +417,9 @@ async function bringProfiles(index: CloudIndex, account: string): Promise<void> 
     }
 }
 
-async function syncEverySaves(index: CloudIndex, account: string): Promise<void> {
+/** Returns the first trouble there was with a profile's saves, for the player to know. */
+async function syncEverySaves(index: CloudIndex, account: string): Promise<unknown> {
+    let trouble: unknown;
     const remote = new Map(index.profiles.map((profile) => [profile.id, profile]));
     for (const profile of await listProfiles()) {
         const there = remote.get(profile.id);
@@ -389,9 +431,11 @@ async function syncEverySaves(index: CloudIndex, account: string): Promise<void>
                 // One profile's trouble does not hold up the others'.
                 if (error instanceof CloudUnreachableError || (error instanceof CloudError && error.status === 401)) throw error;
                 console.warn(`[cloud] the saves of ${profile.name} (${mod}) did not sync:`, error);
+                trouble ??= error;
             }
         }
     }
+    return trouble;
 }
 
 /**
@@ -492,7 +536,7 @@ export async function areSavesInCloud(profile: ProfileRecord): Promise<boolean> 
     if (account === undefined) return false;
     return hasEverySave(profile, async (mod) => {
         const base = await getBase(profile.id, mod);
-        return base?.account === account ? base.files : undefined;
+        return base?.account === account ? { ...base.files, ...base.missing } : undefined;
     });
 }
 
@@ -505,6 +549,8 @@ export async function deleteFromCloud(title: string): Promise<void> {
     const index = await deleteCloudTitle(title);
     await applyRemovals(index, keyOf(index));
     synced(index);
+    // There may be room now for saves the cloud refused before.
+    void syncCloudNow();
 }
 
 // --------------------------------------------------------------- sync
@@ -531,10 +577,11 @@ async function runSync(): Promise<void> {
         const sentSettings = await syncSettings(index);
         if (sentProfiles || sentLevels || sentSettings) index = await fetchCloudIndex();
         await bringProfiles(index, owner);
-        await syncEverySaves(index, owner);
+        const trouble = await syncEverySaves(index, owner);
         index = await fetchCloudIndex();
         await forgetLeaving(index, owner);
         synced(index);
+        if (trouble !== undefined) useCloud.setState({ status: 'error', error: describeCloudError(trouble) });
     } catch (error) {
         if (error instanceof CloudError && error.status === 401) {
             useCloud.setState({ status: 'off' });
@@ -543,6 +590,7 @@ async function runSync(): Promise<void> {
         }
         if (error instanceof CloudUnreachableError) {
             useCloud.setState({ status: 'offline' });
+            serverOutOfReach();
             return;
         }
         console.warn('[cloud] syncing failed:', error);
@@ -631,6 +679,9 @@ export function startCloudSync(): void {
         if (id(state.me) !== id(previous.me)) {
             useCloud.setState(initialState());
             scheduleCloudSync(0);
+        } else if (state.online && !previous.online && useCloud.getState().status === 'offline') {
+            // The network was back before the server was.
+            scheduleCloudSync(0);
         }
     });
     scheduleCloudSync(0);
@@ -710,7 +761,7 @@ export async function pushSavesForSession(profileId: string, mods: readonly stri
         const base = await getBase(profile.id, mod);
         if (base?.account !== account) continue;
         try {
-            await syncSaves(account, profile, mod, { rev: base.rev, updatedAt: '', files: base.files }, false);
+            await syncSaves(account, profile, mod, { rev: base.rev, updatedAt: '', files: { ...base.files, ...base.missing } }, false);
         } catch (error) {
             console.warn('[cloud] sending the saves failed; the menus try again:', error);
         }

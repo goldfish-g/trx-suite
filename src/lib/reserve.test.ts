@@ -72,13 +72,13 @@ afterEach(() => {
 
 describe('looking for room', () => {
     it.each([
-        [20, true],
-        [12, true],
-        [11.5, false],
-        [0, false],
+        [20, 'yes'],
+        [12, 'yes'],
+        [11.5, 'no'],
+        [0, 'no'],
     ])('on a device with %s MB takes none of it', async (free, room) => {
         device.free = free * MB;
-        expect(await reserve.isThereRoom(12 * MB)).toBe(room);
+        expect(await reserve.lookForRoom(12 * MB)).toBe(room);
         expect(device.free).toBe(free * MB);
     });
 
@@ -89,12 +89,12 @@ describe('looking for room', () => {
     });
 
     it.each([
-        ['there is not a byte left', () => new DOMException('state cached', 'InvalidStateError'), false],
-        ['the page may not have files', () => new DOMException('no', 'SecurityError'), true],
-        ['the browser knows none', () => new TypeError('not a function'), true],
+        ['there is not a byte left', () => new DOMException('state cached', 'InvalidStateError'), 'no'],
+        ['the page may not have files', () => new DOMException('no', 'SecurityError'), 'yes'],
+        ['the browser knows none', () => new TypeError('not a function'), 'yes'],
     ])('goes by what the browser says when %s', async (_, refuse, room) => {
         device.refuse = refuse;
-        expect(await reserve.isThereRoom(12 * MB)).toBe(room);
+        expect(await reserve.lookForRoom(12 * MB)).toBe(room);
     });
 });
 
@@ -105,14 +105,14 @@ describe('files the browser refuses since it cleared the site', () => {
         device.free = 100 * MB;
         await reserve.prepareRoomFile();
         device.refuse = refuse;
-        expect(await reserve.isThereRoom(12 * MB)).toBe(true);
+        expect(await reserve.lookForRoom(12 * MB)).toBe('assumed');
     });
 
     it('are one again when there never was a file, or none could be made since', async () => {
         await reserve.prepareRoomFile();
         device.refuse = refuse;
         await reserve.prepareRoomFile();
-        expect(await reserve.isThereRoom(12 * MB)).toBe(false);
+        expect(await reserve.lookForRoom(12 * MB)).toBe('no');
     });
 });
 

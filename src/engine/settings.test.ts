@@ -85,7 +85,7 @@ describe('the settings a game came with', () => {
         };
     }
     const prepare = (fs: EngineFs, device: 'gamepad' | 'keyboard' = 'gamepad') =>
-        prepareStartSettings(fs, { storagePath: STORAGE, engine: 3, stringsDirs: ['/games/custom-3952'], startingSettingsPath: GAME, device, languages: ['de-DE'] });
+        prepareStartSettings(fs, { storagePath: STORAGE, engine: 3, stringsDirs: ['/games/custom-3952'], startingSettingsPath: GAME, deviceSettingsPath: GAME.replace('starting_settings', 'device_settings'), device, languages: ['de-DE'] });
 
     it('start a new profile, in the language the game would pick and with the starting device', () => {
         const fs = memoryFs({ [GAME]: STARTING, '/games/custom-3952/strings-de.json5': '{}' });
@@ -97,15 +97,15 @@ describe('the settings a game came with', () => {
     });
 
     it('go over the settings of a profile made before the level brought them, once', () => {
-        const fs = memoryFs({ [GAME]: STARTING, [CFG]: WRITTEN.replace('"brightness": 1.0', '"texture_filter": "bilinear"') });
+        const fs = memoryFs({ [GAME]: STARTING, [CFG]: WRITTEN.replace('"brightness": 1.0', '"music_volume": 1.0') });
         prepare(fs, 'keyboard');
         const first = JSON.parse(fs.files.get(CFG)!);
-        expect(first).toMatchObject({ language: 'de', texture_filter: 'point', vertex_snap_mode: '320x240', keyboard_layout: 0 });
+        expect(first).toMatchObject({ language: 'de', texture_filter: 'point', vertex_snap_mode: '320x240', music_volume: 0.3, keyboard_layout: 0 });
 
-        // The player turns the filter back on; their choice stays.
-        fs.files.set(CFG, fs.files.get(CFG)!.replace('"point"', '"bilinear"'));
+        // The player turns the music up again; their choice stays.
+        fs.files.set(CFG, JSON.stringify({ ...first, music_volume: 1 }));
         prepare(fs, 'keyboard');
-        expect(JSON.parse(fs.files.get(CFG)!).texture_filter).toBe('bilinear');
+        expect(JSON.parse(fs.files.get(CFG)!).music_volume).toBe(1);
     });
 
     const change = (fs: ReturnType<typeof memoryFs>, path: string, values: Record<string, unknown>) =>
@@ -181,6 +181,124 @@ describe('the settings a game came with', () => {
         }
         // Low from a player who had it from no conversion is theirs.
         expect(start({ water_color: '#4DFFFF' }, 'low', false)).toBe('low');
+    });
+
+    // Ten levels brought none until 1.2, as their files end in zero bytes.
+    it('leave what the player changed when they come for the first time, and all places to save in', () => {
+        const AUTHORS = { fps: 30, music_volume: 0.5, text_scale: 1.4, maximum_save_slots: 20 };
+        const TRX_WROTE = { fps: 60, music_volume: 1, text_scale: 1, maximum_save_slots: 24 };
+        const start = (cfg: Record<string, unknown>, before: Record<string, unknown> | null) => {
+            const fs = memoryFs({ [CFG]: JSON.stringify(cfg, null, 2), ...(before === null ? {} : { [GAME]: JSON.stringify(before, null, 2) }) });
+            // The level as it was, played once.
+            prepare(fs);
+            fs.files.set(GAME, JSON.stringify(AUTHORS, null, 2));
+            prepare(fs);
+            return played(fs);
+        };
+        for (const before of [null, { lighting_curve: 'flat' }]) {
+            expect(start(TRX_WROTE, before)).toMatchObject({ ...AUTHORS, maximum_save_slots: 24 });
+            expect(start({ ...TRX_WROTE, music_volume: 0.3 }, before)).toMatchObject({ ...AUTHORS, music_volume: 0.3, maximum_save_slots: 24 });
+        }
+        const fresh = memoryFs({ [GAME]: JSON.stringify(AUTHORS, null, 2) });
+        prepare(fresh);
+        expect(played(fresh)).toMatchObject(AUTHORS);
+    });
+
+    describe("no longer bring what fits the builder's screen alone (TRCustoms 3987)", () => {
+        const mark = `${STORAGE}/cfg/starting_settings.version`;
+        const kept = `${STORAGE}/cfg/starting_settings.taken.json5`;
+        const screen = GAME.replace('starting_settings', 'device_settings');
+        const text = (settings: object) => JSON.stringify(settings, null, 2);
+        const LOOK = { fps: 30, gamma: 1.5, text_scale: 1.4 };
+        const FIXED = { fps: 30, enable_vsync: false, aspect_mode: '16:9', gamma: 1.5, text_scale: 1.4 };
+
+        it('to a new player, from an old conversion or a new one', () => {
+            for (const game of [FIXED, LOOK]) {
+                const fs = memoryFs({ [GAME]: text(game) });
+                prepare(fs);
+                expect(played(fs)).toMatchObject(LOOK);
+                for (const key of ['aspect_mode', 'enable_vsync']) expect(played(fs)).not.toHaveProperty(key);
+            }
+        });
+
+        // Whether the profile kept the text of what it took, or only its version as before 1.2.
+        for (const withText of [true, false]) {
+            const start = (level: Record<string, string>, cfg: Record<string, unknown>) => {
+                const fs = memoryFs({ ...level, [mark]: settingsVersion(text(FIXED)), ...(withText ? { [kept]: text(FIXED) } : {}), [CFG]: text({ ...FIXED, text_scale: 1, ...cfg }) });
+                prepare(fs);
+                return fs;
+            };
+            const levels = { 'the level as it was': { [GAME]: text(FIXED) }, 'a conversion in between': { [GAME]: text({ ...FIXED, master_volume: 0.8 }) }, 'a new conversion': { [GAME]: text(LOOK), [screen]: text({ aspect_mode: '16:9', enable_vsync: false }) } };
+
+            for (const [name, level] of Object.entries(levels)) {
+                it(`and take it back from a player who has it: ${name}, ${withText ? 'text kept' : 'only the version kept'}`, () => {
+                    const fs = start(level, {});
+                    for (const key of ['aspect_mode', 'enable_vsync']) expect(played(fs)).not.toHaveProperty(key);
+                    // The rest is the builder's, and the size of the text the player's.
+                    expect(played(fs)).toMatchObject({ fps: 30, gamma: 1.5, text_scale: 1 });
+
+                    // Who picks the shape themselves afterwards keeps it.
+                    change(fs, CFG, { aspect_mode: '16:9' });
+                    prepare(fs);
+                    change(fs, GAME, { gamma: 2 });
+                    prepare(fs);
+                    expect(played(fs)).toMatchObject({ aspect_mode: '16:9', text_scale: 1 });
+                });
+
+                it(`but not what the player changed: ${name}, ${withText ? 'text kept' : 'only the version kept'}`, () => {
+                    expect(played(start(level, { aspect_mode: '4:3', enable_vsync: true }))).toMatchObject({ aspect_mode: '4:3', enable_vsync: true, text_scale: 1 });
+                });
+            }
+        }
+    });
+
+    describe('in the counting of an older TRX, which the present one took for none (TRCustoms 3573)', () => {
+        const EARLIER = { sound_volume: 3, music_volume: 3, texture_filter: 1 };
+        const NOW = { sound_volume: 0.3, music_volume: 0.3, master_volume: 1, ambient_volume: 0.3, cutscene_volume: 0.3, fmv_volume: 0.3, texture_filter: 'bilinear' };
+        const TRX_WROTE = { sound_volume: 1, music_volume: 1, master_volume: 0.8, ambient_volume: 1, cutscene_volume: 1, fmv_volume: 1, texture_filter: 'point' };
+        const again = (changed: Record<string, unknown>) => {
+            const fs = memoryFs({ [GAME]: JSON.stringify(EARLIER, null, 2) });
+            prepare(fs);
+            change(fs, CFG, { ...TRX_WROTE, ...changed });
+            fs.files.set(GAME, JSON.stringify(NOW, null, 2));
+            prepare(fs);
+            return played(fs);
+        };
+
+        it('reach a player who left them alone', () => {
+            expect(again({})).toMatchObject(NOW);
+        });
+
+        it('turn up nothing for one who turned any volume down', () => {
+            for (const own of [{ sound_volume: 0.5 }, { music_volume: 0 }, { master_volume: 0.4 }, { fmv_volume: 0.1 }]) {
+                expect(again(own)).toMatchObject({ ...TRX_WROTE, ...own, texture_filter: 'bilinear' });
+            }
+            const first = memoryFs({ [GAME]: JSON.stringify(NOW, null, 2), [CFG]: JSON.stringify({ ...TRX_WROTE, sound_volume: 0.2 }, null, 2) });
+            prepare(first);
+            expect(played(first)).toMatchObject({ ...TRX_WROTE, sound_volume: 0.2, texture_filter: 'bilinear' });
+        });
+    });
+
+    it('leave a view distance the player set alone, both ends of it (TRCustoms 3826)', () => {
+        const start = (fog: Record<string, number>, taken: Record<string, unknown> | null) => {
+            const fs = memoryFs({
+                [GAME]: JSON.stringify({ lighting_contrast: 'medium', fog_start: 20, fog_end: 100 }, null, 2),
+                [CFG]: JSON.stringify({ lighting_contrast: 'medium', ...fog }, null, 2),
+                ...(taken === null ? {} : { [`${STORAGE}/cfg/starting_settings.version`]: settingsVersion(JSON.stringify(taken, null, 2)) }),
+            });
+            prepare(fs);
+            const { fog_start, fog_end } = played(fs);
+            return [fog_start, fog_end];
+        };
+        // With a conversion from before, which knew the contrast alone, and without one.
+        for (const taken of [{ lighting_contrast: 'medium' }, null]) {
+            expect(start({ fog_start: 22, fog_end: 30 }, taken)).toEqual([20, 100]);
+            expect(start({ fog_start: 22, fog_end: 60 }, taken)).toEqual([22, 60]);
+            expect(start({ fog_start: 10, fog_end: 30 }, taken)).toEqual([10, 30]);
+            expect(start({ fog_start: 5, fog_end: 12 }, taken)).toEqual([5, 12]);
+        }
+        // And the other way round: a later conversion that knows better still gets through.
+        expect(start({ fog_start: 20, fog_end: 100 }, { lighting_contrast: 'medium', fog_start: 20, fog_end: 100 })).toEqual([20, 100]);
     });
 
     it('leave a game without them, and a settings file that does not parse, as they were', () => {

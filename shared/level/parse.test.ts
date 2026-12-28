@@ -4,7 +4,7 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { levelEngine, parseLevel } from './parse.ts';
+import { levelEngine, parseLevel, readAnimatedTextures, shadeOfThing } from './parse.ts';
 import { LevelFormatError } from './reader.ts';
 
 const LEVELS_DIR = process.env.TRX_LEVELS_DIR;
@@ -38,6 +38,31 @@ describe('levelEngine', () => {
     });
 });
 
+describe('readAnimatedTextures', () => {
+    it('reads each run of textures', () => {
+        expect(readAnimatedTextures(new Uint16Array([2, 1, 10, 11, 3, 7, 8, 9, 6]))).toEqual([[10, 11], [7, 8, 9, 6]]);
+        expect(readAnimatedTextures(new Uint16Array([0]))).toEqual([]);
+        expect(readAnimatedTextures(new Uint16Array())).toEqual([]);
+    });
+
+    it('moves nothing when the table is damaged', () => {
+        expect(readAnimatedTextures(new Uint16Array([2, 1, 10, 11, 5, 7]))).toEqual([]);
+    });
+});
+
+describe('the light a thing is placed in', () => {
+    it('is a darkness in TR1 and TR2', () => {
+        expect(shadeOfThing(4096, 1)).toEqual([1, 1, 1]);
+        expect(shadeOfThing(6144, 2)).toEqual([0.5, 0.5, 0.5]);
+    });
+
+    it('is a colour with red in the lowest bits in TR3 and TR4', () => {
+        expect(shadeOfThing(0x001f, 3)).toEqual([1, 0, 0]);
+        expect(shadeOfThing(0x7c00, 3)).toEqual([0, 0, 1]);
+        expect(shadeOfThing(16 | (8 << 5), 4)).toEqual([1, 0.5, 0]);
+    });
+});
+
 describe.skipIf(LEVELS_DIR === undefined)('real levels', () => {
     // TR3 keeps its victory picture in vict.tr2, which is not a level.
     const files = LEVELS_DIR === undefined ? [] : findLevels(LEVELS_DIR).filter((path) => !/(^|\/)vict\.tr2$/i.test(path));
@@ -51,6 +76,10 @@ describe.skipIf(LEVELS_DIR === undefined)('real levels', () => {
         const level = await parseLevel(bytes, path);
         expect(level.rooms.length).toBeGreaterThan(0);
         expect(level.tiles.length).toBe(level.tileCount * 256 * 256 * 4);
+        for (const run of level.animatedTextures) {
+            for (const texture of run) expect(texture).toBeLessThan(level.objectTextures.length);
+        }
+        expect(level.slidingRuns).toBeLessThanOrEqual(level.animatedTextures.length);
         for (const room of level.rooms) {
             for (const face of [...room.quads, ...room.triangles]) {
                 expect(face.texture).toBeLessThan(level.objectTextures.length);
@@ -66,6 +95,13 @@ describe.skipIf(LEVELS_DIR === undefined)('real levels', () => {
             }
         }
         for (const texture of level.objectTextures) expect(texture.tile).toBeLessThan(level.tileCount);
+        for (const sprite of level.sprites) {
+            expect(sprite.tile).toBeLessThan(level.tileCount);
+            expect(sprite.right).toBeGreaterThan(sprite.left);
+            expect(sprite.bottom).toBeGreaterThan(sprite.top);
+            expect(Math.max(sprite.right, sprite.bottom)).toBeLessThanOrEqual(256);
+        }
+        for (const { first, count } of level.spriteRuns.values()) expect(first + count).toBeLessThanOrEqual(level.sprites.length);
         const summary = `${level.rooms.length} rooms, ${level.meshes.length} meshes, ${level.items.length} items, ${level.tileCount} tiles, ${level.flybyCameras.length} flyby cameras`;
         console.log(`${path.slice(LEVELS_DIR!.length)}: ${summary}`);
     });

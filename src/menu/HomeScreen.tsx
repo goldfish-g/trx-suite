@@ -11,6 +11,7 @@ import { FlybyLayer } from '../flyby/FlybyLayer';
 import { loadPreparedLevel, releaseFlybyWorker } from '../flyby/load';
 import { plannedRoutes } from '../flyby/planned';
 import { flybyCandidates, rememberFlyby } from '../flyby/pick';
+import { levelWeather } from '../flyby/weather';
 import { findDamagedGameData } from '../gamedata/damaged';
 import { resumeInterruptedImports, retryImport, useImports } from '../gamedata/imports';
 import { pushLayer } from '../input/controller';
@@ -208,7 +209,7 @@ export function HomeScreen() {
                     const prepared = await loadPreparedLevel(choice.bytes, choice.fileName, undefined, planned);
                     if (cancelled || stageRef.current === null) return;
                     if (prepared.routes.length === 0) continue;
-                    stageRef.current.setBackground(new FlybyLayer(prepared, { reducedMotion: reducedMotion() }));
+                    stageRef.current.setBackground(new FlybyLayer(prepared, { reducedMotion: reducedMotion(), weather: levelWeather(choice.mod, choice.fileName) }));
                     setCaption(choice.caption);
                     showTheme(choice.theme);
                     rememberFlyby(choice.key);

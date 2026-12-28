@@ -6,15 +6,14 @@ import { EngineStoppedError } from '../engine/stopped';
 import { redownloadGameData } from '../gamedata/imports';
 import { DamagedGameDataError, getGameData } from '../gamedata/store';
 import { KEYS, pushLayer } from '../input/controller';
-import { useStorageFull } from '../lib/mend';
 import { getProfile } from '../profiles/store';
 import { formatBytes } from '../ui/format';
 import { GameText } from '../ui/GameText';
 import { ProgressBar } from '../ui/ProgressBar';
 import { Prompt, PromptBar } from '../ui/Prompt';
-import { STORAGE_FULL } from '../ui/StorageFull';
+import { useStorageFullNote } from '../ui/StorageFull';
 import { gameHost, leaveGame, reloadOutdatedHost } from './pages';
-import { SAVE_NOTE_MS, SaveNote } from './SaveNote';
+import { SAVE_NOTE_MS, SAVING_AFTER_MS, SaveNote } from './SaveNote';
 
 /** A way out of an error, beside trying again. */
 interface Repair {
@@ -92,6 +91,7 @@ export function PlayScreen() {
     const [state, setState] = useState<ScreenState>({ kind: 'loading' });
     const [notice, setNotice] = useState<string | null>(null);
     const [saveNews, setSaveNews] = useState<{ kind: SaveNews } | null>(null);
+    const [saving, setSaving] = useState(false);
 
     useEffect(() => {
         const controller = new AbortController();
@@ -99,6 +99,15 @@ export function PlayScreen() {
         let step: SessionStage | { kind: 'loading' } = { kind: 'loading' };
         // Until when the player has to read that a save is not kept.
         let readUntil = 0;
+        // What the player last heard of a save.
+        let heard: SaveNews | null = null;
+        const tell = (kind: SaveNews) => {
+            if (controller.signal.aborted) return;
+            heard = kind;
+            readUntil = kind === 'kept' ? 0 : Date.now() + SAVE_NOTE_MS;
+            setSaveNews({ kind });
+        };
+        let slow: ReturnType<typeof setTimeout> | undefined;
         const fail = (message: string) => {
             if (!controller.signal.aborted) setState({ kind: 'error', message });
         };
@@ -130,13 +139,20 @@ export function PlayScreen() {
                 },
                 onRetry: ({ waitMs, reason }) =>
                     setNotice(`Connection lost (${reason}). Trying again in ${Math.ceil(waitMs / 1000)} s…`),
-                onSaveNews: (kind) => {
-                    if (controller.signal.aborted) return;
-                    readUntil = kind === 'kept' ? 0 : Date.now() + SAVE_NOTE_MS;
-                    setSaveNews({ kind });
+                onSaveNews: tell,
+                onSaving: (kept) => {
+                    // The game's picture is gone and the menu is not there yet.
+                    slow = setTimeout(() => setSaving(true), SAVING_AFTER_MS);
+                    // A save that is still not kept is lost now: the player hears it again, unless it is on the screen.
+                    void kept.then((safe) => {
+                        if (!safe && heard !== null && heard !== 'kept' && Date.now() >= readUntil) tell(heard);
+                    });
                 },
             });
-            await new Promise((resolve) => setTimeout(resolve, readUntil - Date.now()));
+            clearTimeout(slow);
+            setSaving(false);
+            // Never less than 0: a browser takes the time as 32 bits, which can make a negative one days long.
+            await new Promise((resolve) => setTimeout(resolve, Math.max(0, readUntil - Date.now())));
             leave();
         })().catch(async (error: unknown) => {
             if (controller.signal.aborted) return;
@@ -218,13 +234,13 @@ export function PlayScreen() {
                 onContextMenu={(event) => event.preventDefault()}
             />
             <Overlay state={state} notice={notice} rootRef={overlayRef} />
-            <SaveNote news={saveNews} />
+            <SaveNote news={saveNews} saving={saving && running} />
         </div>
     );
 }
 
 function Overlay({ state, notice, rootRef }: { state: ScreenState; notice: string | null; rootRef: RefObject<HTMLDivElement | null> }) {
-    const full = useStorageFull((storage) => storage.full);
+    const waiting = useStorageFullNote();
     switch (state.kind) {
         case 'running':
             return null;
@@ -267,7 +283,7 @@ function Overlay({ state, notice, rootRef }: { state: ScreenState; notice: strin
                         <h1 className="play__heading">
                             <GameText text={heading} />
                         </h1>
-                        <ProgressBar fraction={fraction} label={full ? STORAGE_FULL : (notice ?? detail)} />
+                        <ProgressBar fraction={fraction} label={waiting ?? notice ?? detail} />
                         <PromptBar className="play__prompts">
                             <Prompt action="back" label="Back to the menu" global onPress={leave} />
                         </PromptBar>

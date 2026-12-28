@@ -23,6 +23,7 @@ import type {
     RoomStatic,
     Sector,
     Shade,
+    Sprite,
     StaticDef,
 } from './types.ts';
 
@@ -59,6 +60,13 @@ function shadeFromDarkness(darkness: number): Shade {
 function shadeFromColour15(colour: number, engine: LevelEngine): Shade {
     const neutral = engine === 4 ? 16 : 31;
     return [((colour >> 10) & 0x1f) / neutral, ((colour >> 5) & 0x1f) / neutral, (colour & 0x1f) / neutral];
+}
+
+/** The light of a thing placed in a level. In TR3 and TR4 its colour has red and blue the other way round from a room's. */
+export function shadeOfThing(light: number, engine: LevelEngine): Shade {
+    if (engine <= 2) return shadeFromDarkness(light);
+    const [blue, green, red] = shadeFromColour15(light, engine);
+    return [red, green, blue];
 }
 
 // ---------------------------------------------------------------- textures
@@ -137,6 +145,18 @@ function swatchTexture(tile: number, index: number): ObjectTexture {
             { u: u - 2, v: v + 2 },
         ],
     };
+}
+
+function readSprite(r: Reader, engine: LevelEngine): Sprite {
+    const tile = r.u16();
+    const x = r.u8();
+    const y = r.u8();
+    const width = (r.u16() + 1) >> 8;
+    const height = (r.u16() + 1) >> 8;
+    const reach = [r.i16(), r.i16(), r.i16(), r.i16()] as const;
+    // TR4 writes the rectangle where the others write how far it reaches.
+    if (engine === 4) return { tile, left: reach[0], top: reach[1], right: reach[2], bottom: reach[3], reach: [0, 0, 0, 0] };
+    return { tile, left: x, top: y, right: x + width, bottom: y + height, reach };
 }
 
 function readObjectTexture(r: Reader, engine: LevelEngine): ObjectTexture {
@@ -228,11 +248,13 @@ function readRoom(r: Reader, engine: LevelEngine, index: number): Room {
     }
 
     let ambient: Shade;
+    let lightMode = 0;
     if (engine === 1) {
         ambient = shadeFromDarkness(r.i16());
     } else if (engine === 2) {
         ambient = shadeFromDarkness(r.i16());
-        r.skip(4); // second ambient, light mode
+        r.skip(2); // second ambient
+        lightMode = r.i16();
     } else if (engine === 3) {
         ambient = shadeFromDarkness(r.i16());
         r.skip(2);
@@ -252,15 +274,16 @@ function readRoom(r: Reader, engine: LevelEngine, index: number): Room {
         const sz = r.i32();
         const rotation = r.u16();
         const intensity = r.u16();
-        if (engine !== 1) r.skip(2);
+        const second = engine === 1 ? intensity : r.u16();
         const objectId = r.u16();
-        const shade = engine >= 3 ? shadeFromColour15(intensity, engine) : shadeFromDarkness(intensity);
-        statics.push({ x: sx, y: sy, z: sz, rotation, shade, objectId });
+        const dims = engine === 2 ? second - intensity : 0;
+        statics.push({ x: sx, y: sy, z: sz, rotation, shade: shadeOfThing(intensity, engine), dims, objectId });
     }
 
     const alternateRoom = r.i16();
     const flags = r.u16();
-    if (engine >= 3) r.skip(3); // water scheme, reverb, alternate group
+    const waterScheme = engine >= 3 ? r.u8() : 0;
+    if (engine >= 3) r.skip(2); // reverb, alternate group
 
     return {
         index,
@@ -279,6 +302,8 @@ function readRoom(r: Reader, engine: LevelEngine, index: number): Room {
         statics,
         alternateRoom,
         flags,
+        lightMode,
+        waterScheme,
     };
 }
 
@@ -335,6 +360,25 @@ function readMesh(r: Reader, engine: LevelEngine): Mesh {
 
 const EMPTY_MESH: Mesh = { vertices: [], normals: null, shades: null, quads: [], triangles: [], empty: true };
 
+// ---------------------------------------------------------------- moving textures
+
+/**
+ * The runs of textures that take each other's place in turn: how many runs,
+ * then each as its length less one and its textures. A damaged table moves
+ * nothing, rather than costing the level.
+ */
+export function readAnimatedTextures(words: Uint16Array): number[][] {
+    const runs: number[][] = [];
+    let at = 1;
+    for (let i = 0; i < (words[0] ?? 0); i++) {
+        const length = (words[at] ?? 0) + 1;
+        if (at + 1 + length > words.length) return [];
+        runs.push(Array.from(words.subarray(at + 1, at + 1 + length)));
+        at += 1 + length;
+    }
+    return runs;
+}
+
 // ---------------------------------------------------------------- the file
 
 interface Body {
@@ -348,6 +392,10 @@ interface Body {
     items: Item[];
     floorData: Uint16Array;
     flybyCameras: FlybyCamera[];
+    animatedTextures: number[][];
+    slidingRuns: number;
+    sprites: Sprite[];
+    spriteRuns: Map<number, { first: number; count: number }>;
     /** TR1's palette, which comes near the end of the file. */
     palette8: Uint8Array | null;
     /** Where the reader stopped. */
@@ -426,8 +474,16 @@ function readBody(r: Reader, engine: LevelEngine, tub: boolean): Body {
     if (engine <= 2) readObjectTextures();
 
     if (engine === 4) r.skip(3); // "SPR"
-    r.skip(r.count32(16, 'sprite textures') * 16);
-    r.skip(r.count32(8, 'sprite sequences') * 8);
+    const sprites: Sprite[] = [];
+    const spriteCount = r.count32(16, 'sprite textures');
+    for (let i = 0; i < spriteCount; i++) sprites.push(readSprite(r, engine));
+    const spriteRuns = new Map<number, { first: number; count: number }>();
+    const runCount = r.count32(8, 'sprite sequences');
+    for (let i = 0; i < runCount; i++) {
+        const objectId = r.i32();
+        const count = -r.i16();
+        spriteRuns.set(objectId, { first: r.u16(), count });
+    }
 
     let palette8: Uint8Array | null = null;
     if (tub) palette8 = r.take(768);
@@ -462,11 +518,13 @@ function readBody(r: Reader, engine: LevelEngine, tub: boolean): Body {
     r.skip(boxCount * boxBytes);
     r.skip(r.count32(2, 'overlaps') * 2);
     r.skip(boxCount * (engine === 1 ? 12 : 20)); // zones
-    r.skip(r.count32(2, 'animated texture words') * 2);
+    const animatedTextures = readAnimatedTextures(r.u16Array(r.count32(2, 'animated texture words')));
+    let slidingRuns = 0;
 
     if (engine === 3) readObjectTextures();
     if (engine === 4) {
-        r.skip(1 + 3); // UV rotation count, "TEX"
+        slidingRuns = Math.min(r.u8(), animatedTextures.length);
+        r.skip(3); // "TEX"
         readObjectTextures();
     }
 
@@ -481,12 +539,11 @@ function readBody(r: Reader, engine: LevelEngine, tub: boolean): Body {
         const z = r.i32();
         const angle = r.u16();
         const intensity = r.i16();
-        if (engine !== 1) r.skip(2); // second intensity, or TR4's code bits
+        const second = engine === 1 ? intensity : r.i16(); // TR4's code bits
         const flags = r.u16();
-        let shade: Shade | null = null;
-        if (engine === 1 || engine === 2) shade = intensity < 0 ? null : shadeFromDarkness(intensity);
-        else if (engine === 3) shade = intensity < 0 ? null : shadeFromColour15(intensity, engine);
-        items.push({ objectId, room, x, y, z, angle, shade, flags });
+        const shade = engine === 4 || intensity < 0 ? null : shadeOfThing(intensity, engine);
+        const dims = engine === 2 && shade !== null ? second - intensity : 0;
+        items.push({ objectId, room, x, y, z, angle, shade, dims, flags, code: engine === 4 ? second : 0 });
     }
 
     if (engine === 1 && !tub) {
@@ -494,7 +551,7 @@ function readBody(r: Reader, engine: LevelEngine, tub: boolean): Body {
         palette8 = r.take(768);
     }
 
-    return { rooms, floorData, meshes, meshTree, frames, moveables, statics, objectTextures, items, flybyCameras, palette8, end: r.pos };
+    return { rooms, floorData, meshes, meshTree, frames, moveables, statics, objectTextures, items, flybyCameras, animatedTextures, slidingRuns, sprites, spriteRuns, palette8, end: r.pos };
 }
 
 /** Swaps flat-coloured faces for textured ones on the palette tile. */

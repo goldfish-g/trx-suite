@@ -133,7 +133,7 @@ export class CloudStore {
         const dir = this.dir(account);
         await mkdir(dir, { recursive: true });
         const temp = join(dir, `index.json.${randomBytes(6).toString('hex')}.tmp`);
-        await writeFile(temp, JSON.stringify(index));
+        await writeFile(temp, JSON.stringify(index), { flush: true });
         await rename(temp, join(dir, 'index.json'));
     }
 
@@ -232,7 +232,7 @@ export class CloudStore {
             const filesDir = join(this.dir(account), 'files');
             await mkdir(filesDir, { recursive: true });
             const temp = `${path}.${randomBytes(6).toString('hex')}.tmp`;
-            await writeFile(temp, bytes);
+            await writeFile(temp, bytes, { flush: true });
             await rename(temp, path);
             this.usage.set(this.key(account), used + bytes.byteLength);
         });

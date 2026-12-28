@@ -19,6 +19,7 @@ import { loadEngine } from './load';
 import { prepareStartSettings } from './settings';
 import { EngineStoppedError } from './stopped';
 import type { TrxEngine } from './types';
+import { followViewport } from './viewport';
 
 const PUSH_DELAY_MS = 3000;
 
@@ -44,6 +45,8 @@ export interface SessionOptions {
     onRetry(notice: RetryNotice): void;
     /** A save the player made is not on the device, or is after all. */
     onSaveNews(news: SaveNews): void;
+    /** The game is over, and the session ends once its saves are safe, or could not be kept. */
+    onSaving(kept: Promise<boolean>): void;
     /**
      * The player picked another game in the engine. The page starts a new
      * session for it, which reads that game's files in afresh; the engine's
@@ -121,7 +124,7 @@ function engineArgs(profile: ProfileRecord, own: GameDataRecord, mod: string, en
 
 /** Plays a profile, and resolves with the engine's exit code once it exits. */
 export async function runSession(options: SessionOptions): Promise<number> {
-    const { profile, canvas, signal, onStage, onRetry, onSaveNews, onSwitchMod } = options;
+    const { profile, canvas, signal, onStage, onRetry, onSaveNews, onSaving, onSwitchMod } = options;
     const games = await gameDataFor(profile);
     const own = games[0]!.record;
     // A custom level has nothing to switch to.
@@ -209,6 +212,7 @@ export async function runSession(options: SessionOptions): Promise<number> {
                     engine: engineNumber,
                     stringsDirs: ['/cfg', ...[...mods].map((name) => `/games/${name}`)],
                     startingSettingsPath: `/games/${storageMod}/starting_settings.json5`,
+                    deviceSettingsPath: `/games/${storageMod}/device_settings.json5`,
                     device: useInputDevice.getState().device,
                     languages: navigator.languages ?? [navigator.language],
                 });
@@ -247,12 +251,10 @@ export async function runSession(options: SessionOptions): Promise<number> {
     };
 
     const started = engine;
-    const onResize = () => started.syncViewport();
     const onHide = () => {
         if (document.visibilityState === 'hidden') void saveAndPush();
     };
-    window.addEventListener('resize', onResize);
-    window.visualViewport?.addEventListener('resize', onResize);
+    const unfollow = followViewport(started);
     document.addEventListener('visibilitychange', onHide);
     try {
         // Every game is there for the engine to offer, but only the one
@@ -271,11 +273,12 @@ export async function runSession(options: SessionOptions): Promise<number> {
         if (!gamePassed) throw new EngineStoppedError(code, lines);
         return code;
     } finally {
-        window.removeEventListener('resize', onResize);
-        window.visualViewport?.removeEventListener('resize', onResize);
+        unfollow();
         document.removeEventListener('visibilitychange', onHide);
         stopClock?.();
-        const kept = await flushNow();
+        const flushed = flushNow();
+        if (gamePassed) onSaving(flushed);
+        const kept = await flushed;
         // The menus sync whatever does not make it in time; the stats get the last of Lara.
         await Promise.race([Promise.all([kept ? push() : null, lara.check()]), new Promise((resolve) => setTimeout(resolve, 5000))]);
     }

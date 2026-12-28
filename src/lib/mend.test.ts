@@ -4,12 +4,11 @@ const MB = 1024 * 1024;
 
 vi.mock('./reserve', () => ({
     giveUpReserve: async () => device.giveUp(),
-    isThereRoom: async (bytes: number) => {
+    lookForRoom: async (bytes: number) => {
         device.probes++;
         await new Promise((resolve) => setTimeout(resolve, 5));
-        return bytes <= device.free || device.assumed;
+        return device.assumed ? 'assumed' : bytes <= device.free ? 'yes' : 'no';
     },
-    doubtRoom: () => void (device.assumed = false),
 }));
 
 /** A device with so much room, as Chromium's files and databases find it. */
@@ -165,9 +164,11 @@ describe('storage after a full device', () => {
         noteStorageHurt();
         const library = storageMendedAtLast();
         expect(await settled(library, 100)).toBe('waiting');
-        expect(useStorageFull.getState().full).toBe(true);
+        expect(useStorageFull.getState()).toEqual({ full: true, restart: true });
+        expect(await settled(library, 10_000)).toBe('waiting');
+        // Looked twice, so the next look comes after twice the time.
         Object.assign(device, { free: 100 * MB, broken: false });
-        expect(await settled(library, 10_000)).toBe('done');
+        expect(await settled(library, 20_000)).toBe('done');
     });
 
     it('looks for room less and less often', async () => {
@@ -194,7 +195,7 @@ describe('storage after a full device', () => {
         noteStorageHurt();
         const library = storageMendedAtLast();
         expect(await settled(library, 100)).toBe('waiting');
-        expect(useStorageFull.getState().full).toBe(true);
+        expect(useStorageFull.getState()).toEqual({ full: true, restart: false });
         device.free = 100 * MB;
         expect(await settled(library, 10_000)).toBe('done');
         expect(useStorageFull.getState().full).toBe(false);

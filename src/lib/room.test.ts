@@ -49,6 +49,15 @@ describe('making room for a save', () => {
         expect(discardPartial).not.toHaveBeenCalled();
     });
 
+    it('but keeps the data file the build playing has from an older one', async () => {
+        vi.stubGlobal('localStorage', { getItem: (key: string) => (key === 'trx-suite:engine-data' ? '{"1.13":"1.12"}' : null) });
+        library.stored = [`${PLAYING.replace('TRX.data', 'TRX.wasm')}?v=1`, `${OLDER}?v=1`, `${OLDER.replace('TRX.data', 'TRX.wasm')}?v=1`];
+        vi.resetModules();
+        const { makeRoom: freshMakeRoom } = await import('./room');
+        expect(await freshMakeRoom('1.13')).toBe(true);
+        expect(library.stored).toEqual([`${PLAYING.replace('TRX.data', 'TRX.wasm')}?v=1`, `${OLDER}?v=1`]);
+    });
+
     it('then downloads that stopped, but not those running, nor the parts the engine plays from', async () => {
         library.partials = [
             { key: `cache:${PLAYING}?v=1`, url: PLAYING },

@@ -49,6 +49,12 @@ it('takes a save never agreed on for one the cloud has not got', async () => {
     expect(await areSavesInCloud(profile({ account: ACCOUNT }))).toBe(false);
 });
 
+it('takes a save the cloud has replaced since for one it has not got', async () => {
+    device.files = [save('sent')];
+    device.base!.missing = { [PATH]: { hash: await sha256Hex(save('made elsewhere').bytes), size: 14, mtime: 2 } };
+    expect(await areSavesInCloud(profile({ account: ACCOUNT }))).toBe(false);
+});
+
 describe('a profile left behind by a level that was removed', () => {
     const leaving = () => ({ ...profile({ account: ACCOUNT }), gamedataId: 'level', leaving: true });
     const cloud = async (text: string) => {
