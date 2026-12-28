@@ -149,6 +149,9 @@ const TRX_STARTS_WITH: Readonly<Record<string, readonly unknown[]>> = {
  */
 const OF_THE_SCREEN: readonly string[] = ['aspect_mode', 'enable_vsync'];
 
+/** Settings that say one thing together: where one of them is the player's, all of them are. */
+const TOGETHER: readonly (readonly string[])[] = [['fog_start', 'fog_end']];
+
 /** What an earlier conversion had in a setting's place, before the converter knew the level's own program. */
 const STOOD_BEFORE: Readonly<Record<string, unknown>> = { lighting_contrast: 'low' };
 
@@ -220,18 +223,20 @@ export function withStartingSettings(text: string | null, starting: string, lang
     for (const key of OF_THE_SCREEN) {
         if (!(key in laid) && key in builders && key in current && sameSetting(builders[key], current[key])) delete current[key];
     }
-    const isPlayers = (key: string, value: unknown): boolean => {
+    const isPlayers = (key: string): boolean => {
         if (!(key in current)) return false;
         // Never fewer places to save in than there were: what is in them would be gone from the list.
-        if (key === 'maximum_save_slots' && Number(current[key]) > Number(value)) return true;
-        if (before !== null && key in before) return sameSetting(before[key], value) || !sameSetting(before[key], current[key]);
+        if (key === 'maximum_save_slots' && Number(current[key]) > Number(laid[key])) return true;
+        if (before !== null && key in before) return !sameSetting(before[key], current[key]);
         const own = TRX_STARTS_WITH[key];
         if (own !== undefined) return !own.some((start) => sameSetting(start, current[key]));
         // After earlier ones that are not known, it may be the player's.
         if (taken !== null && before === null) return true;
         return key in usual && !sameSetting(usual[key], current[key]);
     };
-    return JSON.stringify({ ...current, ...Object.fromEntries(Object.entries(laid).filter(([key, value]) => !isPlayers(key, value))) }, null, 2);
+    const kept = new Set(Object.keys(laid).filter(isPlayers));
+    for (const group of TOGETHER) if (group.some((key) => kept.has(key))) for (const key of group) kept.add(key);
+    return JSON.stringify({ ...current, ...Object.fromEntries(Object.entries(laid).filter(([key]) => !kept.has(key))) }, null, 2);
 }
 
 export interface StartSettings {

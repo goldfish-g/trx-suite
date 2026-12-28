@@ -252,6 +252,28 @@ describe('the settings a game came with', () => {
         }
     });
 
+    it('leave a view distance the player set alone, both ends of it (TRCustoms 3826)', () => {
+        const start = (fog: Record<string, number>, taken: Record<string, unknown> | null) => {
+            const fs = memoryFs({
+                [GAME]: JSON.stringify({ lighting_contrast: 'medium', fog_start: 20, fog_end: 100 }, null, 2),
+                [CFG]: JSON.stringify({ lighting_contrast: 'medium', ...fog }, null, 2),
+                ...(taken === null ? {} : { [`${STORAGE}/cfg/starting_settings.version`]: settingsVersion(JSON.stringify(taken, null, 2)) }),
+            });
+            prepare(fs);
+            const { fog_start, fog_end } = played(fs);
+            return [fog_start, fog_end];
+        };
+        // With a conversion from before, which knew the contrast alone, and without one.
+        for (const taken of [{ lighting_contrast: 'medium' }, null]) {
+            expect(start({ fog_start: 22, fog_end: 30 }, taken)).toEqual([20, 100]);
+            expect(start({ fog_start: 22, fog_end: 60 }, taken)).toEqual([22, 60]);
+            expect(start({ fog_start: 10, fog_end: 30 }, taken)).toEqual([10, 30]);
+            expect(start({ fog_start: 5, fog_end: 12 }, taken)).toEqual([5, 12]);
+        }
+        // And the other way round: a later conversion that knows better still gets through.
+        expect(start({ fog_start: 20, fog_end: 100 }, { lighting_contrast: 'medium', fog_start: 20, fog_end: 100 })).toEqual([20, 100]);
+    });
+
     it('leave a game without them, and a settings file that does not parse, as they were', () => {
         const without = memoryFs({});
         prepare(without);
