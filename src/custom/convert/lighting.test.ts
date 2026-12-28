@@ -110,7 +110,7 @@ describe('a brightness chosen before TRX had lighting models', () => {
 });
 
 describe('a level for the original program', () => {
-    /** What the players of a game start from, and the notes about its light. */
+    /** What the players of a game start from, and the notes about its light and view distance. */
     async function start(files: MappedFile[], game: 1 | 2 | 3 = 3) {
         const mod = 'custom-light';
         const { mapped } = processFiles(files, mod);
@@ -120,7 +120,7 @@ describe('a level for the original program', () => {
             const file = out.find((f) => f.path === `games/${mod}/${name}`);
             return file === undefined ? undefined : JSON.parse(decoder.decode(file.data));
         };
-        return { settings: read('starting_settings.json5'), enforced: read('gameflow.json5').enforced_config, notes: notes.filter((note) => /lighting/i.test(note)) };
+        return { settings: read('starting_settings.json5'), enforced: read('gameflow.json5').enforced_config, notes: notes.filter((note) => /lighting|as far as their builder/i.test(note)) };
     }
     const game = (data: Uint8Array): MappedFile[] => [
         { path: 'Game/tomb3.exe', data: executable('1.0.0.1') },
@@ -155,15 +155,55 @@ describe('a level for the original program', () => {
     it('starts with the contrast of TR2Main where the game comes with one that has a choice (TRCustoms 3926, 3508)', async () => {
         const library = (text: string): MappedFile => ({ path: 'Game/Engine/TR2Main.dll', data: encoder.encode(`MZ..${text}..`) });
         const { settings, enforced, notes } = await start([...game(TR2_LEVEL), library('LightingMode')], 2);
-        expect(settings).toEqual({ lighting_contrast: 'medium' });
+        expect(settings).toMatchObject({ lighting_contrast: 'medium' });
         expect(enforced?.lighting_contrast).toBeUndefined();
-        expect(notes).toHaveLength(1);
+        expect(notes).toHaveLength(2);
         // The builds before light as the original does (2996, 3214), and a file for the registry only counts once it is opened (3556).
         expect((await start([...game(TR2_LEVEL), library('WaterColor')], 2)).settings).toEqual({ lighting_contrast: 'low' });
         const registry = { path: 'Game/Engine/SETTINGS.reg', data: encoder.encode('"LightingMode"=dword:00000002') };
-        expect((await start([...game(TR2_LEVEL), library('LightingMode'), registry], 2)).settings).toEqual({ lighting_contrast: 'medium' });
+        expect((await start([...game(TR2_LEVEL), library('LightingMode'), registry], 2)).settings).toMatchObject({ lighting_contrast: 'medium' });
         const named = await start([...game(TR2_LEVEL), library('LightingMode'), { path: 'Game/cfg/TR2X.json5', data: json({ lighting_contrast: 'high' }) }], 2);
-        expect(named.settings).toEqual({ lighting_contrast: 'high' });
+        expect(named.settings).toMatchObject({ lighting_contrast: 'high' });
+    });
+
+    it('sees as far as TR2Main where the game comes with a newer one (TRCustoms 3826, 2959)', async () => {
+        const library = (text: string): MappedFile => ({ path: 'Game/TR2Main.dll', data: encoder.encode(`MZ..${text}..`) });
+        const newer = library('DrawDistance FogBegin FogEnd LightingMode');
+        const { settings, enforced, notes } = await start([...game(TR2_LEVEL), newer], 2);
+        expect(settings).toEqual({ lighting_contrast: 'medium', fog_start: 20, fog_end: 100 });
+        expect(enforced?.fog_end).toBeUndefined();
+        expect(notes).toHaveLength(2);
+        // The builds before know the names as well, but start as near as the original.
+        expect((await start([...game(TR2_LEVEL), library('DrawDistance FogBegin FogEnd')], 2)).settings).toEqual({ lighting_contrast: 'low' });
+        // What the game came with goes first.
+        const named = await start([...game(TR2_LEVEL), newer, { path: 'Game/cfg/TR2X.json5', data: json({ fog_start: 10, fog_end: 40 }) }], 2);
+        expect(named.settings).toEqual({ fog_start: 10, fog_end: 40, lighting_contrast: 'medium' });
+    });
+
+    it('sees as far as the builder asks players to, with any TR2Main (TRCustoms 3214, 3443, 3500, 3516)', async () => {
+        const library = (text: string): MappedFile => ({ path: 'Game/TR2Main.dll', data: encoder.encode(`MZ..${text}..`) });
+        const registry = (path: string, begin: string, end: string, wide = false): MappedFile => {
+            const text = `Windows Registry Editor Version 5.00\r\n\r\n[HKEY_CURRENT_USER\\Software\\Core Design\\Tomb Raider II\\Visual]\r\n"FogBegin"     = "${begin}"\r\n"FogEnd"       = "${end}" ; until where\r\n"UwFogEnd" = "9.0"\r\n`;
+            return { path, data: wide ? new Uint8Array(Uint16Array.from([0xfeff, ...[...text].map((c) => c.charCodeAt(0))]).buffer) : encoder.encode(text) };
+        };
+        const newer = async (...files: MappedFile[]) => (await start([...game(TR2_LEVEL), library('FogEnd LightingMode'), ...files], 2)).settings;
+        const older = async (...files: MappedFile[]) => (await start([...game(TR2_LEVEL), library('FogEnd'), ...files], 2)).settings;
+        const far = { fog_start: 20, fog_end: 100 };
+        for (const wide of [false, true]) {
+            // Less than TRX can show leaves TRX's own.
+            expect(await newer(registry('Game/apply for optimal experience.reg', '0.61803', '1.61803', wide))).toEqual({ lighting_contrast: 'medium' });
+            expect(await newer(registry('APPLY FIRST.reg', '1.00000', '6.00000', wide))).toEqual({ lighting_contrast: 'medium', ...far });
+            expect(await older(registry('OpenAndApplyBeforePlay.reg', '1.00000', '6.00000', wide))).toEqual({ lighting_contrast: 'low', ...far });
+        }
+        // Dark only from farther away, but never at a hard edge.
+        expect(await newer(registry('Game/RUN BEFORE GAME.REG', '4.0', '6.0'))).toEqual({ lighting_contrast: 'medium', fog_start: 80, fog_end: 100 });
+        expect(await newer(registry('Game/PC style.reg', '6.0', '9.0'), registry('Game/PSX style.reg', '6.0', '9.0'))).toEqual({ lighting_contrast: 'medium', fog_start: 80, fog_end: 100 });
+        // What comes with TR2Main and what takes a wish back say nothing about the builder (3280).
+        const classic = (folder: string) => registry(`Game/${folder}ViewFogClassic.reg`, '0.6', '1.0');
+        expect(await newer(classic('ExtraOptions/View/'))).toEqual({ lighting_contrast: 'medium', ...far });
+        expect(await older(registry('Game/Important Settings/ViewFogRecommended.reg', '1.0', '6.0'), classic('Important Settings/Undo/'))).toEqual({ lighting_contrast: 'low', ...far });
+        // Files that contradict each other leave the choice to the player (3009).
+        expect(await older(registry('Click to enable far view.reg', '1.0', '6.0'), classic(''))).toEqual({ lighting_contrast: 'low' });
     });
 
     it('starts as TRX does in Tomb Raider I, and in a Tomb Raider II game made with TRX', async () => {
