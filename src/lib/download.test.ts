@@ -1,5 +1,23 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { download } from './download';
+
+/** The storage of a device with room for so many parts of a download, and what it answers after that. */
+const storage = { parts: Infinity, refusal: new DOMException('', 'QuotaExceededError') };
+
+vi.mock('./db', () => ({
+    getDb: async () => ({
+        get: async () => undefined,
+        transaction: () => ({
+            objectStore: (name: string) => ({
+                put: async () => {
+                    if (name === 'partialParts' && storage.parts-- <= 0) throw storage.refusal;
+                },
+                delete: async () => {},
+            }),
+            done: Promise.resolve(),
+        }),
+    }),
+}));
 
 function bytes(count: number): Uint8Array<ArrayBuffer> {
     const out = new Uint8Array(count);
@@ -41,5 +59,56 @@ describe('download', () => {
         const blob = await download('/games/tr1.zip', { onRetry: () => {} });
         expect(fetch).toHaveBeenCalledTimes(2);
         expect(new Uint8Array(await blob.arrayBuffer())).toEqual(whole);
+    });
+});
+
+describe('a download on a device without room', () => {
+    const MB = 1024 * 1024;
+    const whole = bytes(20 * MB);
+    const streamed = (from: number) =>
+        new ReadableStream<Uint8Array>({
+            start(controller) {
+                for (let at = from; at < whole.length; at += MB) controller.enqueue(whole.slice(at, at + MB));
+                controller.close();
+            },
+        });
+    /** As the app's server answers: a range past the end gets the whole file. */
+    const fetch = vi.fn(async (_url: string, init?: RequestInit) => {
+        const from = Number(/\d+/.exec(new Headers(init?.headers).get('Range') ?? '')?.[0] ?? 0);
+        if (from === 0 || from >= whole.length) return new Response(streamed(0), { headers: { 'Content-Length': String(whole.length) } });
+        return new Response(streamed(from), { status: 206, headers: { 'Content-Range': `bytes ${from}-${whole.length - 1}/${whole.length}` } });
+    });
+    const options = { resumeKey: 'cache:engine', expectedSize: whole.length };
+
+    beforeEach(() => {
+        fetch.mockClear();
+        vi.stubGlobal('fetch', fetch);
+        vi.stubGlobal('IDBKeyRange', { bound: () => null });
+        vi.spyOn(console, 'warn').mockImplementation(() => {});
+        Object.assign(storage, { parts: 1, refusal: new DOMException('', 'QuotaExceededError') });
+    });
+
+    afterEach(() => {
+        storage.parts = Infinity;
+        vi.restoreAllMocks();
+    });
+
+    it('goes on in memory, in one request, for a file to use now', async () => {
+        const onRetry = vi.fn();
+        const blob = await download('/engines/1.13/TRX.wasm', { ...options, onRetry });
+        expect(blob.size).toBe(whole.length);
+        expect(fetch).toHaveBeenCalledTimes(1);
+        expect(onRetry).not.toHaveBeenCalled();
+    });
+
+    it('ends for a game, which has to be kept', async () => {
+        await expect(download('/games/tr1.zip', { ...options, needsRoom: true })).rejects.toMatchObject({ name: 'QuotaExceededError' });
+    });
+
+    it('does not begin again once every byte has arrived, whatever kept the last from being stored', async () => {
+        Object.assign(storage, { parts: 2, refusal: new DOMException('Internal error.', 'UnknownError') });
+        const blob = await download('/engines/1.13/TRX.wasm', options);
+        expect(blob.size).toBe(whole.length);
+        expect(fetch).toHaveBeenCalledTimes(1);
     });
 });

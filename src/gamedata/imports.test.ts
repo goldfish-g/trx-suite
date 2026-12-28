@@ -149,6 +149,17 @@ it('finds the profiles of the same level again', async () => {
     expect(stores.profiles!.get('old')).toMatchObject({ gamedataId: id });
 });
 
+it('lets the cloud know while the browser still waits for the player to say whether it may keep the files', async () => {
+    vi.stubGlobal('navigator', { storage: { persist: () => new Promise(() => {}) } });
+    vi.stubGlobal('fetch', async () => new Response(tar('a.phd', 'a level')));
+    const { onCloudSyncRequest } = await import('../lib/changes');
+    const asked = vi.fn();
+    onCloudSyncRequest(asked);
+    await install();
+    await settled();
+    expect(asked).toHaveBeenCalled();
+});
+
 it('does without a film the server lacks, but not without a level', async () => {
     const lacks = (names: string[]) => async (url: string) =>
         !url.startsWith('/api/original/') ? new Response(tar('a.tr2', 'a level')) : names.some((name) => url.endsWith(name)) ? new Response('', { status: 404 }) : new Response('the file');

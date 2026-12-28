@@ -1,13 +1,18 @@
 import { useStorageFull } from '../lib/mend';
 
-export const STORAGE_FULL = 'Storage is full. Waiting for room.';
+/** What to tell the player for as long as the device is too full to open the library, or null. */
+export function useStorageFullNote(): string | null {
+    const { full, restart } = useStorageFull();
+    if (!full) return null;
+    return restart ? 'Storage is full. Make room, then restart your browser.' : 'Storage is full. Waiting for room.';
+}
 
-/** One line over the menu for as long as the device is too full to open the library. */
+/** The same as one line over the menu. */
 export function StorageFull() {
-    const full = useStorageFull((storage) => storage.full);
+    const note = useStorageFullNote();
     return (
         <div className="storage-full" role="status">
-            {full && <p className="play__note play__note--error">{STORAGE_FULL}</p>}
+            {note !== null && <p className="play__note play__note--error">{note}</p>}
         </div>
     );
 }
