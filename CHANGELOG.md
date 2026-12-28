@@ -15,7 +15,7 @@ players rely on.
 - Four custom levels show Lara in the clothes their builder played them in, such as
   the bomber jacket in The Celtic Valley.
 - Old levels that begin with a scene Lara plays show the whole scene, such as the
-  dinner in Winston in Trouble AGAIN.
+  dinner in Winston in Trouble (Again).
 - Lara changes her look during a level where its builder made her do it, such as at
   the wardrobe in Lara Croft Returns Remake.
 - Old Tomb Raider II levels show as far as their builder saw them, such as the
@@ -26,8 +26,8 @@ players rely on.
 - The account page says when the cloud refused a save, and why.
 - In Firefox, profiles and saves from another device appear right after a download.
 - Smaller repairs: a press exactly on a key symbol was lost, some levels wrote
-  program messages on the picture, and a device that was still full after a restart
-  of the browser showed an internal error.
+  program messages on the picture, a nearly full device downloaded a new engine over
+  and over, and a full one showed an internal error after a restart of the browser.
 
 ## 1.2 (2026-12-27)
 
