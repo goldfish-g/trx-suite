@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { installInput, KEY_LABELS, KEYS, padStyleOf, useInputDevice } from './controller';
 import { stepScore } from './spatial';
 
@@ -83,5 +83,60 @@ describe('the device in hand', () => {
         expect(useInputDevice.getState().device).toBe('mouse');
         vi.useRealTimers();
         vi.unstubAllGlobals();
+    });
+});
+
+describe('a click on a prompt', () => {
+    class FakeElement {
+        isContentEditable = false;
+        blurred = false;
+        inside: string[];
+        constructor(...inside: string[]) {
+            this.inside = inside;
+        }
+        closest(selector: string) {
+            return selector.split(', ').some((part) => this.inside.includes(part)) ? this : null;
+        }
+        blur() {
+            this.blurred = true;
+        }
+    }
+    class FakeField extends FakeElement {
+        type = 'text';
+    }
+    const PROMPT = 'button[tabindex="-1"]';
+
+    /** Presses the mouse on an element and returns whether that leaves the focus alone. */
+    async function pressOn(target: FakeElement, focused: FakeElement = new FakeElement()): Promise<boolean> {
+        vi.resetModules();
+        const page = new EventTarget();
+        vi.stubGlobal('window', page);
+        vi.stubGlobal('document', { documentElement: { dataset: {} }, activeElement: focused });
+        vi.stubGlobal('navigator', { getGamepads: () => [] });
+        for (const name of ['Element', 'HTMLElement']) vi.stubGlobal(name, FakeElement);
+        for (const name of ['HTMLInputElement', 'HTMLTextAreaElement', 'HTMLSelectElement']) vi.stubGlobal(name, FakeField);
+        (await import('./controller')).installInput();
+        const event = Object.defineProperty(new Event('mousedown', { cancelable: true }), 'target', { value: target });
+        page.dispatchEvent(event);
+        return event.defaultPrevented;
+    }
+
+    afterEach(() => void vi.unstubAllGlobals());
+
+    it('leaves the focus where it was, so that Enter does what the screen says', async () => {
+        const level = new FakeElement();
+        expect(await pressOn(new FakeElement(PROMPT), level)).toBe(true);
+        expect(level.blurred).toBe(false);
+    });
+
+    it('leaves other buttons and the prompts of a row alone', async () => {
+        expect(await pressOn(new FakeElement())).toBe(false);
+        expect(await pressOn(new FakeElement(PROMPT, '[data-scope]'))).toBe(false);
+    });
+
+    it('takes the focus from a text field, whose keyboard would stay up on a phone', async () => {
+        const field = new FakeField();
+        expect(await pressOn(new FakeElement(PROMPT), field)).toBe(true);
+        expect(field.blurred).toBe(true);
     });
 });
