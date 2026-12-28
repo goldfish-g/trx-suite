@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Face, Item, Level, Mesh, MoveableDef, ObjectTexture, Room } from '../../../shared/level/types.ts';
 import { ROOM_LIGHT_PULSE, ROOM_WATER } from '../../../shared/level/types.ts';
 import { buildScene, CLOUD_LENGTH } from './geometry';
+import { tr4Horizon } from './horizons';
 
 const corners = [{ u: 0, v: 0 }, { u: 64, v: 0 }, { u: 64, v: 64 }, { u: 0, v: 64 }];
 const texture = (tile: number): ObjectTexture => ({ attributes: 0, tile, uv: corners });
@@ -108,7 +109,7 @@ describe('a sky', () => {
 });
 
 describe('TR4’s clouds', () => {
-    const horizon = { tint: [0.5, 1, 1.5], drift: 16 } as const;
+    const horizon = { tint: [0.5, 1, 1.5], drift: 16, glows: false, haze: null } as const;
     const dome = mesh([[0, 0, 0], [900, 0, 0], [0, 0, 900]], [], [face([0, 1, 2])]);
 
     it('are a sheet of their own that looks the same after one picture of them', () => {
@@ -126,5 +127,35 @@ describe('TR4’s clouds', () => {
     it('are only there where the level’s script has them', () => {
         expect(buildScene(level({ engine: 4, meshes: [dome], moveables: onlyMesh(459) }), null).clouds).toBeNull();
         expect(buildScene(level({ engine: 3, meshes: [dome], moveables: onlyMesh(355) })).clouds).toBeNull();
+    });
+});
+
+describe('the edge of TR4’s skybox', () => {
+    // A ring at its foot, and above it one the file marks.
+    const points = [[-900, -1000, 0], [900, -1000, 0], [900, -500, 0], [-900, -500, 0], [900, 0, 0], [-900, 0, 0]];
+    const box = mesh(points, [face([3, 2, 4, 5]), { ...face([0, 1, 2, 3]), effects: 1 }], []);
+    const sky = (file: string) => buildScene(level({ engine: 4, meshes: [box], moveables: onlyMesh(459) }), tr4Horizon(file)).sky!;
+    /** The corners of the faces that lay a colour over the others: how high, how strong, and the colour. */
+    const veils = (file: string) => {
+        const { indices, veilStart, positions, uvs, shades } = sky(file);
+        return [...new Set(indices.slice(veilStart))].sort((a, b) => a - b).map((i) => [positions[i * 3 + 1]! * 1024 + 0, uvs[i * 2], [...shades.slice(i * 3, i * 3 + 3)]]);
+    };
+
+    it('fades the clouds into black', () => {
+        const black = [0, 0, 0];
+        expect(veils('bikebit.tr4')).toEqual([[1000, 0, black], [1000, 0, black], [500, 1, black], [500, 1, black]]);
+        const { additiveStart, veilStart } = sky('bikebit.tr4');
+        expect([additiveStart, veilStart]).toEqual([6, 6]);
+    });
+
+    it('glows over Alexandria', () => {
+        expect(veils('alexhub.tr4')).toEqual([]);
+        const { additiveStart, veilStart } = sky('alexhub.tr4');
+        expect([additiveStart, veilStart]).toEqual([6, 12]);
+    });
+
+    it('stands in a haze in the desert', () => {
+        const sand = [0xe2, 0x97, 0x76].map((part) => expect.closeTo(part / 255, 5));
+        expect(veils('jeepchas.tr4').slice(4, 8)).toEqual([[500, 0, sand], [500, 0, sand], [0, 1, sand], [0, 1, sand]]);
     });
 });
