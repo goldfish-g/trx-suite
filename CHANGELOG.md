@@ -14,6 +14,8 @@ players rely on.
   and turning the phone no longer squeezes the picture behind the ring.
 - Four custom levels show Lara in the clothes their builder played them in, such as
   the bomber jacket in The Celtic Valley.
+- Old levels that begin with a scene Lara plays show the whole scene, such as the
+  dinner in Winston in Trouble AGAIN.
 - Lara changes her look during a level where its builder made her do it, such as at
   the wardrobe in Lara Croft Returns Remake.
 - Old Tomb Raider II levels show as far as their builder saw them, such as the
