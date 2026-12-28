@@ -22,6 +22,15 @@ menu, store sign-in and offline support.
   the approach of Evgeny Popov's [TRN](https://github.com/Popov72/TRN2)
   viewer; TR4 levels get their sky (horizon and tinted clouds) as their
   script sets it.
+- **The levels live** (`src/flyby/clock.ts`, `build/live.ts`, `weather.ts`):
+  the textures a level lists as moving take each other's place, TR4's
+  waterfalls slide and its clouds drift, water wavers, rises and shimmers,
+  lamps flicker and pulse, and it rains or snows under the open sky where
+  the game does, each at the speed and strength of the original program.
+  The files say what moves; the graphics card moves it, so the processor
+  only hands it the time. Somebody who asks for less motion gets the level
+  standing still. What stands in the rooms has the light of its corners and the
+  one it was placed in put together as each game does (`build/light.ts`).
 - **The flybys are planned to show each level off** (`src/flyby/route/plan.ts`):
   long, slow tours over the places Lara can reach (`reach.ts`: a flood from
   her start and every trigger she sets off, by walking, climbing, ladders,
@@ -216,7 +225,8 @@ and the app installs as "TEN test".
 ### Previews while developing
 
 - `/dev/flyby.html?level=<url>&seed=1&route=0&t=5` shows a level's flyby,
-  held at a moment of a route when `route` and `t` are given.
+  held at a moment of a route when `route` and `t` are given, with
+  `weather=rain` or `snow` in that weather.
 - `/dev/flybysheet.html?level=<url>&routes=<url of a JSON route list>` lays
   out every route of a level as a strip of frames, each with the planner's
   verdict on its view; without `routes` it plans them (`attempts=60`).

@@ -4,7 +4,7 @@
 
 import { buildScene, sceneTransferables, type LevelScene } from './build/geometry';
 import { parseLevel } from '../../shared/level/parse.ts';
-import { tr4Horizon } from './build/horizons';
+import { tr4Horizon, tr4Slide } from './build/horizons';
 import { planRoutes } from './route/plan';
 import type { CameraRoute } from './route/route';
 
@@ -56,7 +56,7 @@ export async function prepareLevel(bytes: Uint8Array, fileName: string, seed?: n
         planned !== undefined && planned !== null && planned.length > 0
             ? planned
             : planRoutes(level, { random: seed === undefined ? Math.random : seeded(seed), attempts, sky, budget: BUDGET_ON_THE_SPOT }).routes.map((r) => r.route);
-    return { scene: buildScene(level, horizon), routes };
+    return { scene: buildScene(level, horizon, level.engine === 4 ? tr4Slide(fileName) : 0, fileName), routes };
 }
 
 export function preparedTransferables(prepared: PreparedLevel): ArrayBuffer[] {

@@ -53,7 +53,10 @@ export interface RoomStatic {
     z: number;
     /** 0..65535 for a full turn about the vertical axis. */
     rotation: number;
+    /** The light it is placed in, which goes together with its corners' own (src/flyby/build/light.ts). */
     shade: Shade;
+    /** TR2: how much darker it is, in the file's steps, when its room's changing light is at its end; below 0 brighter. */
+    dims: number;
     objectId: number;
 }
 
@@ -77,9 +80,18 @@ export interface Room {
     /** The room this one turns into when the level flips, or -1. */
     alternateRoom: number;
     flags: number;
+    /** TR2: how the room's light moves (ROOM_LIGHT_*). */
+    lightMode: number;
+    /** TR3 and TR4: which of the engine's strengths of waves and shimmer the room's water has. */
+    waterScheme: number;
 }
 
 export const ROOM_WATER = 0x1;
+/** The room is open to the wind, and so to rain and snow. */
+export const ROOM_OPEN = 0x20;
+
+export const ROOM_LIGHT_FLICKER = 1;
+export const ROOM_LIGHT_PULSE = 2;
 
 export interface MeshVertex {
     x: number;
@@ -107,6 +119,18 @@ export interface ObjectTexture {
     uv: { u: number; v: number }[];
 }
 
+/** A picture that always faces the camera: a flame, a splash, a puff of smoke. */
+export interface Sprite {
+    tile: number;
+    /** Its rectangle on the tile, in texels; right and bottom are the first ones outside. */
+    left: number;
+    top: number;
+    right: number;
+    bottom: number;
+    /** TR1–3: how far it reaches from its place to the left, up, to the right and down, in file units. */
+    reach: readonly [number, number, number, number];
+}
+
 export interface StaticDef {
     mesh: number;
     flags: number;
@@ -130,8 +154,13 @@ export interface Item {
     y: number;
     z: number;
     angle: number;
+    /** The light it is placed in, as RoomStatic has it, or null if the room lights it. */
     shade: Shade | null;
+    /** As RoomStatic has it. */
+    dims: number;
     flags: number;
+    /** TR4: the number its builder gave it, which each kind of object reads in its own way; 0 in the other games. */
+    code: number;
 }
 
 /** A TR4 flyby camera: one point of a scripted camera path. */
@@ -166,6 +195,13 @@ export interface Level {
     moveables: Map<number, MoveableDef>;
     statics: Map<number, StaticDef>;
     objectTextures: ObjectTexture[];
+    /** Runs of textures that take each other's place in turn: water, lava, screens. */
+    animatedTextures: number[][];
+    /** TR4: how many of those runs, from the first, slide instead where the level's script says so. */
+    slidingRuns: number;
+    sprites: Sprite[];
+    /** Which sprites an object that is one has, one after another, by its number. */
+    spriteRuns: Map<number, { first: number; count: number }>;
     items: Item[];
     flybyCameras: FlybyCamera[];
     /** Floor data: what each square does (slopes, portals, triggers, climbable walls), indexed by Sector.floorData. */
