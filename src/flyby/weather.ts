@@ -77,6 +77,37 @@ export class OpenAir {
     }
 }
 
+/** A breeze that changes a little with every frame: how far it carries things in one, in file units. */
+export class Wind {
+    x = 0;
+    z = 0;
+    private readonly random: () => number;
+    private strength = 0;
+    private turn = 2048;
+    private aim = 2048;
+
+    constructor(random: () => number = Math.random) {
+        this.random = random;
+    }
+
+    private below(n: number): number {
+        return Math.floor(this.random() * n);
+    }
+
+    step(): void {
+        this.strength += this.below(8) - 3;
+        if (this.strength <= -2) this.strength++;
+        else if (this.strength >= 9) this.strength--;
+        this.aim = (this.aim + (this.below(64) - 32) * 2) & 0x1ffe;
+        if (this.aim < 1024) this.aim += (1024 - this.aim) * 2;
+        else if (this.aim > 3072) this.aim -= (this.aim - 3072) * 2;
+        this.turn += (this.aim - this.turn) / 8;
+        const angle = (this.turn / 8192) * Math.PI * 2;
+        this.x = Math.trunc(this.strength * Math.sin(angle));
+        this.z = Math.trunc(this.strength * Math.cos(angle));
+    }
+}
+
 export const MOST_DROPS = 256;
 const NEW_A_FRAME = 16;
 const REACH = 4096;
@@ -111,16 +142,13 @@ export class Weather {
     private readonly random: () => number;
     /** Life 0 marks a free place. */
     private readonly drops = new Float32Array(MOST_DROPS * N.Size);
-    private wind = 0;
-    private windTurn = 2048;
-    private windAim = 2048;
-    private windX = 0;
-    private windZ = 0;
+    readonly wind: Wind;
 
     constructor(kind: WeatherKind, air: OpenAir, random: () => number = Math.random) {
         this.kind = kind;
         this.air = air;
         this.random = random;
+        this.wind = new Wind(random);
     }
 
     /** Takes everything away, for a camera that starts somewhere else. */
@@ -134,7 +162,7 @@ export class Weather {
 
     /** One frame on, around a camera at this place (file units); one that looks up has it start a square higher. */
     step(x: number, y: number, z: number, up: boolean): void {
-        this.blow();
+        this.wind.step();
         let started = 0;
         for (let i = 0; i < MOST_DROPS; i++) {
             const at = i * N.Size;
@@ -150,20 +178,6 @@ export class Weather {
             if (this.kind === 'rain') this.fall(at, x, z);
             else this.drift(at, x, y, z);
         }
-    }
-
-    /** A breeze that changes a little with every frame. */
-    private blow(): void {
-        this.wind += this.below(8) - 3;
-        if (this.wind <= -2) this.wind++;
-        else if (this.wind >= 9) this.wind--;
-        this.windAim = (this.windAim + (this.below(64) - 32) * 2) & 0x1ffe;
-        if (this.windAim < 1024) this.windAim += (1024 - this.windAim) * 2;
-        else if (this.windAim > 3072) this.windAim -= (this.windAim - 3072) * 2;
-        this.windTurn += (this.windAim - this.windTurn) / 8;
-        const angle = (this.windTurn / 8192) * Math.PI * 2;
-        this.windX = Math.trunc(this.wind * Math.sin(angle));
-        this.windZ = Math.trunc(this.wind * Math.cos(angle));
     }
 
     /** Starts one in this place, unless the spot it would start at has a roof. */
@@ -189,9 +203,9 @@ export class Weather {
             d[at + N.Life] = 0;
             return;
         }
-        d[at + N.X]! += d[at + N.VX]! + 4 * this.windX;
+        d[at + N.X]! += d[at + N.VX]! + 4 * this.wind.x;
         d[at + N.Y]! += d[at + N.VY]! * 8;
-        d[at + N.Z]! += d[at + N.VZ]! + 4 * this.windZ;
+        d[at + N.Z]! += d[at + N.VZ]! + 4 * this.wind.z;
         for (const v of [N.VX, N.VZ]) {
             const change = this.below(4);
             if (change !== 3) d[at + v] = Math.max(-4, Math.min(4, d[at + v]! + change - 1));
@@ -222,8 +236,8 @@ export class Weather {
         }
         const near = Math.hypot(d[at + N.X]! - cx, d[at + N.Y]! - cy, d[at + N.Z]! - cz) < TOO_NEAR;
         if (near || this.far(at, cx, cz)) d[at + N.Life] = Math.min(d[at + N.Life]!, 16);
-        d[at + N.VX]! += Math.sign(this.windX * 2 - d[at + N.VX]!);
-        d[at + N.VZ]! += Math.sign(this.windZ * 2 - d[at + N.VZ]!);
+        d[at + N.VX]! += Math.sign(this.wind.x * 2 - d[at + N.VX]!);
+        d[at + N.VZ]! += Math.sign(this.wind.z * 2 - d[at + N.VZ]!);
         d[at + N.Life]! -= 2;
         if ((d[at + N.VY]! & 7) !== 7) d[at + N.VY]!++;
     }
@@ -245,9 +259,9 @@ export class Weather {
             drop.y = d[at + N.OldY]! + (d[at + N.Y]! - d[at + N.OldY]!) * part;
             drop.z = d[at + N.OldZ]! + (d[at + N.Z]! - d[at + N.OldZ]!) * part;
             if (this.kind === 'rain') {
-                drop.dx = -4 * this.windX;
+                drop.dx = -4 * this.wind.x;
                 drop.dy = -8 * d[at + N.VY]!;
-                drop.dz = -4 * this.windZ;
+                drop.dz = -4 * this.wind.z;
             } else {
                 // A flake comes up over its first seven frames, and goes out over its last nine.
                 const young = d[at + N.VY]! & 7;

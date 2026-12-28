@@ -4,13 +4,15 @@
 // dark. What moves in the level (build/live.ts) the vertex shader moves.
 
 import * as THREE from 'three';
-import { CLOUD_LENGTH, UNIT, WATER_TINT, type SceneChunk } from './build/geometry';
+import { CLOUD_LENGTH, UNIT, WATER_TINT, type LevelScene, type SceneChunk } from './build/geometry';
 import { isAlive, MOST_LAMPS, SLIDE_PERIODS, TABLE_WIDTH } from './build/live';
 import { FRAMES_PER_SECOND, LampClock, roomFlicker, roomPulse, slideOffset, textureStep, waverPixels, waveTurn } from './clock';
 import type { PreparedLevel, RouteData } from './prepare';
 import { CameraAim, createPlayer, type RoutePlayer } from './route/player';
+import { SparkMesh, type Surroundings } from './SparkMesh';
+import { Fires, MOST_SHARED_FIRES, MOST_SPARKS, SHARED_SPARKS, type FireLight, type Quad } from './sparks';
 import { RoomCuller } from './visibility';
-import { OpenAir, Weather, type WeatherKind } from './weather';
+import { OpenAir, Weather, Wind, type WeatherKind } from './weather';
 import { WeatherMesh } from './WeatherMesh';
 
 const VERTEX = /* glsl */ `
@@ -32,8 +34,12 @@ uniform vec2 uWaver; // how far water distorts a room, of the screen
 uniform vec3 uWaterTint;
 uniform float uBrightest;
 uniform vec2 uRoomLight; // flickering, pulsing
-uniform vec4 uLamps[${MOST_LAMPS}]; // place and reach
-uniform vec3 uLampColours[${MOST_LAMPS}];
+#if LAMPS > 0
+in vec4 lamp; // the lamps that light it, the strongest first, counted from 1
+in vec4 share; // how much of their light falls on it
+uniform vec4 uLamps[LAMPS]; // place and reach
+uniform vec3 uLampColours[LAMPS];
+#endif
 const float WHOLE_TURN = 6.2831853;
 #endif
 
@@ -65,10 +71,15 @@ void main() {
     if ((lit & 1) != 0) {
         float strength = float(lit >> 2);
         light -= (strength - 16.0) / 8.0 * ((lit & 2) == 0 ? uRoomLight.x : uRoomLight.y);
-    } else if (lit != 0) {
-        int lamp = (lit >> 1) - 1;
-        light += max(0.0, 1.0 - distance(position, uLamps[lamp].xyz) / uLamps[lamp].w) * uLampColours[lamp];
     }
+#if LAMPS > 0
+    vec3 lamps = vec3(0.0);
+    for (int i = 0; i < 4 && lamp[i] > 0.0; i++) {
+        vec4 from = uLamps[int(lamp[i]) - 1];
+        lamps += max(0.0, 1.0 - distance(position, from.xyz) / from.w) * share[i] * uLampColours[int(lamp[i]) - 1];
+    }
+    light += min(lamps, vec3(1.0)) * uBrightest;
+#endif
     if (light != vec3(0.0)) {
         vec3 tint = (flags & 8) != 0 ? uWaterTint : vec3(1.0);
         vShade = clamp(shade + light * tint, vec3(0.0), max(shade, uBrightest * tint));
@@ -125,6 +136,9 @@ const FADE_SECONDS = 1.4;
 const BASE_FOV = 78; // horizontal, degrees
 const WATERFALL_SLIDE = -7; // texels a frame, TR4's waterfall objects
 const WEATHER_BEFORE = 90; // frames of rain or snow before the camera arrives
+const LAMP_SIZES = [0, 4, 16, MOST_LAMPS]; // how many lamps a level's shaders are ready for
+const MOST_PICTURES = 4096; // of TR1's and TR2's flames and splashes at once
+const FIRE_BEFORE = 110; // and of fires and smoke: as long as the longest puff lasts
 
 function chunkGeometry(chunk: SceneChunk): THREE.BufferGeometry {
     const geometry = new THREE.BufferGeometry();
@@ -133,6 +147,11 @@ function chunkGeometry(chunk: SceneChunk): THREE.BufferGeometry {
     geometry.setAttribute('shade', new THREE.BufferAttribute(chunk.shades, 3));
     geometry.setAttribute('turn', new THREE.BufferAttribute(chunk.turns, 4));
     geometry.setAttribute('wave', new THREE.BufferAttribute(chunk.waves, 4));
+    if (chunk.lights !== null) {
+        const lights = new THREE.InterleavedBuffer(chunk.lights, 8);
+        geometry.setAttribute('lamp', new THREE.InterleavedBufferAttribute(lights, 4, 0));
+        geometry.setAttribute('share', new THREE.InterleavedBufferAttribute(lights, 4, 4, true));
+    }
     geometry.setIndex(new THREE.BufferAttribute(chunk.indices, 1));
     geometry.addGroup(0, chunk.additiveStart, 0);
     geometry.addGroup(chunk.additiveStart, chunk.veilStart - chunk.additiveStart, 1);
@@ -142,7 +161,7 @@ function chunkGeometry(chunk: SceneChunk): THREE.BufferGeometry {
 }
 
 /** The things that move, as the shaders take them; one set for all of a level's materials. */
-function liveUniforms(engine: number, corners: THREE.DataTexture) {
+function liveUniforms(engine: number, corners: THREE.DataTexture, lamps: number) {
     return {
         uCorners: { value: corners },
         uStep: { value: 0 },
@@ -153,8 +172,30 @@ function liveUniforms(engine: number, corners: THREE.DataTexture) {
         uBrightest: { value: engine === 3 ? 1 : 2 },
         uRoomLight: { value: new THREE.Vector2() },
         // Flat lists: three.js packs lists of vectors anew for every material and frame.
-        uLamps: { value: new Float32Array(MOST_LAMPS * 4).fill(1) },
-        uLampColours: { value: new Float32Array(MOST_LAMPS * 3) },
+        uLamps: { value: new Float32Array(lamps * 4).fill(1) },
+        uLampColours: { value: new Float32Array(lamps * 3) },
+    };
+}
+
+/** One of the level's lamps: it changes by a clock of its own, or is the light of a fire. */
+interface Lit {
+    room: number;
+    clock: LampClock | null;
+    fire: FireLight | null;
+}
+
+/** What a level's fires need for drawing: TR1 and TR2 cut pictures out, TR3 and TR4 add light and take it away. */
+function sparkMeshes({ engine, fires }: LevelScene, around: Surroundings): Record<Quad['way'], SparkMesh | null> {
+    const { emitters, splashes } = fires!;
+    if (engine <= 2) {
+        const most = emitters.reduce((sum, { kind }) => sum + (kind === 'splash' ? splashes.length : 1), 0);
+        return { solid: new SparkMesh('solid', Math.min(most, MOST_PICTURES), around), glow: null, dark: null };
+    }
+    const shared = emitters.filter(({ kind }) => kind === 'fire' || kind === 'jet').length;
+    return {
+        solid: null,
+        glow: new SparkMesh('glow', MOST_SPARKS + Math.min(shared, MOST_SHARED_FIRES) * SHARED_SPARKS, around),
+        dark: emitters.some(({ kind }) => kind === 'black') ? new SparkMesh('dark', MOST_SPARKS, around) : null,
     };
 }
 
@@ -200,11 +241,12 @@ export class FlybyLayer {
     private readonly waver = { value: new THREE.Vector2() };
     /** How long the level has been moving, in the games' frames. */
     private frames = 0;
-    private readonly lamps: { room: number; clock: LampClock }[];
+    private readonly lamps: Lit[];
     /** The rooms water distorts, drawn once more as they are, behind themselves, where the distortion opens cracks. */
     private readonly backings = new Map<number, THREE.Mesh>();
     private readonly weather: { falling: Weather; drawn: WeatherMesh } | null = null;
-    /** The camera is somewhere new, where it has rained all along. */
+    private readonly burning: { fires: Fires; drawn: Record<Quad['way'], SparkMesh | null>; wind: Wind } | null = null;
+    /** The camera is somewhere new, where it has rained and burned all along. */
     private arrived = true;
 
     constructor(prepared: PreparedLevel, options: FlybyOptions) {
@@ -217,10 +259,14 @@ export class FlybyLayer {
         this.slide = scene.slide;
         this.corners = new THREE.DataTexture(scene.corners as Float32Array<ArrayBuffer>, TABLE_WIDTH, scene.corners.length / 4 / TABLE_WIDTH, THREE.RGBAFormat, THREE.FloatType);
         this.corners.needsUpdate = true;
-        this.moving = liveUniforms(scene.engine, this.corners);
-        this.lamps = scene.lamps.map((lamp, i) => {
+        // One of a few sizes, so that levels share their shaders.
+        const mostLamps = LAMP_SIZES.find((size) => size >= scene.lamps.length) ?? MOST_LAMPS;
+        this.moving = liveUniforms(scene.engine, this.corners, mostLamps);
+        const fires = scene.fires === null || options.reducedMotion ? null : new Fires(scene.engine, scene.fires);
+        this.lamps = scene.lamps.map((lamp, i): Lit => {
             this.moving.uLamps.value.set([lamp.x * UNIT, -lamp.y * UNIT, -lamp.z * UNIT], i * 4);
-            return { room: lamp.room, clock: new LampClock(lamp.kind, Math.random) };
+            if (lamp.kind === 'fire') return { room: lamp.room, clock: null, fire: fires?.lights[lamp.emitter!] ?? null };
+            return { room: lamp.room, clock: new LampClock(lamp.kind, Math.random), fire: null };
         });
 
         this.texture = new THREE.DataArrayTexture(scene.tiles as Uint8Array<ArrayBuffer>, 256, 256, scene.tileCount);
@@ -236,7 +282,7 @@ export class FlybyLayer {
         const makeMaterial = (additive: boolean, fog: boolean, alive = false, backing = false) => {
             const material = new THREE.ShaderMaterial({
                 glslVersion: THREE.GLSL3,
-                defines: alive ? { ALIVE: '' } : {},
+                defines: alive ? { ALIVE: '', LAMPS: mostLamps } : {},
                 vertexShader: VERTEX,
                 fragmentShader: FRAGMENT,
                 uniforms: {
@@ -320,6 +366,12 @@ export class FlybyLayer {
             this.weather = { falling, drawn: new WeatherMesh(falling, this.fade) };
             this.scene.add(this.weather.drawn.mesh);
         }
+        if (fires !== null) {
+            const { uFogNear, uFogFar, uFogColor } = roomMaterials[0]!.uniforms;
+            const around = { tiles: this.texture, fade: this.fade, fogColour: uFogColor!.value, fogNear: uFogNear!.value, fogFar: uFogFar!.value };
+            this.burning = { fires, drawn: sparkMeshes(scene, around), wind: this.weather?.falling.wind ?? new Wind() };
+            for (const drawn of Object.values(this.burning.drawn)) if (drawn !== null) this.scene.add(drawn.mesh);
+        }
         bounds.getCenter(this.orbitCentre);
         if (options.reducedMotion) this.standStill();
         this.nextRoute();
@@ -331,6 +383,7 @@ export class FlybyLayer {
         for (const mesh of this.roomMeshes.values()) mesh.material = this.stillMaterials;
         for (const mesh of this.backings.values()) mesh.visible = false;
         if (this.weather !== null) this.weather.drawn.mesh.visible = false;
+        for (const drawn of Object.values(this.burning?.drawn ?? {})) if (drawn !== null) drawn.mesh.visible = false;
     }
 
     /** Holds the camera at a moment of a route, for previews and screenshots. */
@@ -444,14 +497,42 @@ export class FlybyLayer {
             moving.uRoomLight.value.x = roomFlicker(Math.random);
             this.lamps.forEach(({ room, clock }, i) => {
                 // A lamp comes on when the camera first sees its room, as it does for Lara walking in.
-                if (this.roomMeshes.get(room)?.visible !== true) return;
+                if (clock === null || this.roomMeshes.get(room)?.visible !== true) return;
                 clock.step();
                 const { r, g, b, reach } = clock.light;
                 moving.uLamps.value[i * 4 + 3] = reach * UNIT;
                 moving.uLampColours.value.set([r, g, b], i * 3);
             });
         }
-        if (this.weather !== null) this.fall(this.weather, Math.floor(this.frames) - before);
+        const frames = Math.floor(this.frames) - before;
+        if (this.weather !== null) this.fall(this.weather, frames);
+        if (this.burning !== null) this.burn(this.burning, frames);
+        this.arrived = false;
+    }
+
+    /** Lets the fires burn and the smoke rise for this many frames more. */
+    private burn({ fires, drawn, wind }: NonNullable<FlybyLayer['burning']>, frames: number): void {
+        if (this.arrived) {
+            fires.clear();
+            frames = FIRE_BEFORE;
+        }
+        const { x, z } = this.camera.position;
+        for (let i = 0; i < frames; i++) {
+            // Rain moves the wind on by itself.
+            if (this.weather === null) wind.step();
+            fires.step(x / UNIT, -z / UNIT, wind);
+        }
+        if (frames > 0) {
+            this.lamps.forEach(({ fire }, i) => {
+                if (fire === null) return;
+                this.moving.uLamps.value.set([fire.x * UNIT, -fire.y * UNIT, -fire.z * UNIT, fire.reach * UNIT], i * 4);
+                this.moving.uLampColours.value.set([fire.r, fire.g, fire.b], i * 3);
+            });
+        }
+        const meshes = Object.values(drawn);
+        for (const mesh of meshes) mesh?.begin();
+        fires.each(this.frames % 1, (room) => this.roomMeshes.get(room)?.visible === true, (quad) => drawn[quad.way]?.add(quad));
+        for (const mesh of meshes) mesh?.end();
     }
 
     /** Lets it rain or snow for this many frames more. */
@@ -459,7 +540,6 @@ export class FlybyLayer {
         if (this.arrived) {
             falling.clear();
             frames = WEATHER_BEFORE;
-            this.arrived = false;
         }
         const { x, y, z } = this.camera.position;
         for (let i = 0; i < frames; i++) falling.step(x / UNIT, -y / UNIT, -z / UNIT, this.target.y > y);
@@ -485,5 +565,6 @@ export class FlybyLayer {
         this.texture.dispose();
         this.corners.dispose();
         this.weather?.drawn.dispose();
+        for (const drawn of Object.values(this.burning?.drawn ?? {})) drawn?.dispose();
     }
 }

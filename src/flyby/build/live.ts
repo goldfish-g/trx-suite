@@ -215,7 +215,8 @@ export function roomWave(engine: LevelEngine, attributes: number, scheme: number
 
 // ---------------------------------------------------------------- light
 
-export type LampKind = 'electric' | 'pulse' | 'beacon';
+/** TR3's lamps, and any fire (emitters.ts). */
+export type LampKind = 'electric' | 'pulse' | 'beacon' | 'fire';
 
 export interface Lamp {
     kind: LampKind;
@@ -224,19 +225,22 @@ export interface Lamp {
     x: number;
     y: number;
     z: number;
+    /** How far its light ever reaches, in file units. */
+    reach: number;
+    /** Which of the level's emitters a fire is. */
+    emitter?: number;
 }
 
 /** TR3's lamps whose light changes. */
-const LAMPS: Record<number, LampKind> = { 319: 'electric', 321: 'pulse', 322: 'beacon' };
-/** How many lamps of a level can shine; no level of the games has more that a walk switches on. */
-export const MOST_LAMPS = 16;
-/** How far a lamp's light ever reaches, in file units. */
-const LAMP_REACH: Record<LampKind, number> = { electric: 2048, pulse: 3968, beacon: 2048 };
+const LAMPS: Record<number, Exclude<LampKind, 'fire'>> = { 319: 'electric', 321: 'pulse', 322: 'beacon' };
+/** How many lamps and fires of a level can shine; no level of the games has more that a walk switches on. */
+export const MOST_LAMPS = 64;
+const LAMP_REACH: Record<Exclude<LampKind, 'fire'>, number> = { electric: 2048, pulse: 3968, beacon: 2048 };
 /** The five switches of a trigger, which all have to be on. */
-const ALL_ON = 0x3e00;
+export const ALL_ON = 0x3e00;
 
 /** Which items Lara switches on just by walking over a floor, with the switches each walk turns on. */
-function walkedOn(level: Level): Map<number, number> {
+export function walkedOn(level: Level): Map<number, number> {
     const on = new Map<number, number>();
     const data = level.floorData;
     for (const room of level.rooms) {
@@ -276,23 +280,41 @@ export function findLamps(level: Level): Lamp[] {
         const kind = LAMPS[item.objectId];
         if (kind === undefined || lamps.length === MOST_LAMPS) return;
         if (((item.flags | (walked.get(index) ?? 0)) & ALL_ON) !== ALL_ON) return;
-        lamps.push({ kind, room: item.room, x: item.x, y: item.y, z: item.z });
+        lamps.push({ kind, room: item.room, x: item.x, y: item.y, z: item.z, reach: LAMP_REACH[kind] });
     });
     return lamps;
 }
 
-/** The lamp that lights a place, counted from 1, or 0 for none: the nearest, when several could. */
-export function lampAt(lamps: readonly Lamp[], x: number, y: number, z: number): number {
-    let best = 0;
-    let nearest = Infinity;
+/** How many lamps light a corner at most. Up to eight reach one, but what the others give is not to be seen. */
+const LAMPS_A_CORNER = 4;
+/** What lampsAt gives where no lamp reaches. */
+export const UNLIT: readonly number[] = new Array<number>(LAMPS_A_CORNER * 2).fill(0);
+
+/**
+ * The lamps that light a place, the strongest first: which ones, counted from
+ * 1, and then how much of each one's light falls there, 255 for all of it.
+ * With a direction, the place faces there, and light from behind misses it.
+ */
+export function lampsAt(lamps: readonly Lamp[], x: number, y: number, z: number, facing?: { x: number; y: number; z: number }): readonly number[] {
+    const found: { lamp: number; share: number; light: number }[] = [];
     for (let i = 0; i < lamps.length; i++) {
         const lamp = lamps[i]!;
-        const distance = Math.hypot(lamp.x - x, lamp.y - y, lamp.z - z);
-        if (distance >= LAMP_REACH[lamp.kind] || distance >= nearest) continue;
-        nearest = distance;
-        best = i + 1;
+        const [dx, dy, dz] = [lamp.x - x, lamp.y - y, lamp.z - z];
+        // Squared, as this is asked for every corner of a level.
+        const squared = dx * dx + dy * dy + dz * dz;
+        if (squared >= lamp.reach * lamp.reach) continue;
+        const distance = Math.sqrt(squared);
+        const share = facing === undefined ? 1 : (dx * facing.x + dy * facing.y + dz * facing.z) / Math.max(distance, 1);
+        if (Math.round(share * 255) > 0) found.push({ lamp: i + 1, share, light: share * (1 - distance / lamp.reach) });
     }
-    return best;
+    if (found.length === 0) return UNLIT;
+    const strongest = found.sort((a, b) => b.light - a.light).slice(0, LAMPS_A_CORNER);
+    const lit = [...UNLIT];
+    strongest.forEach(({ lamp, share }, i) => {
+        lit[i] = lamp;
+        lit[LAMPS_A_CORNER + i] = Math.round(share * 255);
+    });
+    return lit;
 }
 
 // ---------------------------------------------------------------- one number for the rest
@@ -305,8 +327,8 @@ export interface LiveFlags {
     /** It has the water's tint. */
     water: boolean;
     slide: number;
-    /** The lamp that lights it, from 1, or 0. */
-    lamp: number;
+    /** Lamps light it (lampsAt). */
+    lit: boolean;
     /** TR2: how its room's light moves (ROOM_LIGHT_FLICKER or ROOM_LIGHT_PULSE, else 0), and how strongly, 0–31. */
     mode: number;
     strength: number;
@@ -314,7 +336,7 @@ export interface LiveFlags {
 
 /** Packs what a corner needs besides into 13 bits; the vertex shader in FlybyLayer.ts unpacks them. */
 export function packFlags(flags: LiveFlags): number {
-    const light = flags.mode !== 0 ? 1 | ((flags.mode - 1) << 1) | (flags.strength << 2) : flags.lamp << 1;
+    const light = flags.mode !== 0 ? 1 | ((flags.mode - 1) << 1) | (flags.strength << 2) : flags.lit ? 2 : 0;
     return flags.corner | (flags.wavers ? 4 : 0) | (flags.water ? 8 : 0) | (flags.slide << 4) | (light << 6);
 }
 

@@ -23,6 +23,7 @@ import type {
     RoomStatic,
     Sector,
     Shade,
+    Sprite,
     StaticDef,
 } from './types.ts';
 
@@ -144,6 +145,18 @@ function swatchTexture(tile: number, index: number): ObjectTexture {
             { u: u - 2, v: v + 2 },
         ],
     };
+}
+
+function readSprite(r: Reader, engine: LevelEngine): Sprite {
+    const tile = r.u16();
+    const x = r.u8();
+    const y = r.u8();
+    const width = (r.u16() + 1) >> 8;
+    const height = (r.u16() + 1) >> 8;
+    const reach = [r.i16(), r.i16(), r.i16(), r.i16()] as const;
+    // TR4 writes the rectangle where the others write how far it reaches.
+    if (engine === 4) return { tile, left: reach[0], top: reach[1], right: reach[2], bottom: reach[3], reach: [0, 0, 0, 0] };
+    return { tile, left: x, top: y, right: x + width, bottom: y + height, reach };
 }
 
 function readObjectTexture(r: Reader, engine: LevelEngine): ObjectTexture {
@@ -381,6 +394,8 @@ interface Body {
     flybyCameras: FlybyCamera[];
     animatedTextures: number[][];
     slidingRuns: number;
+    sprites: Sprite[];
+    spriteRuns: Map<number, { first: number; count: number }>;
     /** TR1's palette, which comes near the end of the file. */
     palette8: Uint8Array | null;
     /** Where the reader stopped. */
@@ -459,8 +474,16 @@ function readBody(r: Reader, engine: LevelEngine, tub: boolean): Body {
     if (engine <= 2) readObjectTextures();
 
     if (engine === 4) r.skip(3); // "SPR"
-    r.skip(r.count32(16, 'sprite textures') * 16);
-    r.skip(r.count32(8, 'sprite sequences') * 8);
+    const sprites: Sprite[] = [];
+    const spriteCount = r.count32(16, 'sprite textures');
+    for (let i = 0; i < spriteCount; i++) sprites.push(readSprite(r, engine));
+    const spriteRuns = new Map<number, { first: number; count: number }>();
+    const runCount = r.count32(8, 'sprite sequences');
+    for (let i = 0; i < runCount; i++) {
+        const objectId = r.i32();
+        const count = -r.i16();
+        spriteRuns.set(objectId, { first: r.u16(), count });
+    }
 
     let palette8: Uint8Array | null = null;
     if (tub) palette8 = r.take(768);
@@ -520,7 +543,7 @@ function readBody(r: Reader, engine: LevelEngine, tub: boolean): Body {
         const flags = r.u16();
         const shade = engine === 4 || intensity < 0 ? null : shadeOfThing(intensity, engine);
         const dims = engine === 2 && shade !== null ? second - intensity : 0;
-        items.push({ objectId, room, x, y, z, angle, shade, dims, flags });
+        items.push({ objectId, room, x, y, z, angle, shade, dims, flags, code: engine === 4 ? second : 0 });
     }
 
     if (engine === 1 && !tub) {
@@ -528,7 +551,7 @@ function readBody(r: Reader, engine: LevelEngine, tub: boolean): Body {
         palette8 = r.take(768);
     }
 
-    return { rooms, floorData, meshes, meshTree, frames, moveables, statics, objectTextures, items, flybyCameras, animatedTextures, slidingRuns, palette8, end: r.pos };
+    return { rooms, floorData, meshes, meshTree, frames, moveables, statics, objectTextures, items, flybyCameras, animatedTextures, slidingRuns, sprites, spriteRuns, palette8, end: r.pos };
 }
 
 /** Swaps flat-coloured faces for textured ones on the palette tile. */

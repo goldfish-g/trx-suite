@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Face, Item, Level, Mesh, ObjectTexture, Room, Sector } from '../../../shared/level/types.ts';
 import { ROOM_LIGHT_FLICKER, ROOM_LIGHT_PULSE, ROOM_WATER } from '../../../shared/level/types.ts';
 import { buildScene } from './geometry';
-import { causticWave, findLamps, isAlive, lampAt, MovingTextures, packFlags, roomWave, SLIDE_SCRIPT, SLIDE_WATERFALL, STILL, TABLE_WIDTH, textureCorners, type Turn } from './live';
+import { causticWave, findLamps, isAlive, lampsAt, MovingTextures, packFlags, roomWave, SLIDE_SCRIPT, SLIDE_WATERFALL, STILL, TABLE_WIDTH, textureCorners, UNLIT, type Turn } from './live';
 
 function texture(tile: number, u = 0, v = 0, size = 64): ObjectTexture {
     return { attributes: 0, tile, uv: [{ u, v }, { u: u + size, v }, { u: u + size, v: v + size }, { u, v: v + size }] };
@@ -21,7 +21,7 @@ function room(changes: Partial<Room> = {}): Room {
 function level(changes: Partial<Level> = {}): Level {
     return {
         engine: 1, tiles: new Uint8Array(4), tileCount: 1, rooms: [], meshes: [], meshTree: new Int32Array(), frames: new Int16Array(),
-        moveables: new Map(), statics: new Map(), objectTextures: [], animatedTextures: [], slidingRuns: 0, items: [],
+        moveables: new Map(), statics: new Map(), objectTextures: [], animatedTextures: [], slidingRuns: 0, sprites: [], spriteRuns: new Map(), items: [],
         flybyCameras: [], floorData: new Uint16Array(), ...changes,
     } as Level;
 }
@@ -156,34 +156,49 @@ describe('lamps', () => {
         expect(lit(trigger(0, [0]), [lamp(319)], 4)).toEqual([]);
     });
 
-    it('light what is near, the nearest one first', () => {
+    it('light what is near, the strongest first', () => {
         const lamps = [
-            { kind: 'electric' as const, room: 0, x: 0, y: 0, z: 0 },
-            { kind: 'electric' as const, room: 0, x: 1024, y: 0, z: 0 },
+            { kind: 'electric' as const, room: 0, x: 0, y: 0, z: 0, reach: 2048 },
+            { kind: 'electric' as const, room: 0, x: 1024, y: 0, z: 0, reach: 2048 },
         ];
-        expect(lampAt(lamps, 100, 0, 0)).toBe(1);
-        expect(lampAt(lamps, 900, 0, 0)).toBe(2);
-        expect(lampAt(lamps, 5000, 0, 0)).toBe(0);
+        expect(lampsAt(lamps, 100, 0, 0)).toEqual([1, 2, 0, 0, 255, 255, 0, 0]);
+        expect(lampsAt(lamps, 900, 0, 0)).toEqual([2, 1, 0, 0, 255, 255, 0, 0]);
+        expect(lampsAt(lamps, -1500, 0, 0)).toEqual([1, 0, 0, 0, 255, 0, 0, 0]);
+        expect(lampsAt(lamps, 5000, 0, 0)).toBe(UNLIT);
+    });
+
+    it('light what faces them, also when a nearer one is behind it', () => {
+        const at = (x: number, z: number) => ({ kind: 'fire' as const, room: 0, x, y: 0, z, reach: 3000 });
+        const wall = { x: 0, y: 0, z: 1 };
+        expect(lampsAt([at(0, -500), at(0, 1000)], 0, 0, 0, wall)).toEqual([2, 0, 0, 0, 255, 0, 0, 0]);
+        expect(lampsAt([at(0, -500)], 0, 0, 0, wall)).toBe(UNLIT);
+        // Half turned towards it, and beside it.
+        expect(lampsAt([at(Math.sqrt(3) * 500, 500), at(500, 0)], 0, 0, 0, wall)).toEqual([1, 0, 0, 0, 128, 0, 0, 0]);
+    });
+
+    it('keep the four that give most', () => {
+        const row = [2000, 500, 1500, 1000, 2500].map((x) => ({ kind: 'fire' as const, room: 0, x, y: 0, z: 0, reach: 3000 }));
+        expect(lampsAt(row, 0, 0, 0)).toEqual([2, 4, 3, 1, 255, 255, 255, 255]);
     });
 });
 
 describe('the flags', () => {
     it('leave room for everything at once', () => {
-        const all = { corner: 3, wavers: true, water: true, slide: 2, lamp: 16, mode: 0, strength: 0 };
-        expect(packFlags(all)).toBe(3 | 4 | 8 | (2 << 4) | (16 << 7));
-        expect(packFlags({ ...all, lamp: 0, mode: ROOM_LIGHT_PULSE, strength: 31 })).toBe(3 | 4 | 8 | (2 << 4) | (1 << 6) | (1 << 7) | (31 << 8));
+        const all = { corner: 3, wavers: true, water: true, slide: 2, lit: true, mode: 0, strength: 0 };
+        expect(packFlags(all)).toBe(3 | 4 | 8 | (2 << 4) | (1 << 7));
+        expect(packFlags({ ...all, lit: false, mode: ROOM_LIGHT_PULSE, strength: 31 })).toBe(3 | 4 | 8 | (2 << 4) | (1 << 6) | (1 << 7) | (31 << 8));
         expect(packFlags({ ...all, mode: ROOM_LIGHT_FLICKER, strength: 5 }) >> 6).toBe(1 | (5 << 2));
     });
 
     it('tell whether anything lives', () => {
-        const nothing = { corner: 3, wavers: false, water: true, slide: 0, lamp: 0, mode: 0, strength: 0 };
+        const nothing = { corner: 3, wavers: false, water: true, slide: 0, lit: false, mode: 0, strength: 0 };
         const turns = (run: number, flags = nothing) => Uint16Array.of(5, 0, 0, packFlags({ ...nothing, corner: 1 }), 5, 8, run, packFlags(flags));
         const still = new Int8Array(8).fill(0);
         expect(isAlive(turns(0), still)).toBe(false);
         expect(isAlive(turns(0), Int8Array.of(0, 0, 0, 0, 99, 0, 0, 0))).toBe(false);
         expect(isAlive(turns(2 << 8), still)).toBe(true);
         expect(isAlive(turns(0, { ...nothing, wavers: true }), still)).toBe(true);
-        expect(isAlive(turns(0, { ...nothing, lamp: 1 }), still)).toBe(true);
+        expect(isAlive(turns(0, { ...nothing, lit: true }), still)).toBe(true);
         expect(isAlive(turns(0, { ...nothing, mode: ROOM_LIGHT_FLICKER }), still)).toBe(true);
         expect(isAlive(turns(0), Int8Array.of(0, 0, 0, 0, 0, -24, 0, 0))).toBe(true);
     });

@@ -18,7 +18,7 @@ function room(changes: Partial<Room> = {}): Room {
 function level(changes: Partial<Level> = {}): Level {
     return {
         engine: 3, tiles: new Uint8Array(4), tileCount: 2, rooms: [room()], meshes: [], meshTree: new Int32Array(), frames: new Int16Array(),
-        moveables: new Map(), statics: new Map(), objectTextures: [texture(0), texture(1)], animatedTextures: [], slidingRuns: 0, items: [],
+        moveables: new Map(), statics: new Map(), objectTextures: [texture(0), texture(1)], animatedTextures: [], slidingRuns: 0, sprites: [], spriteRuns: new Map(), items: [],
         flybyCameras: [], floorData: new Uint16Array(), ...changes,
     } as Level;
 }
