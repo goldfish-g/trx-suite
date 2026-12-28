@@ -101,6 +101,31 @@ describe('the settings a game came with', () => {
         expect(startingSettings('{ broken')).toBeNull();
     });
 
+    // 22 games ask for a gold health bar, 3814 for the look of the PlayStation too.
+    it('name the looks and colors of the bars as TRX does now', () => {
+        const old = { bar_look: 'ps1', healthbar_color: 'gold', airbar_color: 'blue2', sprintbar_color: 'green2', enemy_healthbar_color: 'red', enemy_healthbar_color_allies: 'green' };
+        expect(startingSettings(JSON.stringify(old))).toEqual({
+            bar_look: 'tr2_ps1', healthbar_color: 'brown', airbar_color: 'cyan', sprintbar_color: 'green', enemy_healthbar_color: 'red', enemy_healthbar_color_allies: 'teal',
+        });
+        expect(startingSettings(JSON.stringify({ bar_look: 'tr1', healthbar_color: 'gold2' }))).toEqual({ bar_look: 'tr1_pc', healthbar_color: 'yellow' });
+        expect(startingSettings(JSON.stringify({ bar_look: 'tr2' }))).toEqual({ bar_look: 'tr2_pc' });
+    });
+
+    it('leave the green of the bars alone in settings from TRX 1.2 on, where it is no old name', () => {
+        for (const config_version of [-1, 1, 2]) {
+            const own = { config_version, bar_look: 'tr2_ps1', enemy_healthbar_color_allies: 'green', sprintbar_color: 'green' };
+            expect(startingSettings(JSON.stringify(own))).toEqual(own);
+        }
+    });
+
+    // Three games hide every bar; TR1X had a setting for each.
+    it('hide the bars where the builder hid each of them', () => {
+        const hidden = { healthbar_showing_mode: 'never', airbar_showing_mode: 'never', enable_enemy_healthbar: false };
+        expect(startingSettings(JSON.stringify(hidden))).toMatchObject({ show_bars: false, enemy_healthbar_show_mode: 'never' });
+        expect(startingSettings(JSON.stringify({ ...hidden, airbar_showing_mode: 'default' }))).not.toHaveProperty('show_bars');
+        expect(startingSettings(JSON.stringify({ enable_enemy_healthbar: true }))).toEqual({ enemy_healthbar_show_mode: 'always' });
+    });
+
     // Return To Italy - Shadoofus's Redux (3987) came with a picture fixed at 16:9.
     it("leave the shape of the picture and vertical sync to the player's screen, and say what the builder had", async () => {
         const own = (settings: object) => wholeTRX().map((file) => (file.path.endsWith('TR3X.json5') ? { ...file, data: json(settings) } : file));
