@@ -94,6 +94,11 @@ function isMetadata(value: unknown): value is PackageMetadata {
     );
 }
 
+/** Whether a package has the size the engine's script expects. */
+export async function packageFits(script: Blob, data: Blob): Promise<boolean> {
+    return findPackageMetadata(await script.text())?.metadata.remote_package_size === data.size;
+}
+
 /** The engine's package, with each game's own files left out until a session asks for them. */
 export class EnginePackage {
     /** The engine's script, its table of contents listing the left-out files as empty. */
