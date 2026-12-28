@@ -54,18 +54,19 @@ const FLOWN_CLEARANCE = 260;
 const GRAZE = 380;
 const FRAME_INTERVAL = 0.5;
 /** The background fades routes in and out over this long; the checks skip the darkest part. */
+const FADE = 1.4;
 const FADE_SKIP = 0.7;
 /** The fastest a made-up route may turn the view, in radians a second (75°). */
 const MAX_SWING = 1.3;
 /** A fire, smoke or mist is seen from this near, in squares, and moving water from this near. */
 const FIRE_IN_SIGHT = 8;
 const WATER_IN_SIGHT = 14;
-/** How far from the middle of the view a fire may be, as slopes: what a phone held either way shows, and the least share of the sight lines that has to end on moving water. */
-const FIRE_ACROSS = 0.7;
-const FIRE_UPWARD = 0.36;
-const WATER_SHARE = 0.08;
-/** A route passes them when it shows them for this long, in seconds, and then counts for this much more. */
+/** The part of the view they count in, as slopes from its middle: what the flattest screen shows. (The checks look further up and down, for screens held upright.) */
+const SHOWN_ACROSS = 0.7;
+const SHOWN_UPWARD = 0.36;
+/** A route passes them when it shows a fire for this long, in seconds, or as much water as a tenth of the view for this long, and then counts for this much more. */
 const ALIVE_SECONDS = 3;
+const WATER_SHARE = 0.1;
 const ALIVE = 1.1;
 /** One tour in this many heads for a fire, smoke or mist, where there is any, and looking at one counts for this much there. */
 const PAST_FIRES = 2;
@@ -95,8 +96,8 @@ export interface FrameCheck {
     fault: 'wall' | 'void' | 'hole' | 'dark' | 'sky' | 'stall' | 'swing' | 'hidden' | 'dull' | null;
     /** It shows a fire, smoke or mist. */
     fire: boolean;
-    /** It shows moving water. */
-    water: boolean;
+    /** How much of the view moving water fills, 0–1. */
+    water: number;
 }
 
 export interface PlannedRoute {
@@ -332,8 +333,8 @@ export interface ViewCheck {
     hole: number;
     /** It shows a fire, smoke or mist. */
     fire: boolean;
-    /** It shows moving water. */
-    water: boolean;
+    /** How much of the view moving water fills, 0–1. */
+    water: number;
 }
 
 const forward = new THREE.Vector3();
@@ -348,7 +349,7 @@ function firesAround(world: World, from: Point): { x: number; z: number }[] {
         const [dx, dy, dz] = [place.x - from.x, place.y - 200 - from.y, place.z - from.z];
         const across = Math.hypot(dx, dz);
         const distance = Math.hypot(across, dy);
-        if (distance > FIRE_IN_SIGHT * SQUARE || across < 1.2 * SQUARE || Math.abs(dy) > FIRE_UPWARD * across) return false;
+        if (distance > FIRE_IN_SIGHT * SQUARE || across < 1.2 * SQUARE || Math.abs(dy) > SHOWN_UPWARD * across) return false;
         world.raycast(from.x, from.y, from.z, dx / distance, dy / distance, dz / distance, distance, HIT);
         return HIT.distance > distance - 300;
     });
@@ -365,8 +366,8 @@ function showsFire(world: World, ox: number, oy: number, oz: number, visible: Se
         // The files' y and z point the other way from the camera's.
         const ahead = dx * forward.x - dy * forward.y - dz * forward.z;
         if (ahead <= 0) return false;
-        if (Math.abs(dx * right.x - dy * right.y - dz * right.z) > FIRE_ACROSS * ahead) return false;
-        if (Math.abs(dx * up.x - dy * up.y - dz * up.z) > FIRE_UPWARD * ahead) return false;
+        if (Math.abs(dx * right.x - dy * right.y - dz * right.z) > SHOWN_ACROSS * ahead) return false;
+        if (Math.abs(dx * up.x - dy * up.y - dz * up.z) > SHOWN_UPWARD * ahead) return false;
         // What it stands on or hangs from may hide its very middle.
         world.raycast(ox, oy, oz, dx / distance, dy / distance, dz / distance, distance, HIT);
         return HIT.distance > distance - 300;
@@ -403,6 +404,7 @@ export function checkView(
     let black = 0;
     let hidden = 0;
     let water = 0;
+    let shown = 0;
     depths.length = 0;
     const textures = new Set<number>();
     const uses = new Map<number, number>();
@@ -416,7 +418,10 @@ export function checkView(
                 hole = world.lastBack;
             }
             if (HIT.screen < 0.6 * SQUARE) screens++;
-            if (HIT.water < WATER_IN_SIGHT * SQUARE) water++;
+            if (Math.abs(yaw * 1.25) <= SHOWN_ACROSS && Math.abs(pitch) <= SHOWN_UPWARD) {
+                shown++;
+                if (HIT.water < WATER_IN_SIGHT * SQUARE) water++;
+            }
             if (HIT.triangle < 0) {
                 if (direction.y > -0.05) {
                     // Sky, or a night sky where the level draws none.
@@ -506,7 +511,7 @@ export function checkView(
         hidden: hidden / rays,
         hole,
         fire: showsFire(world, ox, oy, oz, visible),
-        water: water / rays >= WATER_SHARE,
+        water: water / shown,
     };
 }
 
@@ -574,16 +579,17 @@ export function checkFrames(route: RouteData, world: World, fog: Fog, sky: boole
         last.copy(position);
         lastTime = time;
         count(`frame:${view.fault ?? 'ok'}`);
-        frames.push({ time, score: view.score, fault: view.fault, fire: view.fire, water: view.water });
+        const faded = time < FADE || time > player.duration - FADE;
+        frames.push({ time, score: view.score, fault: view.fault, fire: view.fire && !faded, water: faded ? 0 : view.water });
     }
     return frames;
 }
 
 /** What a flight shows that is alive, for long enough to be seen; fires, the rarer, first. */
 export function passesAlive(frames: readonly FrameCheck[]): PlannedRoute['alive'] {
-    const least = ALIVE_SECONDS / FRAME_INTERVAL;
-    if (frames.filter((frame) => frame.fire).length >= least) return 'fire';
-    return frames.filter((frame) => frame.fire || frame.water).length >= least ? 'water' : null;
+    if (frames.filter((frame) => frame.fire).length * FRAME_INTERVAL >= ALIVE_SECONDS) return 'fire';
+    // Added up over the flight: a single view has too few sight lines for a narrow waterfall.
+    return frames.reduce((sum, frame) => sum + frame.water, 0) * FRAME_INTERVAL > ALIVE_SECONDS * WATER_SHARE - 1e-6 ? 'water' : null;
 }
 
 // ---------------------------------------------------------------- tours

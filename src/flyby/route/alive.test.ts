@@ -67,13 +67,13 @@ describe('moving water, for the planner', () => {
 
 describe('a view that shows something alive', () => {
     // The camera stands at the zero point, a little up, and looks along the files' z, which is three.js's −z.
-    const view = (items: Partial<Item>[], { wall = 20480, visible = null as Set<number> | null, turn = 0, changes = {} as Partial<Level> } = {}) => {
+    const view = (items: Partial<Item>[], { wall = 20480, visible = null as Set<number> | null, turn = 0, tilt = 0, changes = {} as Partial<Level> } = {}) => {
         const world = buildWorld(level(3, [room(wall)], items, changes));
-        const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), turn);
+        const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(tilt, turn, 0, 'YXZ'));
         return checkView(world, new THREE.Vector3(0.5, 0.4, 0), q, fogFor(false), false, visible);
     };
     const shows = (...args: Parameters<typeof view>) => view(...args).fire;
-    const showsWater = (...args: Parameters<typeof view>) => view(...args).water;
+    const showsWater = (...args: Parameters<typeof view>) => view(...args).water > 0;
 
     it('has a fire in it, near enough and with nothing in front', () => {
         expect(shows([])).toBe(false);
@@ -84,19 +84,23 @@ describe('a view that shows something alive', () => {
         expect(shows([{ objectId: 330, z: 4096 }], { visible: new Set([5]) })).toBe(false);
     });
 
-    it('or enough water that moves', () => {
+    it('or water that moves, near enough and in the picture', () => {
         expect(showsWater([], { wall: 700, changes: { animatedTextures: [[0, 1]] } })).toBe(true);
-        expect(showsWater([], { wall: 12288, changes: { animatedTextures: [[0, 1]] } })).toBe(false);
+        expect(showsWater([], { wall: 16384, changes: { animatedTextures: [[0, 1]] } })).toBe(false);
+        // Under the edge of the picture.
+        expect(showsWater([], { wall: 700, tilt: 1.2, changes: { animatedTextures: [[0, 1]] } })).toBe(false);
     });
 });
 
 describe('a flight', () => {
-    const frames = (fire: number, water: number): FrameCheck[] => Array.from({ length: 60 }, (_, i) => ({ time: i / 2, score: 1, fault: null, fire: i < fire, water: i < water }));
+    const frames = (fire: number, water: number, share: number): FrameCheck[] => Array.from({ length: 60 }, (_, i) => ({ time: i / 2, score: 1, fault: null, fire: i < fire, water: i < water ? share : 0 }));
 
-    it('passes something alive when it shows it for three seconds, a fire before water', () => {
-        expect(passesAlive(frames(5, 5))).toBe(null);
-        expect(passesAlive(frames(0, 6))).toBe('water');
-        expect(passesAlive(frames(6, 40))).toBe('fire');
+    it('passes a fire it shows for three seconds, or water it shows as much of as a tenth of the view for as long, a fire first', () => {
+        expect(passesAlive(frames(5, 5, 0.1))).toBe(null);
+        expect(passesAlive(frames(0, 6, 0.1))).toBe('water');
+        expect(passesAlive(frames(0, 12, 0.05))).toBe('water');
+        expect(passesAlive(frames(0, 2, 0.3))).toBe('water');
+        expect(passesAlive(frames(6, 40, 0.5))).toBe('fire');
     });
 });
 
