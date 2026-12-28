@@ -136,7 +136,7 @@ export class MovingTextures {
 }
 
 /** The part of a sliding texture's strip a face shows at first: one period from the top, however much of it the level's own corners span. */
-function slidingWindow(texture: ObjectTexture, period: number): ObjectTexture {
+export function slidingWindow(texture: ObjectTexture, period: number): ObjectTexture {
     const vs = texture.uv.map((uv) => uv.v);
     const top = Math.min(...vs);
     const middle = (top + Math.max(...vs)) / 2;

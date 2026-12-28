@@ -5,13 +5,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { SITE_TITLE } from '../../shared/site.ts';
 import { refreshAccount, useAccount } from '../account/store';
-import { nextTheme, playEffect, showTheme, startMenuAudio } from '../audio';
+import { playEffect, startMenuAudio } from '../audio';
 import { startCloudSync } from '../cloud/sync';
-import { FlybyLayer } from '../flyby/FlybyLayer';
-import { loadPreparedLevel, releaseFlybyWorker } from '../flyby/load';
-import { plannedRoutes } from '../flyby/planned';
-import { flybyCandidates, rememberFlyby } from '../flyby/pick';
-import { levelWeather } from '../flyby/weather';
+import { releaseFlybyWorker } from '../flyby/load';
+import { FlybyShow } from '../flyby/show';
 import { findDamagedGameData } from '../gamedata/damaged';
 import { resumeInterruptedImports, retryImport, useImports } from '../gamedata/imports';
 import { pushLayer } from '../input/controller';
@@ -190,39 +187,11 @@ export function HomeScreen() {
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
 
-    // A level to fly through: a new one each visit, or on request.
+    // The levels flying by, and another one on request.
     useEffect(() => {
-        let cancelled = false;
-        (async () => {
-            const candidates = await flybyCandidates();
-            for (const candidate of candidates.slice(0, 8)) {
-                try {
-                    const choice = await candidate.load();
-                    if (choice === null || cancelled) continue;
-                    // Routes planned ahead for this very file, when it is one of the official games' own.
-                    const planned = await plannedRoutes(choice.mod, choice.fileName, choice.bytes.length).catch(() => null);
-                    if (cancelled) return;
-                    // Some levels have nothing worth flying through (all dark, cramped or open to the void).
-                    if (planned !== null && planned.length === 0) continue;
-                    // A level of another game is coming: the music fades out while the level loads.
-                    // Not before: a level passed over must not stop the music of the one still showing.
-                    nextTheme(choice.theme);
-                    const prepared = await loadPreparedLevel(choice.bytes, choice.fileName, undefined, planned);
-                    if (cancelled || stageRef.current === null) return;
-                    if (prepared.routes.length === 0) continue;
-                    stageRef.current.setBackground(new FlybyLayer(prepared, { reducedMotion: reducedMotion(), weather: levelWeather(choice.mod, choice.fileName) }));
-                    setCaption(choice.caption);
-                    showTheme(choice.theme);
-                    rememberFlyby(choice.key);
-                    return;
-                } catch (error) {
-                    console.warn(`[flyby] ${candidate.key} could not be shown:`, error);
-                }
-            }
-        })();
-        return () => {
-            cancelled = true;
-        };
+        const show = new FlybyShow({ stage: () => stageRef.current, reducedMotion: reducedMotion(), onLevel: ({ caption }) => setCaption(caption) });
+        void show.start();
+        return () => show.stop();
     }, [flybyNonce]);
 
     useEffect(() => {

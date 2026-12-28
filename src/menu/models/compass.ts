@@ -1,11 +1,11 @@
 // The explorer's compass (custom levels): a brass pocket compass with a
-// knurled bezel, crown and bow, a domed glass, and an engraved rose card.
+// knurled bezel, crown and bow, and an engraved rose card.
 // The needle never quite settles — it hunts back and forth around north.
 // The card is faintly luminous, like old radium paint.
 
 import * as THREE from 'three';
 import { merge, place, revolve, type ProfilePoint } from './geometry';
-import { ArtifactMaterial, brass, glass } from './materials';
+import { ArtifactMaterial, brass } from './materials';
 import { ArtifactRig } from './rig';
 import { compassDialTexture } from './textures';
 import type { Artifact } from './types';
@@ -69,22 +69,17 @@ export function createCompass(): Artifact {
     rig.setSway({ phase: 6.3 });
     rig.setPresence(0.9);
     const metal = rig.material(brass());
-    const cover = rig.material(glass());
     const map = rig.track(compassDialTexture());
     const card = rig.material(
-        new ArtifactMaterial(
-            new THREE.MeshStandardMaterial({
-                map,
-                emissiveMap: map,
-                emissive: '#ffe2a8',
-                emissiveIntensity: 0.07,
-                roughness: 0.55,
-                metalness: 0,
-            }),
-        ),
+        new ArtifactMaterial({
+            map,
+            emissiveMap: map,
+            emissive: '#ffe2a8',
+            emissiveIntensity: 0.07,
+        }),
     );
     const needleMat = rig.material(
-        new ArtifactMaterial(new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.55, roughness: 0.3, flatShading: true })),
+        new ArtifactMaterial({ vertexColors: true, flatShading: true }),
     );
 
     // Knurling on the bezel: the radius ripples only within the bezel band.
@@ -100,8 +95,6 @@ export function createCompass(): Artifact {
 
     rig.mesh(place(new THREE.CircleGeometry(DIAL_R, 64), [0, 0, DIAL_Z]), card);
     const needle = rig.mesh(place(needleGeometry(), [0, 0, DIAL_Z + 0.012]), needleMat);
-    // Domed crystal over the card.
-    rig.mesh(faceForward(revolve([[0, 0.115], [0.25, 0.111], [0.45, 0.103], [0.6, 0.094]], 64)), cover);
 
     let angle = 0;
     return rig.finish((t, dt) => {

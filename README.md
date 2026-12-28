@@ -31,7 +31,44 @@ menu, store sign-in and offline support.
   only hands it the time. Somebody who asks for less motion gets the level
   standing still. What stands in the rooms has the light of its corners and the
   one it was placed in put together as each game does (`build/light.ts`).
-- **The flybys are planned to show each level off** (`src/flyby/route/plan.ts`):
+- **Some things move that stand still in the games** (`src/flyby/movers.ts`):
+  boats and a balloon rock, washing, banners and lanterns sway, rotors, a fan
+  and the wheels of a locomotive turn, slowly and a little, so that nothing
+  looks out of place. `build/moves.ts` lists them level by level, with how
+  they move. A ship built of the level's own walls moves as one with all that
+  stands on it. The land that runs past the train of the Desert Railroad is
+  the original program's, laid from the level's pieces (`build/railway.ts`).
+- **The picture has depth of field** (`src/stage/Lens.ts`), like a film
+  camera's: what stands in the middle of the picture is sharp, what is far
+  behind it or very near goes softly out of focus, and the focus glides to
+  the next thing. The menu in front stays sharp. It is the first thing to go
+  where a device can not hold the frame rate, before the picture gets coarser
+  (`sharpness.ts`), and comes back once at most.
+- **Every flyby of the official games is laid by hand** (`scripts/flights/`):
+  a few points chosen while looking at the level, what the camera looks at
+  from each, and how fast it goes on from there. `node scripts/lay-flybys.mjs`
+  lays a soft way through them, round walls and wide of everything solid,
+  slower in narrow rooms and round corners, and never turning faster than 34
+  degrees a second, and writes it to `src/flyby/planned/`, which ships with
+  the app. Where no way leads from one place worth seeing to the next, a key
+  "cut" lets the picture go dark for a moment and the flight go on there. Each
+  flight leads to something players remember of its level, and a level with
+  nothing to show has none and is skipped.
+  `src/flyby/route/planned.test.ts` flies every one against its level for
+  room and jolts.
+- **The menu shows one flight after another** (`src/flyby/show.ts`), each
+  through another level. The first is from any game. Then the next is most
+  likely of the same game or its expansion, which play the same music, and
+  less and less likely so with each flight, until after four it is any
+  again (`order.ts`): about two and a half minutes in one game. All flights
+  of a game are shown before one comes again, in a new order each time, also
+  from visit to visit. The next level is read during the last seconds of a
+  flight; when the game changes, the music fades out with the picture and the
+  other theme starts with the next.
+- **Nobody stands about in them** (`src/flyby/build/objects.ts`): creatures,
+  people, save crystals and things to pick up are left out, by the kinds of
+  object of each game. Doors, statues, traps, vehicles and the dead stay.
+- **A level file that differs is planned on the spot** (`src/flyby/route/plan.ts`):
   long, slow tours over the places Lara can reach (`reach.ts`: a flood from
   her start and every trigger she sets off, by walking, climbing, ladders,
   jumps, swimming and drops), at about her own camera's height, through the
@@ -44,12 +81,7 @@ menu, store sign-in and offline support.
   cull from there): a wall up close or filling the view, grazing a wall,
   darkness, nothing but sky, the void past the edge of the level or a hole
   in it, a stall or a whip-pan; the tour is cut to its good stretches.
-  TR4's own flyby paths are checked the same way. The official levels'
-  routes are planned ahead (`node scripts/plan-flybys.mjs`, into
-  `src/flyby/planned/`) and ship with the app; a file that differs is
-  planned on the spot, and a level with nothing worth showing is skipped.
-  `src/flyby/route/planned.test.ts` flies every shipped route against its
-  level for room, faults and jolts.
+  TR4's own flyby paths are checked the same way.
 - **A ring of artifacts** stands for the games, each an object from the game
   itself, cut out of its level files by the server: Tomb Raider's Scion, the
   Dagger of Xian, the Infada Stone, an ankh from The Last Revelation, a
@@ -57,7 +89,9 @@ menu, store sign-in and offline support.
   Rathmore from The Lost Artifact, and The Last Revelation's compass for
   custom levels. Games the player has not unlocked show theirs turned to
   stone. Without the games on the server, the ring draws artifacts of its
-  own.
+  own. All are matte, so that nothing glints as they turn, and bring their
+  own light, so that they stand out in front of a dark cave too
+  (`src/menu/models/matte.ts`).
 - **The games' own sound.** The menu plays the main theme of the game whose
   level flies by (`shared/themes.ts`: the title screens' tracks, but The
   Last Revelation's main theme rather than its title screen's ambience),

@@ -8,7 +8,6 @@ import * as THREE from 'three';
 import { extrude, merge, place, spline2, strokeShape } from './geometry';
 import { gem, gold, lapis } from './materials';
 import { ArtifactRig, breathe } from './rig';
-import { lapisTexture } from './textures';
 import type { Artifact } from './types';
 
 const EMBER = '#ff7a2c';
@@ -61,11 +60,7 @@ export function createEye(): Artifact {
     rig.setSway({ phase: 2.7 });
     rig.setPresence(0.9);
     const metal = rig.material(gold());
-    const map = rig.track(lapisTexture(9));
-    // Fit the plaque's ~1.4-unit extent into one tile of the (non-tiling) texture.
-    map.repeat.set(0.68, 0.68);
-    map.offset.set(0.5, 0.5);
-    const stone = rig.material(lapis(map));
+    const stone = rig.material(lapis());
     const pupil = rig.material(gem(EMBER, 0.9));
 
     // Layers front to back: gold motif, lapis field, gold frame, gold back plate.

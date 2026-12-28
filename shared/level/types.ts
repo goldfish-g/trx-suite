@@ -184,6 +184,8 @@ export interface FlybyCamera {
 
 export interface Level {
     engine: LevelEngine;
+    /** The name of its file in lower case, if it was read from one. */
+    fileName?: string;
     /** RGBA texels of every 256×256 tile, one after another. */
     tiles: Uint8Array;
     tileCount: number;
