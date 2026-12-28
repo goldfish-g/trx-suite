@@ -47,6 +47,15 @@ describe('a Tomb Raider I game without a script', () => {
         expect(await levels('end.phd', 'end2.phd', 'extra.phd', 'level1.phd', 'level10a.phd', 'level2.phd', 'level3a.phd', 'title.phd'))
             .toEqual(['level1.phd', 'level2.phd', 'level3a.phd', 'level10a.phd', 'end.phd', 'end2.phd', 'extra.phd'].map((path) => ({ path })));
     });
+
+    it('plays the music the original program has built in for each level, and its theme at the title (TRCustoms 2846)', async () => {
+        const names = ['gym', 'level1', 'level7a', 'level10c', 'end', 'extra', 'title'];
+        const files = names.map((name): MappedFile => ({ path: `games/${mod}/levels/${name}.phd`, data: Uint8Array.of(0x20, 0, 0, 0) }));
+        const out = await setupCustomGameflow(files, mod, 1, false, 'Test');
+        const flow = JSON.parse(new TextDecoder().decode(out.find((file) => file.path === `games/${mod}/gameflow.json5`)!.data));
+        expect(flow.title.music_track).toBe(2);
+        expect(flow.levels.map((level: { music_track: number }) => level.music_track)).toEqual([0, 57, 58, 60, 60, 0]);
+    });
 });
 
 describe('an animation without a frame', () => {
