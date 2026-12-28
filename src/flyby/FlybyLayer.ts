@@ -5,7 +5,7 @@
 
 import * as THREE from 'three';
 import { CLOUD_LENGTH, UNIT, WATER_TINT, type LevelScene, type SceneChunk } from './build/geometry';
-import { isAlive, SLIDE_PERIODS, TABLE_WIDTH } from './build/live';
+import { isAlive, MOST_LAMPS, SLIDE_PERIODS, TABLE_WIDTH } from './build/live';
 import { FRAMES_PER_SECOND, LampClock, roomFlicker, roomPulse, slideOffset, textureStep, waverPixels, waveTurn } from './clock';
 import type { PreparedLevel, RouteData } from './prepare';
 import { CameraAim, createPlayer, type RoutePlayer } from './route/player';
@@ -127,6 +127,7 @@ const FADE_SECONDS = 1.4;
 const BASE_FOV = 78; // horizontal, degrees
 const WATERFALL_SLIDE = -7; // texels a frame, TR4's waterfall objects
 const WEATHER_BEFORE = 90; // frames of rain or snow before the camera arrives
+const LAMP_SIZES = [1, 4, 16, MOST_LAMPS]; // how many lamps a level's shaders are ready for
 const MOST_PICTURES = 4096; // of TR1's and TR2's flames and splashes at once
 const FIRE_BEFORE = 110; // and of fires and smoke: as long as the longest puff lasts
 
@@ -244,7 +245,8 @@ export class FlybyLayer {
         this.slide = scene.slide;
         this.corners = new THREE.DataTexture(scene.corners as Float32Array<ArrayBuffer>, TABLE_WIDTH, scene.corners.length / 4 / TABLE_WIDTH, THREE.RGBAFormat, THREE.FloatType);
         this.corners.needsUpdate = true;
-        const mostLamps = Math.max(1, scene.lamps.length);
+        // One of a few sizes, so that levels share their shaders.
+        const mostLamps = LAMP_SIZES.find((size) => size >= scene.lamps.length) ?? MOST_LAMPS;
         this.moving = liveUniforms(scene.engine, this.corners, mostLamps);
         const fires = scene.fires === null || options.reducedMotion ? null : new Fires(scene.engine, scene.fires);
         this.lamps = scene.lamps.map((lamp, i): Lit => {
