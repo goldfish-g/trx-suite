@@ -67,6 +67,15 @@ describe('a game whose list goes on to a level its author did not send', () => {
         expect(close([level('one.tr2')], ['one.tr2', 'title.tr2'], { dat: ['assault.tr2', 'one.tr2', 'title.tr2'] }).last).toBe(0);
     });
 
+    it('closes a list with a second copy of its levels after the first, which went to the title', () => {
+        // "New Game" goes to the later number; the converter lets the first copy end the game.
+        const flow = [level('one.tr2', { sequence: [{ type: 'loop_game' }, { type: 'level_stats' }, { type: 'exit_to_title' }] }), level('one.tr2')];
+        const out = close(flow, ['one.tr2'], { dat: ['assault.tr2', 'one.tr2', 'opera.tr2'] });
+        expect(out.last).toBe(0);
+        expect(JSON.parse(text(out.files[0].data)).levels.map((entry: { sequence: object[] }) => entry.sequence)).toEqual([PLAYED, PLAYED]);
+        expect(close(flow, ['one.tr2'], { dat: ['assault.tr2', 'one.tr2'] }).last).toBeNull();
+    });
+
     it('leaves a game alone that ends by itself, or has a level of its own behind the missing one', () => {
         expect(close([home, level('one.tr2')], ['one.tr2']).last).toBeNull();
         expect(close([level('one.tr2', { sequence: [{ type: 'loop_game' }, { type: 'exit_to_title' }] }), level('opera.tr2')], ['one.tr2']).last).toBeNull();
@@ -123,6 +132,7 @@ describe('the author\'s words about where the files go', () => {
             'Unzip the level file in the "data " subdirectory.',
             'Installation: extract Yvel.tr2 and TombPC.dat into your patched TR2 data folder.',
             'you will have to put the tombpc.dat in the \'data\' portfolio',
+            '\x01<\x02 A Word file. Installation: extract Yvel.tr2 and TombPC.dat into your patched TR2 data folder.\r\x03 > ',
         ]) expect(goesIntoTheOriginal([program, says(words)]), words).toBe(true);
     });
 
