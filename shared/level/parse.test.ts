@@ -95,6 +95,13 @@ describe.skipIf(LEVELS_DIR === undefined)('real levels', () => {
             }
         }
         for (const texture of level.objectTextures) expect(texture.tile).toBeLessThan(level.tileCount);
+        for (const sprite of level.sprites) {
+            expect(sprite.tile).toBeLessThan(level.tileCount);
+            expect(sprite.right).toBeGreaterThan(sprite.left);
+            expect(sprite.bottom).toBeGreaterThan(sprite.top);
+            expect(Math.max(sprite.right, sprite.bottom)).toBeLessThanOrEqual(256);
+        }
+        for (const { first, count } of level.spriteRuns.values()) expect(first + count).toBeLessThanOrEqual(level.sprites.length);
         const summary = `${level.rooms.length} rooms, ${level.meshes.length} meshes, ${level.items.length} items, ${level.tileCount} tiles, ${level.flybyCameras.length} flyby cameras`;
         console.log(`${path.slice(LEVELS_DIR!.length)}: ${summary}`);
     });

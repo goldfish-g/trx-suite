@@ -12,10 +12,11 @@
 import { Matrix4, Vector3 } from 'three';
 import { poseMoveable as pose } from '../../../shared/level/pose.ts';
 import type { Face, Level, Mesh, MoveableDef, ObjectTexture, Room, Shade } from '../../../shared/level/types.ts';
+import { fireLamps, findEmitters, type LevelFires } from './emitters';
 import type { Horizon } from './horizons';
 import { cornerLight, lightSwing } from './light';
 import { ROOM_LIGHT_FLICKER, ROOM_LIGHT_PULSE, ROOM_OPEN, ROOM_WATER } from '../../../shared/level/types.ts';
-import { ATTRIBUTE_FIXED, causticWave, findLamps, lampAt, MovingTextures, packFlags, roomWave, STILL, textureCorners, type Lamp, type Wave } from './live';
+import { ATTRIBUTE_FIXED, causticWave, findLamps, lampAt, MOST_LAMPS, MovingTextures, packFlags, roomWave, STILL, textureCorners, type Lamp, type Wave } from './live';
 
 export const UNIT = 1 / 1024;
 
@@ -27,7 +28,7 @@ export interface SceneChunk {
     uvs: Float32Array;
     /** Light multiplier per vertex, where 1 shows the texture as it is. */
     shades: Float32Array;
-    /** The tile each vertex samples, then how its texture moves: where its run starts in LevelScene.corners, how many textures (<< 8) and which of them it shows first, and the flags of live.ts. */
+    /** The tile each vertex samples (above it, << 8, how much of a lamp's light falls on it, in hundredths), then how its texture moves: where its run starts in LevelScene.corners, how many textures (<< 8) and which of them it shows first, and the flags of live.ts. */
     turns: Uint16Array;
     /** How each vertex moves with the water (live.ts). */
     waves: Int8Array;
@@ -57,6 +58,8 @@ export interface LevelScene {
     /** How many texels a frame the textures slide that the level's script moves. */
     slide: number;
     lamps: Lamp[];
+    /** What burns, smokes and sprays. */
+    fires: LevelFires | null;
 }
 
 /**
@@ -91,6 +94,8 @@ const LARA = 0;
 interface Corner {
     p: Vector3;
     shade: Shade;
+    /** Where it faces. */
+    normal?: Vector3;
     wave?: Wave;
     /** Water distorts it, seen from above. */
     wavers?: boolean;
@@ -120,12 +125,14 @@ class ChunkBuilder {
     private readonly tinted: boolean;
     private readonly textures: readonly ObjectTexture[];
     private readonly life: LevelLife | null;
+    private readonly engine: number;
 
     constructor(textures: readonly ObjectTexture[], water: boolean, life: LevelLife | null, engine = 0) {
         this.textures = textures;
         this.water = water;
         this.tinted = water && engine !== 4;
         this.life = life;
+        this.engine = engine;
     }
 
     /**
@@ -144,7 +151,7 @@ class ChunkBuilder {
         const lamps = this.life?.lamps ?? [];
         const tint = this.tinted ? WATER_TINT : null;
         for (let i = 0; i < count; i++) {
-            const { p, shade, wave = STILL, wavers = false, mode = 0, strength = 0 } = corner(face.vertices[i]!);
+            const { p, shade, normal, wave = STILL, wavers = false, mode = 0, strength = 0 } = corner(face.vertices[i]!);
             this.positions.push(p.x, p.y, p.z);
             this.uvs.push(corners[i * 2]!, corners[i * 2 + 1]!);
             this.shades.push(
@@ -152,9 +159,11 @@ class ChunkBuilder {
                 shade[1] * (tint?.[1] ?? 1),
                 shade[2] * (tint?.[2] ?? 1),
             );
-            const lamp = lamps.length === 0 ? 0 : lampAt(lamps, p.x / UNIT, -p.y / UNIT, -p.z / UNIT);
+            let lamp = lamps.length === 0 ? 0 : lampAt(lamps, p.x / UNIT, -p.y / UNIT, -p.z / UNIT);
+            const share = lamp === 0 ? 0 : this.engine === 4 ? facing(normal, p, lamps[lamp - 1]!) : 100;
+            if (share === 0) lamp = 0;
             this.turns.push(
-                texture.tile,
+                texture.tile | (share << 8),
                 turn?.start ?? 0,
                 turn === null ? 0 : (turn.count << 8) | turn.place,
                 packFlags({ corner: i, wavers, water: this.tinted, slide: turn?.slide ?? 0, lamp, mode, strength }),
@@ -201,9 +210,34 @@ class ChunkBuilder {
         };
     }
 
+    /** Whether anything in the level throws light. */
+    get lit(): boolean {
+        return this.life !== null && this.life.lamps.length > 0;
+    }
+
     get empty(): boolean {
         return this.positions.length === 0;
     }
+}
+
+/** TR4: how much of a fire's light falls on a corner, in hundredths of the texture's own brightness: up to twice that, and none on one turned away, or on a placed thing, which has its own light. */
+function facing(normal: Vector3 | undefined, p: Vector3, { x, y, z }: Lamp): number {
+    if (normal === undefined) return 0;
+    const to = toThree(x, y, z).sub(p).normalize();
+    return Math.round(200 * Math.max(0, normal.dot(to)));
+}
+
+/** Where each corner of a room faces: the middle between the faces that meet there. */
+function cornerNormals(room: Room, points: readonly Vector3[]): Vector3[] {
+    const normals = points.map(() => new Vector3());
+    for (const face of [...room.quads, ...room.triangles]) {
+        const [a, b, c] = face.vertices.map((vertex) => points[vertex]);
+        if (a === undefined || b === undefined || c === undefined) continue;
+        // The files wind faces the other way round.
+        const normal = c.clone().sub(a).cross(b.clone().sub(a)).normalize();
+        for (const vertex of face.vertices) normals[vertex]?.add(normal);
+    }
+    return normals.map((normal) => normal.normalize());
 }
 
 /** What the files write for no room above or below. */
@@ -279,8 +313,10 @@ function addRoom(level: Level, room: Room, builder: ChunkBuilder): void {
     const early = level.engine <= 2;
     const surface = builder.water && level.engine <= 3 ? surfaceOf(level, room) : null;
     const mode = level.engine === 2 ? changingLight(room) : 0;
+    const normals = level.engine === 4 && builder.lit ? cornerNormals(room, points) : null;
     const corners = room.vertices.map((v, i): Corner => ({
         p: points[i]!,
+        ...(normals === null ? {} : { normal: normals[i]! }),
         shade: v.shade,
         wave: early ? (builder.water ? causticWave(v.x, v.y, v.z) : STILL) : roomWave(level.engine, v.attributes, room.waterScheme, v.x, v.y, v.z),
         wavers: builder.water && level.engine <= 3 && (v.attributes & ATTRIBUTE_FIXED) === 0 && v.y !== surface,
@@ -473,9 +509,17 @@ export function flippedRooms(level: Level): Set<number> {
 }
 
 /** `slide` is how many texels a frame the level's script moves the textures that slide (TR4). */
-export function buildScene(level: Level, horizon: Horizon | null = null, slide = 0): LevelScene {
+export function buildScene(level: Level, horizon: Horizon | null = null, slide = 0, fileName = ''): LevelScene {
     const flipped = flippedRooms(level);
-    const life = { textures: new MovingTextures(level, slide !== 0), lamps: findLamps(level) };
+    const fires = findEmitters(level, flipped, fileName);
+    for (const emitter of fires?.emitters ?? []) {
+        if (emitter.kind !== 'splash') continue;
+        const room = level.rooms[emitter.room]!;
+        emitter.shade = localShade(room, emitter.x, emitter.y, emitter.z);
+        if ((room.flags & ROOM_WATER) !== 0) emitter.shade = [emitter.shade[0] * WATER_TINT[0], emitter.shade[1] * WATER_TINT[1], emitter.shade[2] * WATER_TINT[2]];
+    }
+    const lamps = [...findLamps(level), ...(fires === null ? [] : fireLamps(fires))].slice(0, MOST_LAMPS);
+    const life = { textures: new MovingTextures(level, slide !== 0), lamps };
     const builders = new Map<number, ChunkBuilder>();
     for (const room of level.rooms) {
         if (flipped.has(room.index)) continue;
@@ -501,7 +545,8 @@ export function buildScene(level: Level, horizon: Horizon | null = null, slide =
         visibility: roomVisibility(level),
         corners: life.textures.build(),
         slide,
-        lamps: life.lamps,
+        lamps,
+        fires,
     };
 }
 

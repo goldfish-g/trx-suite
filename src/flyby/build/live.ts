@@ -215,7 +215,8 @@ export function roomWave(engine: LevelEngine, attributes: number, scheme: number
 
 // ---------------------------------------------------------------- light
 
-export type LampKind = 'electric' | 'pulse' | 'beacon';
+/** TR3's lamps, and any fire (emitters.ts). */
+export type LampKind = 'electric' | 'pulse' | 'beacon' | 'fire';
 
 export interface Lamp {
     kind: LampKind;
@@ -224,19 +225,22 @@ export interface Lamp {
     x: number;
     y: number;
     z: number;
+    /** How far its light ever reaches, in file units. */
+    reach: number;
+    /** Which of the level's emitters a fire is. */
+    emitter?: number;
 }
 
 /** TR3's lamps whose light changes. */
-const LAMPS: Record<number, LampKind> = { 319: 'electric', 321: 'pulse', 322: 'beacon' };
-/** How many lamps of a level can shine; no level of the games has more that a walk switches on. */
-export const MOST_LAMPS = 16;
-/** How far a lamp's light ever reaches, in file units. */
-const LAMP_REACH: Record<LampKind, number> = { electric: 2048, pulse: 3968, beacon: 2048 };
+const LAMPS: Record<number, Exclude<LampKind, 'fire'>> = { 319: 'electric', 321: 'pulse', 322: 'beacon' };
+/** How many lamps and fires of a level can shine; no level of the games has more that a walk switches on. */
+export const MOST_LAMPS = 64;
+const LAMP_REACH: Record<Exclude<LampKind, 'fire'>, number> = { electric: 2048, pulse: 3968, beacon: 2048 };
 /** The five switches of a trigger, which all have to be on. */
-const ALL_ON = 0x3e00;
+export const ALL_ON = 0x3e00;
 
 /** Which items Lara switches on just by walking over a floor, with the switches each walk turns on. */
-function walkedOn(level: Level): Map<number, number> {
+export function walkedOn(level: Level): Map<number, number> {
     const on = new Map<number, number>();
     const data = level.floorData;
     for (const room of level.rooms) {
@@ -276,7 +280,7 @@ export function findLamps(level: Level): Lamp[] {
         const kind = LAMPS[item.objectId];
         if (kind === undefined || lamps.length === MOST_LAMPS) return;
         if (((item.flags | (walked.get(index) ?? 0)) & ALL_ON) !== ALL_ON) return;
-        lamps.push({ kind, room: item.room, x: item.x, y: item.y, z: item.z });
+        lamps.push({ kind, room: item.room, x: item.x, y: item.y, z: item.z, reach: LAMP_REACH[kind] });
     });
     return lamps;
 }
@@ -288,7 +292,7 @@ export function lampAt(lamps: readonly Lamp[], x: number, y: number, z: number):
     for (let i = 0; i < lamps.length; i++) {
         const lamp = lamps[i]!;
         const distance = Math.hypot(lamp.x - x, lamp.y - y, lamp.z - z);
-        if (distance >= LAMP_REACH[lamp.kind] || distance >= nearest) continue;
+        if (distance >= lamp.reach || distance >= nearest) continue;
         nearest = distance;
         best = i + 1;
     }

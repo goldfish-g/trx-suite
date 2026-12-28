@@ -21,7 +21,7 @@ function room(changes: Partial<Room> = {}): Room {
 function level(changes: Partial<Level> = {}): Level {
     return {
         engine: 1, tiles: new Uint8Array(4), tileCount: 1, rooms: [], meshes: [], meshTree: new Int32Array(), frames: new Int16Array(),
-        moveables: new Map(), statics: new Map(), objectTextures: [], animatedTextures: [], slidingRuns: 0, items: [],
+        moveables: new Map(), statics: new Map(), objectTextures: [], animatedTextures: [], slidingRuns: 0, sprites: [], spriteRuns: new Map(), items: [],
         flybyCameras: [], floorData: new Uint16Array(), ...changes,
     } as Level;
 }
@@ -158,8 +158,8 @@ describe('lamps', () => {
 
     it('light what is near, the nearest one first', () => {
         const lamps = [
-            { kind: 'electric' as const, room: 0, x: 0, y: 0, z: 0 },
-            { kind: 'electric' as const, room: 0, x: 1024, y: 0, z: 0 },
+            { kind: 'electric' as const, room: 0, x: 0, y: 0, z: 0, reach: 2048 },
+            { kind: 'electric' as const, room: 0, x: 1024, y: 0, z: 0, reach: 2048 },
         ];
         expect(lampAt(lamps, 100, 0, 0)).toBe(1);
         expect(lampAt(lamps, 900, 0, 0)).toBe(2);

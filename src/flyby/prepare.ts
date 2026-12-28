@@ -56,7 +56,7 @@ export async function prepareLevel(bytes: Uint8Array, fileName: string, seed?: n
         planned !== undefined && planned !== null && planned.length > 0
             ? planned
             : planRoutes(level, { random: seed === undefined ? Math.random : seeded(seed), attempts, sky, budget: BUDGET_ON_THE_SPOT }).routes.map((r) => r.route);
-    return { scene: buildScene(level, horizon, level.engine === 4 ? tr4Slide(fileName) : 0), routes };
+    return { scene: buildScene(level, horizon, level.engine === 4 ? tr4Slide(fileName) : 0, fileName), routes };
 }
 
 export function preparedTransferables(prepared: PreparedLevel): ArrayBuffer[] {

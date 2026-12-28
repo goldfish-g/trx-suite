@@ -53,10 +53,10 @@ export interface LampLight {
 export class LampClock {
     readonly light: LampLight = { r: 0, g: 0, b: 0, reach: 1 };
     private life = 0;
-    private readonly kind: LampKind;
+    private readonly kind: Exclude<LampKind, 'fire'>;
     private readonly random: () => number;
 
-    constructor(kind: LampKind, random: () => number) {
+    constructor(kind: Exclude<LampKind, 'fire'>, random: () => number) {
         this.kind = kind;
         this.random = random;
     }
