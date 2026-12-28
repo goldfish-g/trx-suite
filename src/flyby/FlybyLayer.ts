@@ -17,7 +17,7 @@ import { WeatherMesh } from './WeatherMesh';
 
 const VERTEX = /* glsl */ `
 in vec3 shade;
-in vec4 turn; // tile and share of a lamp's light (<< 8), where its run starts, how many (<< 8) and which, flags (packFlags)
+in vec4 turn; // tile, where its run starts, how many (<< 8) and which, flags (packFlags)
 in vec4 wave; // where in the swing (256 to a turn), light swinging, light always, lift
 uniform float uFogNear;
 uniform float uFogFar;
@@ -34,15 +34,19 @@ uniform vec2 uWaver; // how far water distorts a room, of the screen
 uniform vec3 uWaterTint;
 uniform float uBrightest;
 uniform vec2 uRoomLight; // flickering, pulsing
+#if LAMPS > 0
+in vec4 lamp; // the lamps that light it, the strongest first, counted from 1
+in vec4 share; // how much of their light falls on it
 uniform vec4 uLamps[LAMPS]; // place and reach
 uniform vec3 uLampColours[LAMPS];
+#endif
 const float WHOLE_TURN = 6.2831853;
 #endif
 
 void main() {
     vec3 place = position;
     vUv = uv;
-    vLayer = float(int(turn.x) & 255);
+    vLayer = turn.x;
     vShade = shade;
     vec2 waver = vec2(0.0);
 #ifdef ALIVE
@@ -67,10 +71,15 @@ void main() {
     if ((lit & 1) != 0) {
         float strength = float(lit >> 2);
         light -= (strength - 16.0) / 8.0 * ((lit & 2) == 0 ? uRoomLight.x : uRoomLight.y);
-    } else if (lit != 0) {
-        int lamp = (lit >> 1) - 1;
-        light += max(0.0, 1.0 - distance(position, uLamps[lamp].xyz) / uLamps[lamp].w) * uLampColours[lamp] * float(int(turn.x) >> 8) / 100.0;
     }
+#if LAMPS > 0
+    vec3 lamps = vec3(0.0);
+    for (int i = 0; i < 4 && lamp[i] > 0.0; i++) {
+        vec4 from = uLamps[int(lamp[i]) - 1];
+        lamps += max(0.0, 1.0 - distance(position, from.xyz) / from.w) * share[i] * uLampColours[int(lamp[i]) - 1];
+    }
+    light += min(lamps, vec3(1.0)) * uBrightest;
+#endif
     if (light != vec3(0.0)) {
         vec3 tint = (flags & 8) != 0 ? uWaterTint : vec3(1.0);
         vShade = clamp(shade + light * tint, vec3(0.0), max(shade, uBrightest * tint));
@@ -127,7 +136,7 @@ const FADE_SECONDS = 1.4;
 const BASE_FOV = 78; // horizontal, degrees
 const WATERFALL_SLIDE = -7; // texels a frame, TR4's waterfall objects
 const WEATHER_BEFORE = 90; // frames of rain or snow before the camera arrives
-const LAMP_SIZES = [1, 4, 16, MOST_LAMPS]; // how many lamps a level's shaders are ready for
+const LAMP_SIZES = [0, 4, 16, MOST_LAMPS]; // how many lamps a level's shaders are ready for
 const MOST_PICTURES = 4096; // of TR1's and TR2's flames and splashes at once
 const FIRE_BEFORE = 110; // and of fires and smoke: as long as the longest puff lasts
 
@@ -138,6 +147,11 @@ function chunkGeometry(chunk: SceneChunk): THREE.BufferGeometry {
     geometry.setAttribute('shade', new THREE.BufferAttribute(chunk.shades, 3));
     geometry.setAttribute('turn', new THREE.BufferAttribute(chunk.turns, 4));
     geometry.setAttribute('wave', new THREE.BufferAttribute(chunk.waves, 4));
+    if (chunk.lights !== null) {
+        const lights = new THREE.InterleavedBuffer(chunk.lights, 8);
+        geometry.setAttribute('lamp', new THREE.InterleavedBufferAttribute(lights, 4, 0));
+        geometry.setAttribute('share', new THREE.InterleavedBufferAttribute(lights, 4, 4, true));
+    }
     geometry.setIndex(new THREE.BufferAttribute(chunk.indices, 1));
     geometry.addGroup(0, chunk.additiveStart, 0);
     geometry.addGroup(chunk.additiveStart, chunk.veilStart - chunk.additiveStart, 1);

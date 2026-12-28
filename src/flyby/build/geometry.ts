@@ -16,7 +16,7 @@ import { fireLamps, findEmitters, type LevelFires } from './emitters';
 import type { Horizon } from './horizons';
 import { cornerLight, lightSwing } from './light';
 import { ROOM_LIGHT_FLICKER, ROOM_LIGHT_PULSE, ROOM_OPEN, ROOM_WATER } from '../../../shared/level/types.ts';
-import { ATTRIBUTE_FIXED, causticWave, findLamps, lampAt, MOST_LAMPS, MovingTextures, packFlags, roomWave, STILL, textureCorners, type Lamp, type Wave } from './live';
+import { ATTRIBUTE_FIXED, causticWave, findLamps, lampsAt, MOST_LAMPS, MovingTextures, packFlags, roomWave, STILL, textureCorners, UNLIT, type Lamp, type Wave } from './live';
 
 export const UNIT = 1 / 1024;
 
@@ -28,10 +28,12 @@ export interface SceneChunk {
     uvs: Float32Array;
     /** Light multiplier per vertex, where 1 shows the texture as it is. */
     shades: Float32Array;
-    /** The tile each vertex samples (above it, << 8, how much of a lamp's light falls on it, in hundredths), then how its texture moves: where its run starts in LevelScene.corners, how many textures (<< 8) and which of them it shows first, and the flags of live.ts. */
+    /** The tile each vertex samples, then how its texture moves: where its run starts in LevelScene.corners, how many textures (<< 8) and which of them it shows first, and the flags of live.ts. */
     turns: Uint16Array;
     /** How each vertex moves with the water (live.ts). */
     waves: Int8Array;
+    /** Which lamps light each vertex, and how much of their light falls on it (lampsAt in live.ts), or null in a level without any. */
+    lights: Uint8Array | null;
     indices: Uint32Array;
     /** Indices from here on blend additively. */
     additiveStart: number;
@@ -116,6 +118,7 @@ class ChunkBuilder {
     shades: number[] = [];
     turns: number[] = [];
     waves: number[] = [];
+    lights: number[] = [];
     opaque: number[] = [];
     additive: number[] = [];
     veils: number[] = [];
@@ -148,7 +151,6 @@ class ChunkBuilder {
         const base = this.positions.length / 3;
         const corners = textureCorners(texture, count);
         const turn = this.life?.textures.turn(face.texture, count) ?? null;
-        const lamps = this.life?.lamps ?? [];
         const tint = this.tinted ? WATER_TINT : null;
         for (let i = 0; i < count; i++) {
             const { p, shade, normal, wave = STILL, wavers = false, mode = 0, strength = 0 } = corner(face.vertices[i]!);
@@ -159,18 +161,24 @@ class ChunkBuilder {
                 shade[1] * (tint?.[1] ?? 1),
                 shade[2] * (tint?.[2] ?? 1),
             );
-            let lamp = lamps.length === 0 ? 0 : lampAt(lamps, p.x / UNIT, -p.y / UNIT, -p.z / UNIT);
-            const share = lamp === 0 ? 0 : this.engine === 4 ? facing(normal, p, lamps[lamp - 1]!) : 100;
-            if (share === 0) lamp = 0;
+            const lights = this.lightsOn(p, normal);
+            if (this.lit) this.lights.push(...lights);
             this.turns.push(
-                texture.tile | (share << 8),
+                texture.tile,
                 turn?.start ?? 0,
                 turn === null ? 0 : (turn.count << 8) | turn.place,
-                packFlags({ corner: i, wavers, water: this.tinted, slide: turn?.slide ?? 0, lamp, mode, strength }),
+                packFlags({ corner: i, wavers, water: this.tinted, slide: turn?.slide ?? 0, lit: lights !== UNLIT, mode, strength }),
             );
             this.waves.push(...wave);
         }
         this.triangles(additive ? this.additive : this.opaque, base, count, face.doubleSided);
+    }
+
+    /** The lamps that light a corner. In TR4 by the way it faces, and none on a placed thing, which has its own light. */
+    private lightsOn(p: Vector3, normal: Vector3 | undefined): readonly number[] {
+        if (!this.lit || (this.engine === 4 && normal === undefined)) return UNLIT;
+        const facing = this.engine === 4 ? { x: normal!.x, y: -normal!.y, z: -normal!.z } : undefined;
+        return lampsAt(this.life!.lamps, p.x / UNIT, -p.y / UNIT, -p.z / UNIT, facing);
     }
 
     /** Lays a colour over what is behind a face, at each of its corners as strongly as `strengths` says, 0–1. */
@@ -182,6 +190,7 @@ class ChunkBuilder {
             this.shades.push(...colour);
             this.turns.push(0, 0, 0, 0);
             this.waves.push(...STILL);
+            if (this.lit) this.lights.push(...UNLIT);
         });
         this.triangles(this.veils, base, points.length, false);
     }
@@ -203,6 +212,7 @@ class ChunkBuilder {
             shades: new Float32Array(this.shades),
             turns: new Uint16Array(this.turns),
             waves: new Int8Array(this.waves),
+            lights: this.lit ? new Uint8Array(this.lights) : null,
             indices: new Uint32Array([...this.opaque, ...this.additive, ...this.veils]),
             additiveStart: this.opaque.length,
             veilStart: this.opaque.length + this.additive.length,
@@ -218,13 +228,6 @@ class ChunkBuilder {
     get empty(): boolean {
         return this.positions.length === 0;
     }
-}
-
-/** TR4: how much of a fire's light falls on a corner, in hundredths of the texture's own brightness: up to twice that, and none on one turned away, or on a placed thing, which has its own light. */
-function facing(normal: Vector3 | undefined, p: Vector3, { x, y, z }: Lamp): number {
-    if (normal === undefined) return 0;
-    const to = toThree(x, y, z).sub(p).normalize();
-    return Math.round(200 * Math.max(0, normal.dot(to)));
 }
 
 /** Where each corner of a room faces: the middle between the faces that meet there. */

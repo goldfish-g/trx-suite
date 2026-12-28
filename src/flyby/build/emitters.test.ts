@@ -110,14 +110,14 @@ describe('the light of fires', () => {
         const shares = (engine: Level['engine'], objectId: number, flip: boolean) => {
             const quads = [face(0)].map((quad) => (flip ? { ...quad, vertices: [...quad.vertices].reverse() } : quad));
             const chunk = buildScene(level(engine, [{ objectId, x: 512, y: -256, z: 512 }], { rooms: [room({ vertices, quads })], objectTextures: [texture] })).chunks[0]!;
-            return [0, 1, 2, 3].map((i) => ({ tile: chunk.turns[i * 4]! & 255, share: chunk.turns[i * 4]! >> 8, lamp: chunk.turns[i * 4 + 3]! >> 7 }));
+            return [0, 1, 2, 3].map((i) => ({ tile: chunk.turns[i * 4], lamp: chunk.lights![i * 8]!, share: chunk.lights![i * 8 + 4]! }));
         };
         const sides = [shares(4, 143, false), shares(4, 143, true)];
         // One way round the floor faces the fire, at the same slant from every corner; the other way it gets nothing.
         const facing = sides.find((side) => side[0]!.share > 0)!;
         const away = sides.find((side) => side !== facing)!;
-        for (const corner of facing) expect(corner).toEqual({ tile: 3, share: Math.round((200 * 256) / Math.hypot(256, 512, 512)), lamp: 1 });
+        for (const corner of facing) expect(corner).toEqual({ tile: 3, share: Math.round((255 * 256) / Math.hypot(256, 512, 512)), lamp: 1 });
         for (const corner of away) expect(corner).toEqual({ tile: 3, share: 0, lamp: 0 });
-        for (const corner of shares(3, 330, false)) expect(corner).toEqual({ tile: 3, share: 100, lamp: 1 });
+        for (const corner of shares(3, 330, false)) expect(corner).toEqual({ tile: 3, share: 255, lamp: 1 });
     });
 });
