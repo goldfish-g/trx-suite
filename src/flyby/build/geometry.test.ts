@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Face, Item, Level, Mesh, MoveableDef, ObjectTexture, Room } from '../../../shared/level/types.ts';
+import { ROOM_WATER } from '../../../shared/level/types.ts';
 import { buildScene } from './geometry';
 
 const corners = [{ u: 0, v: 0 }, { u: 64, v: 0 }, { u: 64, v: 64 }, { u: 0, v: 64 }];
@@ -45,5 +46,15 @@ describe('the pyramid that marks what steers a level', () => {
     it('is only that very shape, and only in the games that have it', () => {
         expect(drawn(3, pyramid(176))).toBe(1);
         expect(drawn(2, pyramid(177))).toBe(1);
+    });
+});
+
+describe('the colour of water', () => {
+    const vertices = [0, 1, 2, 3].map((i) => ({ x: (i % 2) * 1024, y: i < 2 ? -4096 : 0, z: 0, shade: [1, 1, 1] as const, attributes: 0 }));
+    const light = (engine: 3 | 4) => [...buildScene(level({ engine, rooms: [room({ flags: ROOM_WATER, vertices, quads: [face([0, 1, 2, 3])] })] })).chunks[0]!.shades.slice(0, 3)];
+
+    it('lies over the water rooms of the first three games, and not over TR4’s, whose light has it already', () => {
+        expect(light(3)).toEqual([0.55, 0.85, 1].map((n) => expect.closeTo(n, 5)));
+        expect(light(4)).toEqual([1, 1, 1]);
     });
 });

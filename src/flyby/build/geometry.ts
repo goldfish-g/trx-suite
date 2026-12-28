@@ -73,6 +73,7 @@ export interface RoomVisibility {
     portals: { toRoom: number; normal: [number, number, number]; corners: number[] }[];
 }
 
+/** The colour water gives a room in TR1 to TR3. TR4's rooms have it in their own light. */
 export const WATER_TINT: Shade = [0.55, 0.85, 1.0];
 const LIGHT_DIRECTION = new Vector3(0.35, 0.85, 0.4).normalize();
 const SKYBOX_IDS: Record<number, number> = { 2: 254, 3: 355, 4: 459 };
@@ -107,12 +108,15 @@ class ChunkBuilder {
     additive: number[] = [];
 
     readonly water: boolean;
+    /** Water colours what is in it. */
+    private readonly tinted: boolean;
     private readonly textures: readonly ObjectTexture[];
     private readonly life: LevelLife | null;
 
-    constructor(textures: readonly ObjectTexture[], water: boolean, life: LevelLife | null) {
+    constructor(textures: readonly ObjectTexture[], water: boolean, life: LevelLife | null, engine = 0) {
         this.textures = textures;
         this.water = water;
+        this.tinted = water && engine !== 4;
         this.life = life;
     }
 
@@ -130,7 +134,7 @@ class ChunkBuilder {
         const corners = textureCorners(texture, count);
         const turn = this.life?.textures.turn(face.texture, count) ?? null;
         const lamps = this.life?.lamps ?? [];
-        const tint = this.water ? WATER_TINT : null;
+        const tint = this.tinted ? WATER_TINT : null;
         for (let i = 0; i < count; i++) {
             const { p, shade, wave = STILL, wavers = false, mode = 0, strength = 0 } = corner(face.vertices[i]!);
             this.positions.push(p.x, p.y, p.z);
@@ -145,7 +149,7 @@ class ChunkBuilder {
                 texture.tile,
                 turn?.start ?? 0,
                 turn === null ? 0 : (turn.count << 8) | turn.place,
-                packFlags({ corner: i, wavers, water: this.water, slide: turn?.slide ?? 0, lamp, mode, strength }),
+                packFlags({ corner: i, wavers, water: this.tinted, slide: turn?.slide ?? 0, lamp, mode, strength }),
             );
             this.waves.push(...wave);
         }
@@ -393,7 +397,7 @@ export function buildScene(level: Level, horizon: Horizon | null = null, slide =
     for (const room of level.rooms) {
         if (flipped.has(room.index)) continue;
         const water = (room.flags & ROOM_WATER) !== 0;
-        const builder = new ChunkBuilder(level.objectTextures, water, life);
+        const builder = new ChunkBuilder(level.objectTextures, water, life, level.engine);
         addRoom(level, room, builder);
         builders.set(room.index, builder);
     }
