@@ -4,7 +4,7 @@
 // dark. What moves in the level (build/live.ts) the vertex shader moves.
 
 import * as THREE from 'three';
-import { UNIT, WATER_TINT, type SceneChunk } from './build/geometry';
+import { CLOUD_LENGTH, UNIT, WATER_TINT, type SceneChunk } from './build/geometry';
 import { isAlive, MOST_LAMPS, SLIDE_PERIODS, TABLE_WIDTH } from './build/live';
 import { FRAMES_PER_SECOND, LampClock, roomFlicker, roomPulse, slideOffset, textureStep, waverPixels, waveTurn } from './clock';
 import type { PreparedLevel, RouteData } from './prepare';
@@ -167,6 +167,8 @@ export class FlybyLayer {
     private readonly speed: number;
     private readonly reducedMotion: boolean;
     private readonly sky: THREE.Object3D | null = null;
+    /** TR4's clouds, and how far they drift in file units a frame. */
+    private readonly clouds: { sheet: THREE.Object3D; drift: number } | null = null;
     private player: RoutePlayer | null = null;
     private routeOrder: number[] = [];
     private time = 0;
@@ -270,6 +272,16 @@ export class FlybyLayer {
         }
         const skyMaterials = [makeMaterial(false, false), makeMaterial(true, false)];
 
+        const around = (chunk: SceneChunk, order: number): THREE.Object3D => {
+            const geometry = chunkGeometry(chunk);
+            this.geometries.push(geometry);
+            const mesh = new THREE.Mesh(geometry, skyMaterials);
+            mesh.renderOrder = order;
+            mesh.frustumCulled = false;
+            this.scene.add(mesh);
+            return mesh;
+        };
+
         const bounds = new THREE.Box3();
         for (const chunk of scene.chunks) {
             const geometry = chunkGeometry(chunk);
@@ -290,15 +302,8 @@ export class FlybyLayer {
             geometry.computeBoundingBox();
             if (geometry.boundingBox !== null) bounds.union(geometry.boundingBox);
         }
-        if (scene.sky !== null) {
-            const geometry = chunkGeometry(scene.sky);
-            this.geometries.push(geometry);
-            const sky = new THREE.Mesh(geometry, skyMaterials);
-            sky.renderOrder = -1;
-            sky.frustumCulled = false;
-            this.sky = sky;
-            this.scene.add(sky);
-        }
+        if (scene.clouds !== null) this.clouds = { sheet: around(scene.clouds.sheet, -2), drift: scene.clouds.drift };
+        if (scene.sky !== null) this.sky = around(scene.sky, -1);
         if (options.weather && !options.reducedMotion) {
             const falling = new Weather(options.weather, new OpenAir(scene.visibility));
             this.weather = { falling, drawn: new WeatherMesh(falling, this.fade) };
@@ -392,7 +397,7 @@ export class FlybyLayer {
         camera.fov = Math.min(Math.max(vertical, 42), 82);
         camera.aspect = aspect;
         camera.updateProjectionMatrix();
-        if (this.sky !== null) this.sky.position.copy(camera.position);
+        this.sky?.position.copy(camera.position);
 
         camera.updateMatrixWorld();
         const visible = this.cullingEnabled ? this.culler.visibleRooms(camera) : null;
@@ -402,6 +407,11 @@ export class FlybyLayer {
             if (mesh.visible) this.visibleCount++;
         }
         this.move(dt);
+        if (this.clouds !== null) {
+            const { sheet, drift } = this.clouds;
+            sheet.position.copy(camera.position);
+            sheet.position.x -= slideOffset(drift, CLOUD_LENGTH, this.frames) * UNIT;
+        }
     }
 
     /** Moves the level's water, textures and lamps on by `dt` seconds. */

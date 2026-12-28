@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Face, Item, Level, Mesh, MoveableDef, ObjectTexture, Room } from '../../../shared/level/types.ts';
 import { ROOM_WATER } from '../../../shared/level/types.ts';
-import { buildScene } from './geometry';
+import { buildScene, CLOUD_LENGTH } from './geometry';
 
 const corners = [{ u: 0, v: 0 }, { u: 64, v: 0 }, { u: 64, v: 64 }, { u: 0, v: 64 }];
 const texture = (tile: number): ObjectTexture => ({ attributes: 0, tile, uv: corners });
@@ -76,5 +76,27 @@ describe('a sky', () => {
         const even = expect.closeTo(215 / 255, 5);
         expect(light(3, 355)).toEqual({ ring: even, cap: even, fan: 0 });
         expect(light(2, 254)).toEqual({ ring: 1, cap: 1, fan: 1 });
+    });
+});
+
+describe('TR4’s clouds', () => {
+    const horizon = { tint: [0.5, 1, 1.5], drift: 16 } as const;
+    const dome = mesh([[0, 0, 0], [900, 0, 0], [0, 0, 900]], [], [face([0, 1, 2])]);
+
+    it('are a sheet of their own that looks the same after one picture of them', () => {
+        const { clouds, sky } = buildScene(level({ engine: 4, meshes: [dome], moveables: onlyMesh(459) }), horizon);
+        expect(sky!.positions.length).toBe(9);
+        expect(clouds!.drift).toBe(16);
+        const xs = clouds!.sheet.positions.filter((_, i) => i % 3 === 0);
+        const ys = clouds!.sheet.positions.filter((_, i) => i % 3 === 1);
+        expect(new Set(ys)).toEqual(new Set([1.5]));
+        // Every edge lies a whole number of pictures from every other.
+        expect([...xs].every((x) => ((x / (CLOUD_LENGTH / 1024)) * 2) % 1 === 0)).toBe(true);
+        expect([...clouds!.sheet.shades.slice(0, 3)]).toEqual([0.5, 1, 1.5]);
+    });
+
+    it('are only there where the level’s script has them', () => {
+        expect(buildScene(level({ engine: 4, meshes: [dome], moveables: onlyMesh(459) }), null).clouds).toBeNull();
+        expect(buildScene(level({ engine: 3, meshes: [dome], moveables: onlyMesh(355) })).clouds).toBeNull();
     });
 });

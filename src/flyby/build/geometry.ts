@@ -41,8 +41,10 @@ export interface LevelScene {
     tiles: Uint8Array;
     tileCount: number;
     chunks: SceneChunk[];
-    /** A skybox to draw around the camera, for TR2 and TR3. */
+    /** A skybox to draw around the camera, for TR2 to TR4. */
     sky: SceneChunk | null;
+    /** TR4's sheet of clouds, behind the skybox, and how far it drifts in file units a frame. */
+    clouds: { sheet: SceneChunk; drift: number } | null;
     /** What the camera needs to tell which rooms it can see. */
     visibility: RoomVisibility[];
     /** Where on the tiles the corners of the moving textures lie, in rows of 256: u, v, tile and nothing. */
@@ -318,31 +320,31 @@ function addItems(level: Level, builders: Map<number, ChunkBuilder>): void {
     }
 }
 
-/** How far above the camera TR4's cloud layer hangs, how far it reaches, and the size of one repeat of its texture, in squares. */
-const CLOUD_HEIGHT = 2.5;
-const CLOUD_REACH = 75;
-const CLOUD_TILE = 6;
+/** How far above the camera TR4's clouds hang, and how long and wide one picture of them is, in file units. */
+const CLOUD_HEIGHT = 1536;
+export const CLOUD_LENGTH = 11264;
+const CLOUD_WIDTH = 9728;
+/** How many pictures of them lie side by side from the camera to where they meet the horizon. */
+const CLOUD_REPEATS = 8;
 
 /**
- * TR4's cloud layer: a flat sheet of the level's sky texture over the
- * camera, tinted as the level's script says.
+ * TR4's clouds: a flat sheet of the level's sky texture over the camera,
+ * tinted as the level's script says. It drifts along its length, so that
+ * after one picture it looks as it did.
  */
-function addClouds(builder: ChunkBuilder, horizon: Horizon, texture: number): void {
-    const n = Math.round((2 * CLOUD_REACH) / CLOUD_TILE);
-    const face: Face = { vertices: [0, 1, 2, 3], texture, doubleSided: true, effects: 0 };
-    for (let i = 0; i < n; i++) {
-        for (let j = 0; j < n; j++) {
-            const x0 = -CLOUD_REACH + i * CLOUD_TILE;
-            const z0 = -CLOUD_REACH + j * CLOUD_TILE;
-            const corners = [
-                new Vector3(x0, CLOUD_HEIGHT, z0),
-                new Vector3(x0 + CLOUD_TILE, CLOUD_HEIGHT, z0),
-                new Vector3(x0 + CLOUD_TILE, CLOUD_HEIGHT, z0 + CLOUD_TILE),
-                new Vector3(x0, CLOUD_HEIGHT, z0 + CLOUD_TILE),
-            ];
+function buildClouds(level: Level, horizon: Horizon): { sheet: SceneChunk; drift: number } {
+    const builder = new ChunkBuilder([cloudTexture(level)], false, null);
+    const face: Face = { vertices: [0, 1, 2, 3], texture: 0, doubleSided: true, effects: 0 };
+    for (let i = -CLOUD_REPEATS; i < CLOUD_REPEATS; i++) {
+        for (let j = -CLOUD_REPEATS; j < CLOUD_REPEATS; j++) {
+            const x = (i + 0.5) * CLOUD_LENGTH;
+            const z = (j + 0.5) * CLOUD_WIDTH;
+            const corners = [[1, 1], [-1, 1], [-1, -1], [1, -1]].map(([a, b]) =>
+                toThree(x + (a! * CLOUD_LENGTH) / 2, -CLOUD_HEIGHT, z + (b! * CLOUD_WIDTH) / 2));
             builder.face(face, (vertex) => ({ p: corners[vertex]!, shade: horizon.tint }), false);
         }
     }
+    return { sheet: builder.build(-1), drift: horizon.drift };
 }
 
 const BLACK: Shade = [0, 0, 0];
@@ -379,13 +381,7 @@ function buildSky(level: Level, horizon: Horizon | null): SceneChunk | null {
     const id = SKYBOX_IDS[level.engine];
     const def = id === undefined ? undefined : level.moveables.get(id);
     if (def === undefined) return null;
-    let textures = level.objectTextures;
-    const builder = new ChunkBuilder(
-        level.engine === 4 ? (textures = [...textures, cloudTexture(level)]) : textures,
-        false,
-        null,
-    );
-    if (level.engine === 4 && horizon !== null) addClouds(builder, horizon, textures.length - 1);
+    const builder = new ChunkBuilder(level.objectTextures, false, null);
     const matrices = poseMoveable(level, def, new Matrix4());
     for (let i = 0; i < def.meshCount; i++) {
         const mesh = level.meshes[def.firstMesh + i];
@@ -430,6 +426,7 @@ export function buildScene(level: Level, horizon: Horizon | null = null, slide =
         builders.set(room.index, builder);
     }
     addItems(level, builders);
+    const sky = buildSky(level, horizon);
     const chunks: SceneChunk[] = [];
     for (const [index, builder] of builders) {
         if (!builder.empty) chunks.push(builder.build(index));
@@ -439,7 +436,8 @@ export function buildScene(level: Level, horizon: Horizon | null = null, slide =
         tiles: level.tiles,
         tileCount: level.tileCount,
         chunks,
-        sky: buildSky(level, horizon),
+        sky,
+        clouds: sky === null || horizon === null ? null : buildClouds(level, horizon),
         visibility: roomVisibility(level),
         corners: life.textures.build(),
         slide,
@@ -475,7 +473,8 @@ export function roomVisibility(level: Level): RoomVisibility[] {
 /** The buffers of a scene, to hand to another thread without copying. */
 export function sceneTransferables(scene: LevelScene): ArrayBuffer[] {
     const buffers: ArrayBuffer[] = [scene.tiles.buffer as ArrayBuffer, scene.corners.buffer as ArrayBuffer];
-    for (const chunk of scene.sky === null ? scene.chunks : [...scene.chunks, scene.sky]) {
+    for (const chunk of [...scene.chunks, scene.sky, scene.clouds?.sheet]) {
+        if (!chunk) continue;
         buffers.push(
             chunk.positions.buffer as ArrayBuffer,
             chunk.uvs.buffer as ArrayBuffer,
