@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Face, Item, Level, Mesh, ObjectTexture, Room, Sector } from '../../../shared/level/types.ts';
 import { ROOM_LIGHT_FLICKER, ROOM_LIGHT_PULSE, ROOM_WATER } from '../../../shared/level/types.ts';
 import { buildScene } from './geometry';
-import { causticWave, findLamps, lampAt, MovingTextures, packFlags, roomWave, SLIDE_SCRIPT, SLIDE_WATERFALL, STILL, TABLE_WIDTH, textureCorners, type Turn } from './live';
+import { causticWave, findLamps, isAlive, lampAt, MovingTextures, packFlags, roomWave, SLIDE_SCRIPT, SLIDE_WATERFALL, STILL, TABLE_WIDTH, textureCorners, type Turn } from './live';
 
 function texture(tile: number, u = 0, v = 0, size = 64): ObjectTexture {
     return { attributes: 0, tile, uv: [{ u, v }, { u: u + size, v }, { u: u + size, v: v + size }, { u, v: v + size }] };
@@ -173,6 +173,19 @@ describe('the flags', () => {
         expect(packFlags(all)).toBe(3 | 4 | 8 | (2 << 4) | (16 << 7));
         expect(packFlags({ ...all, lamp: 0, mode: ROOM_LIGHT_PULSE, strength: 31 })).toBe(3 | 4 | 8 | (2 << 4) | (1 << 6) | (1 << 7) | (31 << 8));
         expect(packFlags({ ...all, mode: ROOM_LIGHT_FLICKER, strength: 5 }) >> 6).toBe(1 | (5 << 2));
+    });
+
+    it('tell whether anything lives', () => {
+        const nothing = { corner: 3, wavers: false, water: true, slide: 0, lamp: 0, mode: 0, strength: 0 };
+        const turns = (run: number, flags = nothing) => Uint16Array.of(5, 0, 0, packFlags({ ...nothing, corner: 1 }), 5, 8, run, packFlags(flags));
+        const still = new Int8Array(8).fill(0);
+        expect(isAlive(turns(0), still)).toBe(false);
+        expect(isAlive(turns(0), Int8Array.of(0, 0, 0, 0, 99, 0, 0, 0))).toBe(false);
+        expect(isAlive(turns(2 << 8), still)).toBe(true);
+        expect(isAlive(turns(0, { ...nothing, wavers: true }), still)).toBe(true);
+        expect(isAlive(turns(0, { ...nothing, lamp: 1 }), still)).toBe(true);
+        expect(isAlive(turns(0, { ...nothing, mode: ROOM_LIGHT_FLICKER }), still)).toBe(true);
+        expect(isAlive(turns(0), Int8Array.of(0, 0, 0, 0, 0, -24, 0, 0))).toBe(true);
     });
 });
 

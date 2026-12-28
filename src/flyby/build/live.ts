@@ -317,3 +317,11 @@ export function packFlags(flags: LiveFlags): number {
     const light = flags.mode !== 0 ? 1 | ((flags.mode - 1) << 1) | (flags.strength << 2) : flags.lamp << 1;
     return flags.corner | (flags.wavers ? 4 : 0) | (flags.water ? 8 : 0) | (flags.slide << 4) | (light << 6);
 }
+
+/** Whether anything among these corners (as SceneChunk has them) can move or change its light. */
+export function isAlive(turns: Uint16Array, waves: Int8Array): boolean {
+    // Which corner it is and that it is under water move nothing by themselves.
+    for (let i = 0; i < turns.length; i += 4) if (turns[i + 2] !== 0 || (turns[i + 3]! & ~11) !== 0) return true;
+    // Where in the swing a corner is matters only to one that swings.
+    return waves.some((n, i) => (i & 3) !== 0 && n !== 0);
+}

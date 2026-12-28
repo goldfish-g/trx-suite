@@ -1,5 +1,5 @@
-// Draws a level's rain and snow (weather.ts) in one go: the same small
-// square again and again, stretched to a streak for a drop.
+// Draws a level's rain and snow (weather.ts) in one go: a small square for a
+// flake, stretched to a streak for a drop.
 
 import * as THREE from 'three';
 import { UNIT } from './build/geometry';
@@ -65,27 +65,39 @@ void main() {
 }
 `;
 
+const SQUARE = [-1, -1, 1, -1, 1, 1, -1, 1];
+
 export class WeatherMesh {
     readonly mesh: THREE.Mesh;
     private readonly weather: Weather;
-    private readonly geometry = new THREE.InstancedBufferGeometry();
+    private readonly geometry = new THREE.BufferGeometry();
     private readonly material: THREE.ShaderMaterial;
-    private readonly drops = new THREE.InstancedBufferAttribute(new Float32Array(MOST_DROPS * 4), 4);
-    /** Rain: from the lower end to the upper one. Snow: the half width. */
-    private readonly shape: THREE.InstancedBufferAttribute;
+    /**
+     * Four times each drop, once for each corner: its place and light, then
+     * for rain the way to its upper end, for snow its half width. Not as
+     * instances: weak graphics chips take those one by one.
+     */
+    private readonly corners: THREE.InterleavedBuffer;
 
     constructor(weather: Weather, fade: { value: number }) {
         this.weather = weather;
         const rain = weather.kind === 'rain';
-        this.geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0]), 3));
-        this.geometry.setIndex([0, 1, 2, 0, 2, 3]);
-        this.drops.setUsage(THREE.DynamicDrawUsage);
-        this.geometry.setAttribute('drop', this.drops);
-        const numbers = rain ? 3 : 1;
-        this.shape = new THREE.InstancedBufferAttribute(new Float32Array(MOST_DROPS * numbers), numbers);
-        this.shape.setUsage(THREE.DynamicDrawUsage);
-        this.geometry.setAttribute(rain ? 'from' : 'size', this.shape);
-        this.geometry.instanceCount = 0;
+        const squares = new Float32Array(MOST_DROPS * SQUARE.length);
+        const index = new Uint16Array(MOST_DROPS * 6);
+        for (let i = 0; i < MOST_DROPS; i++) {
+            squares.set(SQUARE, i * SQUARE.length);
+            index.set([0, 1, 2, 0, 2, 3].map((corner) => i * 4 + corner), i * 6);
+        }
+        this.geometry.setAttribute('position', new THREE.BufferAttribute(squares, 2));
+        this.geometry.setIndex(new THREE.BufferAttribute(index, 1));
+        const shape = rain ? 3 : 1;
+        this.corners = new THREE.InterleavedBuffer(new Float32Array(MOST_DROPS * 4 * (4 + shape)), 4 + shape);
+        this.corners.setUsage(THREE.DynamicDrawUsage);
+        this.geometry.setAttribute('drop', new THREE.InterleavedBufferAttribute(this.corners, 4, 0));
+        this.geometry.setAttribute(rain ? 'from' : 'size', new THREE.InterleavedBufferAttribute(this.corners, shape, 4));
+        this.geometry.setDrawRange(0, 0);
+        // It is everywhere the camera is; the squares alone do not tell where.
+        this.geometry.boundingSphere = new THREE.Sphere();
         this.material = new THREE.ShaderMaterial({
             glslVersion: THREE.GLSL3,
             vertexShader: rain ? RAIN_VERTEX : SNOW_VERTEX,
@@ -105,26 +117,26 @@ export class WeatherMesh {
 
     /** Puts the drops where they are, `part` of the way from the last frame to this one. */
     update(part: number): void {
-        const drops = this.drops.array as Float32Array;
-        const shape = this.shape.array as Float32Array;
+        const numbers = this.corners.array as Float32Array;
         const rain = this.weather.kind === 'rain';
         let i = 0;
-        let j = 0;
-        this.geometry.instanceCount = this.weather.each(part, (drop) => {
-            drops[i++] = drop.x * UNIT;
-            drops[i++] = -drop.y * UNIT;
-            drops[i++] = -drop.z * UNIT;
-            drops[i++] = drop.light;
-            if (rain) {
-                shape[j++] = drop.dx * UNIT;
-                shape[j++] = -drop.dy * UNIT;
-                shape[j++] = -drop.dz * UNIT;
-            } else {
-                shape[j++] = drop.size * UNIT;
+        const count = this.weather.each(part, (drop) => {
+            for (let corner = 0; corner < 4; corner++) {
+                numbers[i++] = drop.x * UNIT;
+                numbers[i++] = -drop.y * UNIT;
+                numbers[i++] = -drop.z * UNIT;
+                numbers[i++] = drop.light;
+                if (rain) {
+                    numbers[i++] = drop.dx * UNIT;
+                    numbers[i++] = -drop.dy * UNIT;
+                    numbers[i++] = -drop.dz * UNIT;
+                } else {
+                    numbers[i++] = drop.size * UNIT;
+                }
             }
         });
-        this.drops.needsUpdate = true;
-        this.shape.needsUpdate = true;
+        this.geometry.setDrawRange(0, count * 6);
+        this.corners.needsUpdate = true;
     }
 
     /** Fits them to the picture: a drop is a line of the original's 480, and a little less than its share on a sharper picture. */

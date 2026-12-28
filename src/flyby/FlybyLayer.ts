@@ -5,7 +5,7 @@
 
 import * as THREE from 'three';
 import { UNIT, WATER_TINT, type SceneChunk } from './build/geometry';
-import { MOST_LAMPS, SLIDE_PERIODS, TABLE_WIDTH } from './build/live';
+import { isAlive, MOST_LAMPS, SLIDE_PERIODS, TABLE_WIDTH } from './build/live';
 import { FRAMES_PER_SECOND, LampClock, roomFlicker, roomPulse, slideOffset, textureStep, waverPixels, waveTurn } from './clock';
 import type { PreparedLevel, RouteData } from './prepare';
 import { CameraAim, createPlayer, type RoutePlayer } from './route/player';
@@ -19,7 +19,11 @@ in vec4 turn; // tile, where its run starts, how many (<< 8) and which, flags (p
 in vec4 wave; // where in the swing (256 to a turn), light swinging, light always, lift
 uniform float uFogNear;
 uniform float uFogFar;
-uniform bool uLive; // off shows the level standing still
+out vec2 vUv;
+flat out float vLayer;
+out vec3 vShade;
+out float vFog;
+#ifdef ALIVE
 uniform highp sampler2D uCorners;
 uniform int uStep;
 uniform vec2 uSlide;
@@ -30,12 +34,8 @@ uniform float uBrightest;
 uniform vec2 uRoomLight; // flickering, pulsing
 uniform vec4 uLamps[${MOST_LAMPS}]; // place and reach
 uniform vec3 uLampColours[${MOST_LAMPS}];
-out vec2 vUv;
-flat out float vLayer;
-out vec3 vShade;
-out float vFog;
-
 const float WHOLE_TURN = 6.2831853;
+#endif
 
 void main() {
     vec3 place = position;
@@ -43,41 +43,41 @@ void main() {
     vLayer = turn.x;
     vShade = shade;
     vec2 waver = vec2(0.0);
-    if (uLive) {
-        int flags = int(turn.w);
-        int run = int(turn.z);
-        if (run != 0) {
-            int which = ((run & 255) + uStep) % (run >> 8);
-            int corner = int(turn.y) + which * 4 + (flags & 3);
-            vec3 to = texelFetch(uCorners, ivec2(corner % ${TABLE_WIDTH}, corner / ${TABLE_WIDTH}), 0).xyz;
-            vUv = to.xy;
-            vLayer = to.z;
-            int slide = (flags >> 4) & 3;
-            if (slide != 0) vUv.y += slide == 1 ? uSlide.x : uSlide.y;
-        }
-        vec3 light = vec3(0.0);
-        if (wave.y != 0.0 || wave.z != 0.0 || wave.w != 0.0) {
-            float swing = sin(WHOLE_TURN * (uTurn + wave.x / 256.0));
-            place.y += wave.w * swing / 1024.0;
-            light = vec3((wave.y * swing + wave.z) / 128.0);
-        }
-        int lit = flags >> 6;
-        if ((lit & 1) != 0) {
-            float strength = float(lit >> 2);
-            light -= (strength - 16.0) / 8.0 * ((lit & 2) == 0 ? uRoomLight.x : uRoomLight.y);
-        } else if (lit != 0) {
-            int lamp = (lit >> 1) - 1;
-            light += max(0.0, 1.0 - distance(position, uLamps[lamp].xyz) / uLamps[lamp].w) * uLampColours[lamp];
-        }
-        if (light != vec3(0.0)) {
-            vec3 tint = (flags & 8) != 0 ? uWaterTint : vec3(1.0);
-            vShade = clamp(shade + light * tint, vec3(0.0), max(shade, uBrightest * tint));
-        }
-        if ((flags & 4) != 0) {
-            float at = WHOLE_TURN * (uTurn + length(position) * 32.0);
-            waver = uWaver * vec2(sin(at), cos(at));
-        }
+#ifdef ALIVE
+    int flags = int(turn.w);
+    int run = int(turn.z);
+    if (run != 0) {
+        int which = ((run & 255) + uStep) % (run >> 8);
+        int corner = int(turn.y) + which * 4 + (flags & 3);
+        vec3 to = texelFetch(uCorners, ivec2(corner % ${TABLE_WIDTH}, corner / ${TABLE_WIDTH}), 0).xyz;
+        vUv = to.xy;
+        vLayer = to.z;
+        int slide = (flags >> 4) & 3;
+        if (slide != 0) vUv.y += slide == 1 ? uSlide.x : uSlide.y;
     }
+    vec3 light = vec3(0.0);
+    if (wave.y != 0.0 || wave.z != 0.0 || wave.w != 0.0) {
+        float swing = sin(WHOLE_TURN * (uTurn + wave.x / 256.0));
+        place.y += wave.w * swing / 1024.0;
+        light = vec3((wave.y * swing + wave.z) / 128.0);
+    }
+    int lit = flags >> 6;
+    if ((lit & 1) != 0) {
+        float strength = float(lit >> 2);
+        light -= (strength - 16.0) / 8.0 * ((lit & 2) == 0 ? uRoomLight.x : uRoomLight.y);
+    } else if (lit != 0) {
+        int lamp = (lit >> 1) - 1;
+        light += max(0.0, 1.0 - distance(position, uLamps[lamp].xyz) / uLamps[lamp].w) * uLampColours[lamp];
+    }
+    if (light != vec3(0.0)) {
+        vec3 tint = (flags & 8) != 0 ? uWaterTint : vec3(1.0);
+        vShade = clamp(shade + light * tint, vec3(0.0), max(shade, uBrightest * tint));
+    }
+    if ((flags & 4) != 0) {
+        float at = WHOLE_TURN * (uTurn + length(position) * 32.0);
+        waver = uWaver * vec2(sin(at), cos(at));
+    }
+#endif
     vec4 viewPosition = modelViewMatrix * vec4(place, 1.0);
     gl_Position = projectionMatrix * viewPosition;
     gl_Position.xy += waver * gl_Position.w;
@@ -139,7 +139,6 @@ function chunkGeometry(chunk: SceneChunk): THREE.BufferGeometry {
 /** The things that move, as the shaders take them; one set for all of a level's materials. */
 function liveUniforms(engine: number, corners: THREE.DataTexture) {
     return {
-        uLive: { value: false },
         uCorners: { value: corners },
         uStep: { value: 0 },
         uSlide: { value: new THREE.Vector2() },
@@ -181,8 +180,9 @@ export class FlybyLayer {
     visibleCount = 0;
     /** Off draws every room, to check culling hides nothing that shows. */
     cullingEnabled = true;
-    /** Off shows the level standing still. */
-    live: boolean;
+    /** Off once nothing but the camera moves. */
+    private live = true;
+    private readonly stillMaterials: THREE.Material[];
 
     private readonly engine: number;
     private readonly slide: number;
@@ -204,8 +204,6 @@ export class FlybyLayer {
         this.speed = options.reducedMotion ? SPEED * 0.5 : SPEED;
         this.routes = prepared.routes;
         this.culler = new RoomCuller(scene.visibility);
-        // Whoever asks for less motion gets the level standing still.
-        this.live = !options.reducedMotion;
         this.engine = scene.engine;
         this.slide = scene.slide;
         this.corners = new THREE.DataTexture(scene.corners as Float32Array<ArrayBuffer>, TABLE_WIDTH, scene.corners.length / 4 / TABLE_WIDTH, THREE.RGBAFormat, THREE.FloatType);
@@ -226,9 +224,10 @@ export class FlybyLayer {
         this.texture.generateMipmaps = true;
         this.texture.needsUpdate = true;
 
-        const makeMaterial = (additive: boolean, fog: boolean, backing = false) => {
+        const makeMaterial = (additive: boolean, fog: boolean, alive = false, backing = false) => {
             const material = new THREE.ShaderMaterial({
                 glslVersion: THREE.GLSL3,
+                defines: alive ? { ALIVE: '' } : {},
                 vertexShader: VERTEX,
                 fragmentShader: FRAGMENT,
                 uniforms: {
@@ -238,25 +237,31 @@ export class FlybyLayer {
                     uFogFar: { value: fog ? 26 : 2e6 },
                     uFade: this.fade,
                     uAdditive: { value: additive ? 1 : 0 },
-                    ...this.moving,
-                    uWaver: backing ? { value: new THREE.Vector2() } : this.waver,
+                    ...(alive ? { ...this.moving, uWaver: backing ? { value: new THREE.Vector2() } : this.waver } : {}),
                 },
                 // The sky (no fog) draws before the level, glows and all: as a
                 // transparent material three.js would draw its glows after the
                 // level, over it, since the sky ignores depth.
                 transparent: additive && fog,
                 blending: additive ? THREE.AdditiveBlending : THREE.NoBlending,
-                depthWrite: !additive && fog && !backing,
+                depthWrite: !additive && fog,
                 depthTest: fog,
+                // Behind the room it belongs to, by more than the distortion can shift it.
+                polygonOffset: backing,
+                polygonOffsetFactor: 4,
+                polygonOffsetUnits: 4,
             });
             this.materials.push(material);
             return material;
         };
+        // Rooms where nothing moves keep the short program: most rooms of most levels.
         const roomMaterials = [makeMaterial(false, true), makeMaterial(true, true)];
-        const backing = makeMaterial(false, true, true);
+        this.stillMaterials = roomMaterials;
+        const aliveMaterials = [makeMaterial(false, true, true), makeMaterial(true, true, true)];
+        const backing = makeMaterial(false, true, true, true);
         if (scene.sky !== null) {
             // Levels with a sky are outdoors: let the view reach further.
-            for (const material of [...roomMaterials, backing]) {
+            for (const material of [...roomMaterials, ...aliveMaterials, backing]) {
                 material.uniforms.uFogNear!.value = 12;
                 material.uniforms.uFogFar!.value = 42;
             }
@@ -267,14 +272,15 @@ export class FlybyLayer {
         for (const chunk of scene.chunks) {
             const geometry = chunkGeometry(chunk);
             this.geometries.push(geometry);
-            const mesh = new THREE.Mesh(geometry, roomMaterials);
+            const mesh = new THREE.Mesh(geometry, isAlive(chunk.turns, chunk.waves) ? aliveMaterials : roomMaterials);
             mesh.matrixAutoUpdate = false;
             this.scene.add(mesh);
             this.roomMeshes.set(chunk.room, mesh);
             if (chunk.water && scene.engine <= 3) {
                 const behind = new THREE.Mesh(geometry, [backing]);
                 behind.matrixAutoUpdate = false;
-                behind.renderOrder = -0.5;
+                // After the rooms: only the cracks are left to draw.
+                behind.renderOrder = 0.5;
                 behind.visible = false;
                 this.scene.add(behind);
                 this.backings.set(chunk.room, behind);
@@ -291,13 +297,22 @@ export class FlybyLayer {
             this.sky = sky;
             this.scene.add(sky);
         }
-        if (options.weather && this.live) {
+        if (options.weather && !options.reducedMotion) {
             const falling = new Weather(options.weather, new OpenAir(scene.visibility));
             this.weather = { falling, drawn: new WeatherMesh(falling, this.fade) };
             this.scene.add(this.weather.drawn.mesh);
         }
         bounds.getCenter(this.orbitCentre);
+        if (options.reducedMotion) this.standStill();
         this.nextRoute();
+    }
+
+    /** Moves nothing but the camera from now on: the level as its file has it. */
+    standStill(): void {
+        this.live = false;
+        for (const mesh of this.roomMeshes.values()) mesh.material = this.stillMaterials;
+        for (const mesh of this.backings.values()) mesh.visible = false;
+        if (this.weather !== null) this.weather.drawn.mesh.visible = false;
     }
 
     /** Holds the camera at a moment of a route, for previews and screenshots. */
@@ -389,11 +404,9 @@ export class FlybyLayer {
 
     /** Moves the level's water, textures and lamps on by `dt` seconds. */
     private move(dt: number): void {
-        const { moving, live, engine } = this;
-        moving.uLive.value = live;
-        for (const [room, mesh] of this.backings) mesh.visible = live && this.roomMeshes.get(room)!.visible;
-        if (this.weather !== null) this.weather.drawn.mesh.visible = live;
-        if (!live) return;
+        if (!this.live) return;
+        const { moving, engine } = this;
+        for (const [room, mesh] of this.backings) mesh.visible = this.roomMeshes.get(room)!.visible;
         const before = Math.floor(this.frames);
         this.frames += dt * FRAMES_PER_SECOND;
         moving.uStep.value = textureStep(engine, this.frames);

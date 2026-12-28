@@ -19,9 +19,13 @@ export interface Layer {
 /** The flyby: it only needs the screen's aspect ratio. */
 export interface BackgroundLayer {
     update(dt: number, aspect: number): void;
+    /** Moves nothing but the camera from now on. */
+    standStill(): void;
     render(renderer: THREE.WebGLRenderer): void;
     dispose(): void;
 }
+
+const LOWEST_RATIO = 0.6;
 
 export class Stage {
     readonly renderer: THREE.WebGLRenderer;
@@ -41,6 +45,9 @@ export class Stage {
     private ratio: number;
     private slowFrames = 0;
     private fastFrames = 0;
+    private crawling = 0;
+    /** Drawing a level that lives is too much for this device. */
+    private weak = false;
 
     constructor(canvas: HTMLCanvasElement) {
         this.canvas = canvas;
@@ -103,8 +110,15 @@ export class Stage {
             this.fastFrames++;
             this.slowFrames = Math.max(0, this.slowFrames - 1);
         }
+        // Under 28 a second at the lowest sharpness: the water and weather have
+        // to go. (A phone that saves power draws an even 30, and may keep them.)
+        this.crawling = this.ratio <= LOWEST_RATIO && elapsed > 1 / 28 ? this.crawling + 1 : Math.max(0, this.crawling - 1);
+        if (this.crawling > 90 && !this.weak) {
+            this.weak = true;
+            this.background?.standStill();
+        }
         let next = this.ratio;
-        if (this.slowFrames > 45 && this.ratio > 0.6) next = Math.max(0.6, this.ratio - 0.2);
+        if (this.slowFrames > 45 && this.ratio > LOWEST_RATIO) next = Math.max(LOWEST_RATIO, this.ratio - 0.2);
         else if (this.fastFrames > 600 && this.ratio < this.maxRatio) next = Math.min(this.maxRatio, this.ratio + 0.2);
         if (next !== this.ratio) {
             this.ratio = next;
@@ -133,6 +147,7 @@ export class Stage {
     setBackground(layer: Stage['background']): void {
         const old = this.background;
         this.background = layer;
+        if (this.weak) layer?.standStill();
         old?.dispose();
     }
 
