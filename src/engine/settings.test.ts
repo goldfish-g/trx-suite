@@ -252,6 +252,33 @@ describe('the settings a game came with', () => {
         }
     });
 
+    describe('in the counting of an older TRX, which the present one took for none (TRCustoms 3573)', () => {
+        const EARLIER = { sound_volume: 3, music_volume: 3, texture_filter: 1 };
+        const NOW = { sound_volume: 0.3, music_volume: 0.3, master_volume: 1, ambient_volume: 0.3, cutscene_volume: 0.3, fmv_volume: 0.3, texture_filter: 'bilinear' };
+        const TRX_WROTE = { sound_volume: 1, music_volume: 1, master_volume: 0.8, ambient_volume: 1, cutscene_volume: 1, fmv_volume: 1, texture_filter: 'point' };
+        const again = (changed: Record<string, unknown>) => {
+            const fs = memoryFs({ [GAME]: JSON.stringify(EARLIER, null, 2) });
+            prepare(fs);
+            change(fs, CFG, { ...TRX_WROTE, ...changed });
+            fs.files.set(GAME, JSON.stringify(NOW, null, 2));
+            prepare(fs);
+            return played(fs);
+        };
+
+        it('reach a player who left them alone', () => {
+            expect(again({})).toMatchObject(NOW);
+        });
+
+        it('turn up nothing for one who turned any volume down', () => {
+            for (const own of [{ sound_volume: 0.5 }, { music_volume: 0 }, { master_volume: 0.4 }, { fmv_volume: 0.1 }]) {
+                expect(again(own)).toMatchObject({ ...TRX_WROTE, ...own, texture_filter: 'bilinear' });
+            }
+            const first = memoryFs({ [GAME]: JSON.stringify(NOW, null, 2), [CFG]: JSON.stringify({ ...TRX_WROTE, sound_volume: 0.2 }, null, 2) });
+            prepare(first);
+            expect(played(first)).toMatchObject({ ...TRX_WROTE, sound_volume: 0.2, texture_filter: 'bilinear' });
+        });
+    });
+
     it('leave a view distance the player set alone, both ends of it (TRCustoms 3826)', () => {
         const start = (fog: Record<string, number>, taken: Record<string, unknown> | null) => {
             const fs = memoryFs({
