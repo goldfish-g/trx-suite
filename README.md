@@ -24,11 +24,12 @@ menu, store sign-in and offline support.
   script sets it.
 - **The levels live** (`src/flyby/clock.ts`, `build/live.ts`, `weather.ts`):
   the textures a level lists as moving take each other's place, TR4's
-  waterfalls slide, water wavers, rises and shimmers, lamps flicker and
-  pulse, and it rains or snows under the open sky where the game does, each
-  at the speed and strength of the original program. The files say what
-  moves; the graphics card moves it, so the processor only hands it the
-  time. Somebody who asks for less motion gets the level standing still.
+  waterfalls slide and its clouds drift, water wavers, rises and shimmers,
+  lamps flicker and pulse, and it rains or snows under the open sky where
+  the game does, each at the speed and strength of the original program.
+  The files say what moves; the graphics card moves it, so the processor
+  only hands it the time. Somebody who asks for less motion gets the level
+  standing still.
 - **The flybys are planned to show each level off** (`src/flyby/route/plan.ts`):
   long, slow tours over the places Lara can reach (`reach.ts`: a flood from
   her start and every trigger she sets off, by walking, climbing, ladders,
