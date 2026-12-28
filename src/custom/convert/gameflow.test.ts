@@ -2,6 +2,7 @@
 // original program read, and what it gave Lara beside what the flow says.
 import { describe, expect, it } from 'vitest';
 import { keepAuthorSettings } from '../../../converter/client/src/converter/authorsettings.ts';
+import { nameTracks } from '../../../converter/client/src/converter/cdaudio.ts';
 import { processFiles } from '../../../converter/client/src/converter/gamedata.ts';
 import { setupCustomGameflow } from '../../../converter/client/src/converter/gameflow.ts';
 import type { MappedFile } from '../../../converter/client/src/converter/types.ts';
@@ -275,5 +276,29 @@ describe('the game flow of an archive with more than one', () => {
 
     it('is another where that one is in letters of its own', () => {
         expect(taken([file('Game/tombpc.dat', titled('Training')), file('Game/data/tombpc.dat', titled('TPEHNHL'))])).toContain('Training');
+    });
+});
+
+describe('the music of a game made for the original program', () => {
+    it('is the tune that program plays under the statistics of a level', async () => {
+        for (const [game, track] of [[2, 37], [3, 14]] as const) { // Tomb Raider II asks for 41, which is its file 37 (tombpc.ts tr2RealTrack).
+            const files = await setupCustomGameflow([
+                { path: `games/${mod}/tombpc.dat`, data: script(['home.tr2', 'one.tr2']) },
+                { path: `games/${mod}/levels/one.tr2`, data: level(game) },
+            ], mod, game, false);
+            const { levels } = JSON.parse(new TextDecoder().decode(files.find((file) => file.path === `games/${mod}/gameflow.json5`)!.data)) as { levels: { sequence: { type: string }[] }[] };
+            const { sequence } = levels[0]!;
+            expect(sequence[sequence.findIndex(({ type }) => type === 'level_stats') - 1]).toEqual({ type: 'play_music', music_track: track });
+        }
+    });
+
+    it('has the names TRX looks for, also where they start with a zero', () => {
+        const named = (...names: string[]): string[] => {
+            const files = names.map((name) => ({ path: `games/${mod}/${name}`, data: new Uint8Array(1) }));
+            nameTracks(files, mod);
+            return files.map(({ path }) => path.slice(`games/${mod}/`.length));
+        };
+        expect(named('music/07.wma', 'music/10.wma', 'music/track05.ogg', 'images/01.png')).toEqual(['music/7.wma', 'music/10.wma', 'music/track05.ogg', 'images/01.png']);
+        expect(named('music/07.mp3', 'music/7.mp3')).toEqual(['music/07.mp3', 'music/7.mp3']);
     });
 });
