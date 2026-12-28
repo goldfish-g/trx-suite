@@ -4,12 +4,11 @@ const MB = 1024 * 1024;
 
 vi.mock('./reserve', () => ({
     giveUpReserve: async () => device.giveUp(),
-    isThereRoom: async (bytes: number) => {
+    lookForRoom: async (bytes: number) => {
         device.probes++;
         await new Promise((resolve) => setTimeout(resolve, 5));
-        return bytes <= device.free || device.assumed;
+        return device.assumed ? 'assumed' : bytes <= device.free ? 'yes' : 'no';
     },
-    doubtRoom: () => void (device.assumed = false),
 }));
 
 /** A device with so much room, as Chromium's files and databases find it. */
@@ -166,6 +165,7 @@ describe('storage after a full device', () => {
         const library = storageMendedAtLast();
         expect(await settled(library, 100)).toBe('waiting');
         expect(useStorageFull.getState().full).toBe(true);
+        expect(await settled(library, 10_000)).toBe('waiting');
         Object.assign(device, { free: 100 * MB, broken: false });
         expect(await settled(library, 10_000)).toBe('done');
     });

@@ -15,7 +15,7 @@
 // app, which cannot be opened to remove a game before.
 
 import { create } from 'zustand';
-import { doubtRoom, giveUpReserve, isThereRoom } from './reserve';
+import { giveUpReserve, lookForRoom } from './reserve';
 
 /** Set from the failure until the journal is replaced; every page of the app goes by it. */
 const HURT_KEY = 'trx-suite:storage-hurt';
@@ -133,18 +133,16 @@ function comeBackOr(ms: number): Promise<void> {
 }
 
 async function mend(): Promise<void> {
-    if (!(await isThereRoom(ROOM_BYTES)) && !((await giveUpReserve()) && (await isThereRoom(ROOM_BYTES)))) {
-        throw new DeviceFullError();
-    }
+    let room = await lookForRoom(ROOM_BYTES);
+    if (room === 'no' && (await giveUpReserve())) room = await lookForRoom(ROOM_BYTES);
+    if (room === 'no') throw new DeviceFullError();
     try {
         await replaceJournal();
     } catch (error) {
         console.warn('[storage] the journal could not be replaced:', error);
-        // Room that was only taken for granted was none, then.
-        doubtRoom();
         // With room for it, the browser cannot open its databases at all, and says why.
-        if (await isThereRoom(ROOM_BYTES)) throw error;
-        // The room went to something else meanwhile. Nothing may open yet.
+        if (room === 'yes' && (await lookForRoom(ROOM_BYTES)) === 'yes') throw error;
+        // Assumed room was none, or it went to something else meanwhile. Nothing may open yet.
         throw new DeviceFullError();
     }
     noteStorageMended();
