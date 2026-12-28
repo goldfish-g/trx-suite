@@ -8,6 +8,7 @@
 import { describe, expect, it } from 'vitest';
 import { ORIGINAL_LEVELS } from '../../../converter/client/src/converter/basefiles.generated.ts';
 import { keepPlainColours } from '../../../converter/client/src/converter/colours.ts';
+import { migrateDataFiles } from '../../../converter/client/src/converter/datafiles.ts';
 import { addMissingFrames } from '../../../converter/client/src/converter/frames.ts';
 import { setupCustomGameflow } from '../../../converter/client/src/converter/gameflow.ts';
 import { showLara } from '../../../converter/client/src/converter/larashown.ts';
@@ -505,10 +506,11 @@ describe('the pictures of the builder behind the title menu and while a level lo
             ...block(['Home', 'One', 'Two']), ...block(pictures), ...block(['data\\title.tr2', title]), ...block(['fmv\\one.rpl']), ...block(['data\\HOME.TR2', 'data\\ONE.TR2', 'data\\TWO.TR2']), ...block([]),
             ...s16(...sequences.map((_, i) => sequences.slice(0, i).flat().length), sequences.flat().length), ...sequences.flat(),
         ]);
-        const files = await setupCustomGameflow([
+        const set = await setupCustomGameflow([
             { path: `games/${mod}/tombpc.dat`, data: script },
             ...['levels/home.tr2', 'levels/one.tr2', 'levels/two.tr2', 'fmv/one.mp4'].map((name): MappedFile => ({ path: `games/${mod}/${name}`, data: OTHER })),
         ], mod, 3, false, 'Test');
+        const { files } = await migrateDataFiles(set, mod, 3, null);
         const flowFile = files.splice(files.findIndex((file) => file.path === `games/${mod}/gameflow.json5`), 1)[0]!;
         const { levels } = JSON.parse(new TextDecoder().decode(flowFile.data));
         const out = await keep(3, { 'My game/data/tombpc.dat': script, ...upload }, files, levels);
@@ -523,6 +525,9 @@ describe('the pictures of the builder behind the title menu and while a level lo
         expect(out).toMatchObject({ title: 'titleuk.bmp', always: true, images: { 'titleuk.bmp': OWN, 'castle.bmp': OTHER } });
         // The original's stays out. The builder's shows as the level loads, and for the next one too, which names none.
         expect(out.shown).toEqual([['loop_game'], ['play_fmv', 'castle.bmp', 'loop_game'], ['castle.bmp', 'loop_game']]);
+        // A name in data\ stands in the game flow without the folder.
+        const inData = await convert('pix\\titleuk.bmp', ['data\\house.bmp', 'data\\castle.bmp'], { 'My game/DATA/HOUSE.bmp': ORIGINAL, 'My game/DATA/Castle.bmp': OTHER });
+        expect(inData.shown).toEqual(out.shown);
         const none = await convert('pix\\titleuk.bmp', pictures, { 'My game/pix/titleuk.bmp': ORIGINAL, 'My game/Pix/HOUSE.bmp': ORIGINAL });
         expect(none).toEqual({ title: 'title_eu.webp', shown: [['loop_game'], ['play_fmv', 'loop_game'], ['loop_game']], images: {}, always: false });
     });
