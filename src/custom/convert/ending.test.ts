@@ -125,6 +125,77 @@ describe('a game whose list goes on to a level its author did not send', () => {
     });
 });
 
+describe('an old Tomb Raider I game, whose program has the list built in', () => {
+    const LIST = ['level1', 'level2', 'level3a', 'level3b', 'level4', 'level5', 'level6', 'level7a', 'level7b', 'level8a', 'level8b', 'level8c', 'level10a', 'level10b', 'level10c'];
+    const ADD_ON = ['egypt', 'cat', 'end', 'end2'];
+    /** A program that names these levels. The one for Windows has them the other way round. */
+    const names = (path: string, list: string[]): MappedFile => ({ path, data: encoder.encode(`MZ${list.map((name) => `data\\${name}.phd`).join('\0')}\0`) });
+    const first = names('TOMBATI.EXE', [...LIST].reverse());
+    const addOn = names('tombub.exe', ADD_ON);
+    /** What becomes of an archive with these levels, title.phd and these programs. */
+    function end(brings: string[], { programs = [first], more = [], title = 'TITLE.PHD' }: { programs?: MappedFile[]; more?: string[]; title?: string } = {}) {
+        const home = level('gym.phd', { type: 'gym' });
+        const levels = [...LIST, ...ADD_ON].filter((name) => brings.includes(name)).map((name) => level(`${name}.phd`));
+        const files: MappedFile[] = [
+            { path: `games/${mod}/gameflow.json5`, data: encoder.encode(JSON.stringify({ title: { path: 'title.phd' }, levels: [...(brings.includes('gym') ? [home] : []), ...levels] })) },
+            ...[...brings, 'title'].map((name) => ({ path: `games/${mod}/levels/${name}.phd`, data: new Uint8Array([1]) })),
+        ];
+        const upload = [...programs, ...brings.map((name) => `DATA/${name.toUpperCase()}.PHD`), `DATA/${title}`, ...more].map((file) => typeof file === 'string' ? { path: file, data: new Uint8Array([1]) } : file);
+        const { last, notes } = closeAfterLastLevel(files, mod, 1, upload, '-- shipped\n');
+        const lua = files.find((file) => file.path === `games/${mod}/scripts/_game.lua`);
+        const events = JSON.parse(text(files[0].data)).levels.map(({ path, sequence }: { path: string; sequence: { type: string }[] }) => [path, ...sequence.map(({ type }) => type)].join(' '));
+        return { last, notes, events, lua: lua && text(lua.data) };
+    }
+
+    it('closes after the last level its author sent', () => {
+        const one = end(['level1']);
+        expect(one).toMatchObject({ last: 0, events: ['level1.phd loop_game level_stats level_complete'] });
+        expect(one.lua).toContain('level.key == "level1" and level.is_completed');
+        expect(end(['level1', 'level2', 'level3a']).lua).toContain('level.key == "level3a" and');
+        // The program for DOS, in a folder of its own beside the emulator's manuals.
+        expect(end(['level1'], { programs: [names('GAME/TOMB.EXE', LIST)], more: ['DOSBOX/DOCS/data/a.html', 'DOSBOX/DOCS/data/b.html', 'DOSBOX/DOCS/data/c.html'] }).last).toBe(0);
+        // A scene in its place changes nothing, and an old text about the data folder does not either: nothing of the original is needed.
+        expect(end(['level1', 'level2', 'level3a', 'level3b', 'cut1', 'level4']).lua).toContain('level.key == "level4" and');
+        expect(end(['level1'], { programs: [first, says('Extract level1.phd into your TR1 data folder.')] }).last).toBe(0);
+    });
+
+    it('closes without statistics where the scene before them is missing', () => {
+        const out = end(['level1', 'level2', 'level3a', 'level3b']);
+        expect(out.last).toBe(3);
+        expect(out.lua).toContain('level.key == "level3b" and');
+        expect(out.events[3]).toBe('level3b.phd loop_game level_complete');
+        // Nobody comes to the level behind it, but a save made there still ends after it.
+        expect(end(['level1', 'level2', 'level3a', 'level3b', 'level4']).lua).toContain('(level.key == "level3b" or level.key == "level4") and');
+        // That scene comes behind the statistics.
+        const later = end(LIST.slice(0, 13).concat('cut1', 'cut2'));
+        expect(later.last).toBe(12);
+        expect(later.events[12]).toBe('level10a.phd loop_game level_stats level_complete');
+    });
+
+    it('goes back to the title from Lara\'s home, without statistics', () => {
+        expect(end(['gym'])).toMatchObject({ last: null, lua: undefined, events: ['gym.phd loop_game exit_to_title'] });
+        expect(end(['gym', 'level1'])).toMatchObject({ last: 1, events: ['gym.phd loop_game exit_to_title', 'level1.phd loop_game level_stats level_complete'] });
+    });
+
+    it('goes by the program that starts, where the add-on\'s comes as well', () => {
+        // Leftovers of the add-on, whose first level is missing.
+        expect(end(['level1', 'level2', 'end', 'end2'], { programs: [addOn, first] })).toMatchObject({ last: 1 });
+        expect(end(['egypt', 'cat'], { programs: [addOn, first] }).lua).toContain('level.key == "cat" and');
+        expect(end(['level1', 'egypt'], { programs: [addOn, first] })).toMatchObject({ last: null, lua: undefined });
+    });
+
+    it('stays as it is with the whole list, without the program, the title or the first level, and with a game flow', () => {
+        const unchanged = { last: null, notes: [], lua: undefined };
+        expect(end([...LIST, 'cut1', 'cut2', 'cut3', 'cut4'])).toMatchObject(unchanged);
+        expect(end([...ADD_ON], { programs: [addOn] })).toMatchObject(unchanged);
+        expect(end(['level3a', 'gym'], { programs: [] })).toMatchObject({ ...unchanged, events: ['gym.phd loop_game level_stats level_complete', 'level3a.phd loop_game level_stats level_complete'] });
+        expect(end(['level2'])).toMatchObject(unchanged);
+        expect(end(['level1'], { title: 'other.bin' })).toMatchObject(unchanged);
+        expect(end(['level1'], { more: ['cfg/Tomb1Main_gameflow.json5'] })).toMatchObject(unchanged);
+        expect(end(['level1'], { programs: [names('tombati.exe', LIST.slice(0, 3))] })).toMatchObject(unchanged);
+    });
+});
+
 describe('the author\'s words about where the files go', () => {
     it('are known in the languages builders wrote them in', () => {
         for (const words of [

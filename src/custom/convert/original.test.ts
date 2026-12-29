@@ -4,13 +4,14 @@
 // colours of plain faces, a sound table longer than usual, a sunset the
 // script does not turn on, the light of objects TRX moves into another room,
 // cutscenes Lara acts in, films under another ending than the script gives, the
-// picture at the start, the names its program has built in, and objects the
-// original only draws.
+// picture at the start, the names its program has built in, objects the
+// original only draws, and a game that is in its archive for a Mac as well.
 import { describe, expect, it } from 'vitest';
 import { ORIGINAL_LEVELS } from '../../../converter/client/src/converter/basefiles.generated.ts';
 import { keepPlainColours } from '../../../converter/client/src/converter/colours.ts';
 import { migrateDataFiles } from '../../../converter/client/src/converter/datafiles.ts';
 import { addMissingFrames } from '../../../converter/client/src/converter/frames.ts';
+import { archiveRoot, processFiles } from '../../../converter/client/src/converter/gamedata.ts';
 import { setupCustomGameflow } from '../../../converter/client/src/converter/gameflow.ts';
 import { showLara } from '../../../converter/client/src/converter/larashown.ts';
 import { keepObjectLight } from '../../../converter/client/src/converter/objectlight.ts';
@@ -58,6 +59,37 @@ describe('a Tomb Raider I game without a script', () => {
         const flow = JSON.parse(new TextDecoder().decode(out.find((file) => file.path === `games/${mod}/gameflow.json5`)!.data));
         expect(flow.title.music_track).toBe(2);
         expect(flow.levels.map((level: { music_track: number }) => level.music_track)).toEqual([0, 57, 58, 60, 60, 0]);
+    });
+});
+
+describe('a game that is in its archive twice', () => {
+    /** Files, each holding its own path, so that a mapped file tells where it came from. */
+    const files = (folder: string, ...names: string[]): MappedFile[] => names.map((name) => ({ path: `${folder}${name}`, data: new TextEncoder().encode(`${folder}${name}`) }));
+    const from = (entries: MappedFile[]): string[] => processFiles(entries, mod).mapped.map(({ data }) => new TextDecoder().decode(data)).sort();
+    const GAME = ['data/title.tr2', 'data/ruin.tr2', 'data/ship.tr2', 'data/tombpc.dat'];
+    // The copy for a Mac has more in it, which made it the game before (TRCustoms 2315).
+    const MAC = files('Wolf/Wolf (mac)/Wolf (mac)/', ...GAME, 'data/house.tr2', 'data/main.sfx', 'pix/RUIN.PCX', 'audio/cdaudio.mp3');
+    const WINDOWS = files('Wolf/Wolf (windows)/', 'tomb3.exe', ...GAME, 'pix/ruin.bmp');
+
+    it('is the one with the Windows program, whichever comes first, with only a level of the other that it lacks', () => {
+        for (const entries of [[...MAC, ...WINDOWS], [...WINDOWS, ...MAC]]) {
+            expect(archiveRoot(entries)).toBe('Wolf/Wolf (windows)/');
+            const used = from(entries);
+            expect(used).toContain('Wolf/Wolf (windows)/data/ruin.tr2');
+            expect(used.filter((path) => path.includes('(mac)'))).toEqual(['Wolf/Wolf (mac)/Wolf (mac)/data/house.tr2']);
+        }
+    });
+
+    it('stays where it was with a program beside it, without one anywhere, and beside another game', () => {
+        const other = files('Other/', 'tomb3.exe', 'data/title.tr2', 'data/jungle.tr2');
+        const setup = files('Setup/', 'setup.exe', 'data/setup.bmp');
+        const large = files('', 'tomb3.exe', ...GAME, 'data/house.tr2');
+        const extra = files('extras/no enemies/', 'tomb3.exe', 'data/ruin.tr2');
+        expect(archiveRoot([...MAC, ...other])).toBe('Wolf/Wolf (mac)/Wolf (mac)/');
+        expect(archiveRoot([...MAC, ...setup])).toBe('Wolf/Wolf (mac)/Wolf (mac)/');
+        expect(archiveRoot(MAC)).toBe('Wolf/Wolf (mac)/Wolf (mac)/');
+        expect(archiveRoot([...extra, ...large])).toBe('');
+        expect(from([...MAC, ...setup])).toContain('Wolf/Wolf (mac)/Wolf (mac)/data/ruin.tr2');
     });
 });
 
