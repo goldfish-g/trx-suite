@@ -19,15 +19,15 @@ players rely on.
 - The menu stays sharp on a phone that saves power.
 - Old levels of all three games show the pictures their builder made: at the start,
   behind the title, while a level loads, and with the credits at the end, as in The
-  Chalice III. An old Tomb Raider III level without credits ends on its own picture
-  instead of a black screen.
+  Chalice III and The Wolf 3. An old Tomb Raider III level without credits ends on its
+  own picture instead of a black screen.
 - Old levels use the names and words their builder wrote for the levels, the items, the
   menus and the statistics.
 - Old Tomb Raider I levels have their music, the statistics of old Tomb Raider III
   levels have their tune, and music that was silent in some old levels plays.
 - The statistics of old levels say how many secrets there are, as on a PC.
-- After the last level a builder sent, old Tomb Raider II and III games show the
-  statistics and close, as on a PC.
+- After the last level a builder sent, old games show the statistics and close, as on
+  a PC. The levels made for Lara's Home only go back to the title.
 - Pictures show whole, with black bars where their shape differs from your screen.
 - A tap anywhere on the screen ends a picture.
 - Large touch buttons and the stick no longer lie on top of each other.
