@@ -47,7 +47,7 @@ players rely on.
   their title, names and music: add these again. Their saves stay with the old one, so
   keep it while you still play it. Others could not be added at all.
 - A level comes in even when a piece of its music cannot be downloaded. The piece
-  follows later.
+  follows later. A handheld gets such a level too.
 - If you have the engine of 1.2, the new one is a small download of about 34 MB.
 - The account page says when the cloud refused a save, and why.
 - In Firefox, profiles and saves from another device appear right after a download.
