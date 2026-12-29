@@ -52,6 +52,7 @@ players rely on.
   follows later.
 - If you have the engine of 1.2, the new one is a small download of about 34 MB.
 - The account page says when the cloud refused a save, and why.
+- If you pick an original game under “Add from files”, the app says where to add it.
 - In Firefox, profiles and saves from another device appear right after a download.
 - Smaller repairs: a press exactly on a key symbol was lost, Lara could not draw her
   pistols in some levels, floors were blurred in the distance in some levels, some

@@ -1,7 +1,8 @@
 // How the custom levels screen words what TRCustoms says about a level.
 
 import type { CustomLevelSummary } from '../../shared/api.ts';
-import { findGame, type EngineNumber } from '../games/catalog';
+import { findOfficialGame } from '../../shared/games.ts';
+import { findGame, type EngineNumber, type Game } from '../games/catalog';
 
 /** "Long (3+ hours)" reads "3+ hours"; a length without hours keeps its name. */
 export function lengthLabel(duration: string | null): string | null {
@@ -31,6 +32,14 @@ export function gameTitle(engine: EngineNumber): string {
 export function loneLevelNotice(engine: EngineNumber): string {
     const what = engine === 2 || engine === 3 ? 'sounds and music' : 'music';
     return `A lone level file takes its ${what} from ${gameTitle(engine)}, which isn’t in your library: add it too to hear them.`;
+}
+
+/** Where an original game picked as a custom level belongs. The menu has no place for the demo. */
+export function originalGameNotice(game: Game, inLibrary: boolean): string {
+    const what = 'This is the original game, not a custom level.';
+    if (findOfficialGame(game.mod) === undefined) return what;
+    if (inLibrary) return `${what} You have it already, in the main menu.`;
+    return `${what} Add it from the main menu: open ${game.title} and choose “Use your own copy”.`;
 }
 
 export function authorsLine(level: Pick<CustomLevelSummary, 'authors'>): string | null {
