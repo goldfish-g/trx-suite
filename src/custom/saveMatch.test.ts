@@ -79,7 +79,15 @@ describe('a save and a level', () => {
         expect(areItemsOf(played, level.map((item) => ({ ...item, z: item.z + 1024 })))).toBe(false);
         expect(areItemsOf(played, level.map((item) => ({ ...item, objectId: item.objectId + 1 })))).toBe(false);
         // Lara alone is in every level.
-        expect(areItemsOf(level.slice(0, 1), level.slice(0, 1))).toBe(false);
+        expect(areItemsOf(played, [...level.slice(0, 1), ...level.slice(1).map((item) => ({ ...item, x: item.x + 1024 }))])).toBe(false);
+    });
+
+    it('belong together when neither has anybody but Lara, as in a level somebody made for practice', () => {
+        const lara = level.slice(0, 1);
+        expect(areItemsOf([{ ...lara[0]!, x: 9000 }], lara)).toBe(true);
+        expect(areItemsOf(played, lara)).toBe(false);
+        expect(areItemsOf(lara, level)).toBe(false);
+        expect(areItemsOf([], lara)).toBe(false);
     });
 });
 

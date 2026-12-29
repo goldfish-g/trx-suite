@@ -81,9 +81,12 @@ export async function readSavedItems(save: Uint8Array): Promise<SavedItem[] | nu
  * Whether a save's items are those of a level. Enemies walk and Lara does,
  * but doors, switches, pickups and traps stay, so a good part of them must
  * be the same thing in the same place; in another level hardly one is. Items
- * the game made itself come after the level's.
+ * the game made itself come after the level's. A bare level with nobody but
+ * Lara fits a save with nobody but her.
  */
 export function areItemsOf(saved: readonly SavedItem[], items: readonly Pick<Item, 'objectId' | 'x' | 'z'>[]): boolean {
+    const isLara = ({ objectId }: { objectId: number }) => objectId === LARA;
+    if (items.length > 0 && items.every(isLara)) return saved.length > 0 && saved.every(isLara);
     const own = saved.filter(({ index, objectId }) => index < items.length && objectId !== LARA);
     const same = own.filter(({ index, objectId, x, z }) => {
         const item = items[index]!;
