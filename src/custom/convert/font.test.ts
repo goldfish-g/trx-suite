@@ -281,6 +281,14 @@ describe('a level builder\'s lettering', () => {
             expect(font.sprite(made(N, TILDE))).toEqual(stock3.sprite(made(N, TILDE)));
         });
 
+        // Some levels have another sign at the place of an accent, or TRX's own font with its names.
+        it('sets nothing else on them', async () => {
+            const files = game(mod, { 'one.tr2': tr3Level(new Map([[E, BLOCK_E], [ACUTE, [...Array(2)].flatMap(() => BLOCK_N)]])) }, { injections: ['font.bin'], levels: [{ path: 'one.tr2' }] });
+            await rebuildFonts(files, mod, 3);
+            const font = readFont(file(files, `games/${mod}/injections/font.bin`)!.data, 3);
+            expect(font.sprite(made(E, ACUTE))).toEqual(stock3.sprite(made(E, ACUTE)));
+        });
+
         it('has them for a word in which one stands alone', async () => {
             const files = [
                 ...game(mod, { 'one.tr2': tr3Level(new Map([[ACUTE, MARK]])) }, { injections: ['font.bin'], levels: [{ path: 'one.tr2' }] }),
