@@ -4,7 +4,7 @@ import { useAccount } from '../account/store';
 import type { ProfileRecord } from '../profiles/types';
 import { CloudError, CloudUnreachableError, fetchCloudFile, fetchCloudIndex, putCloudFile, putCloudProfile, putCloudSaves } from './api';
 import { sha256Hex, writeSaveFiles, type SaveFileData } from './idbfs';
-import { areSavesInCloud, pullSavesForSession, pushSavesForSession } from './sync';
+import { areSavesInCloud, newestCloudSaves, pullSavesForSession, pushSavesForSession } from './sync';
 import type { CloudSavesBase } from './types';
 
 // The account store listens to the page as it loads.
@@ -289,5 +289,21 @@ describe('a save the cloud lists', () => {
         });
         await pullSavesForSession('p1', 'tr2');
         expect(putCloudSaves).not.toHaveBeenCalled();
+    });
+});
+
+describe('the newest saves of a title', () => {
+    it('come from every profile that has any, the newest first, without one that did not arrive whole', async () => {
+        const bytes = (n: number) => new Uint8Array([n]);
+        const file = async (n: number, mtime = n) => ({ hash: await sha256Hex(bytes(n)), size: 1, mtime });
+        const files = await Promise.all([1, 2, 3, 4, 5, 6].map((n) => file(n)));
+        const damaged = { ...files[5]!, hash: 'b'.repeat(64) };
+        const profile = (title: string, kept: CloudFile[]) => ({ title, saves: { [title]: { rev: 1, updatedAt: '', files: Object.fromEntries(kept.map((entry, i) => [`saves/${i}`, entry])) } } });
+        vi.mocked(fetchCloudIndex).mockResolvedValue({
+            profiles: [profile('level', files.slice(0, 5)), profile('level', [damaged]), profile('level', []), profile('other', [files[0]!])],
+        } as never);
+        vi.mocked(fetchCloudFile).mockImplementation(async (hash) => bytes(files.findIndex((entry) => entry.hash === hash) + 1));
+        expect(await newestCloudSaves('level')).toEqual([[5, 4, 3, 2].map(bytes), []]);
+        expect(await newestCloudSaves('none')).toEqual([]);
     });
 });
