@@ -30,8 +30,8 @@ export function gameTitle(engine: EngineNumber): string {
  * Converted levels fetch what they use of the original from the server.
  */
 export function loneLevelNotice(engine: EngineNumber): string {
-    const what = engine === 2 || engine === 3 ? 'sounds and music' : 'music';
-    return `A lone level file takes its ${what} from ${gameTitle(engine)}, which isn’t in your library: add it too to hear them.`;
+    const [what, it] = engine === 2 || engine === 3 ? ['sounds and music', 'them'] : ['music', 'it'];
+    return `A lone level file takes its ${what} from ${gameTitle(engine)}, which isn’t in your library. Add that game to hear ${it}.`;
 }
 
 /** Where an original game picked as a custom level belongs. The menu has no place for the demo. */
