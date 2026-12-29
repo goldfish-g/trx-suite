@@ -55,8 +55,8 @@ players rely on.
   pistols in some levels, floors were blurred in the distance in some levels, some
   levels wrote program messages on the picture, a nearly full device downloaded a new
   engine over and over, a full one showed an internal error after a restart of the
-  browser, and Enter opened the same panel again instead of the game after a click on
-  Sign in, Settings or Details.
+  browser, the first visit in Safari sometimes loaded the page twice, and Enter opened
+  the same panel again instead of the game after a click on Sign in, Settings or Details.
 
 ## 1.2 (2026-12-27)
 
