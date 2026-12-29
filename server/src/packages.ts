@@ -7,7 +7,9 @@
 //
 // One level converts at a time, in the checker's child process
 // (unplayable.ts). Packages are kept by converter, file and directory, the
-// oldest dropped past a size limit; a new converter makes them anew.
+// oldest dropped past a size limit; a new converter makes them anew. A level
+// plays without a piece of music or a film, so it is packaged without one the
+// server lacks, and anew once the server has it.
 
 import { randomUUID } from 'node:crypto';
 import { readdir, readFile, mkdir, rename, rm, stat, utimes, writeFile } from 'node:fs/promises';
@@ -26,7 +28,7 @@ const MAX_ARCHIVE_BYTES = 4 * 1024 ** 3;
 const MAX_QUEUE = 10;
 /** New conversions one address may ask for in a day. */
 const CONVERSIONS_PER_DAY = 20;
-/** How long a failed conversion is remembered before it is tried again. */
+/** How long a failed conversion, or a package still lacking a file, is remembered before it is tried again. */
 const FAILURE_MEMORY_MS = 10 * 60_000;
 
 /**
@@ -64,12 +66,20 @@ interface Job {
     title: string;
 }
 
+interface Lacking {
+    game: string;
+    kind: string;
+    name: string;
+}
+
 interface Meta {
     levelId: number;
     fileId: number;
     version: number;
     mod: string;
     engine: number;
+    /** The music and films of the original game the level uses and the server did not have. */
+    lacks?: Lacking[];
 }
 
 type Remembered = { status: 'unplayable'; reason: string; at: number } | { status: 'failed'; message: string; at: number };
@@ -81,6 +91,8 @@ export class LevelPackages {
     private readonly queue: Job[] = [];
     private current: string | null = null;
     private readonly remembered = new Map<string, Remembered>();
+    /** When a package still lacking a file was last made. */
+    private readonly lacking = new Map<string, number>();
     private readonly askers = new Map<string, { day: string; count: number }>();
     private running: Promise<void> | null = null;
     private stopped = false;
@@ -142,23 +154,33 @@ export class LevelPackages {
 
         const key = keyOf(file.id, mod);
         const ready = await this.ready(key);
-        if (ready !== null) return ready;
+        // Made anew for a file it lacked, it is worth waiting for. Whatever
+        // keeps that from happening, the level is there to play as it is.
+        if (ready !== null && !(await this.isWorthMakingAnew(key))) return ready;
         if (this.current === key) return { status: 'converting', mod };
         const position = this.queue.findIndex((job) => keyOf(job.fileId, job.mod) === key);
         if (position >= 0) return { status: 'queued', mod, position: position + 1 };
 
         const memory = this.remembered.get(key);
-        if (memory !== undefined && (memory.status === 'unplayable' || this.options.now() - memory.at < FAILURE_MEMORY_MS)) {
+        if (memory !== undefined && (memory.status === 'unplayable' || this.isRecent(memory.at))) {
+            if (ready !== null) return ready;
             return memory.status === 'unplayable' ? { status: 'unplayable', mod, reason: memory.reason } : { status: 'failed', mod, message: memory.message };
         }
         if (this.options.checker?.pack === undefined || this.stopped) {
+            if (ready !== null) return ready;
             return { status: 'failed', mod, message: 'This server cannot convert levels right now.' };
         }
-        if (this.queue.length >= MAX_QUEUE) throw new HttpError(503, 'busy', 'The server is converting many levels right now. Please try again in a few minutes.');
+        if (this.queue.length >= MAX_QUEUE) {
+            if (ready !== null) return ready;
+            throw new HttpError(503, 'busy', 'The server is converting many levels right now. Please try again in a few minutes.');
+        }
         const day = new Date(this.options.now()).toISOString().slice(0, 10);
         const seen = this.askers.get(asker);
         const count = seen?.day === day ? seen.count : 0;
-        if (count >= CONVERSIONS_PER_DAY) throw new HttpError(429, 'too_many', 'You have converted many levels today. Please try again tomorrow.');
+        if (count >= CONVERSIONS_PER_DAY) {
+            if (ready !== null) return ready;
+            throw new HttpError(429, 'too_many', 'You have converted many levels today. Please try again tomorrow.');
+        }
         for (const [address, entry] of this.askers) if (entry.day !== day) this.askers.delete(address);
         this.askers.set(asker, { day, count: count + 1 });
 
@@ -175,16 +197,37 @@ export class LevelPackages {
         return (await statFile(path)) === null ? null : path;
     }
 
+    private async meta(key: string): Promise<Meta | null> {
+        try {
+            return JSON.parse(await readFile(join(this.versionDir, `${key}.json`), 'utf8')) as Meta;
+        } catch {
+            return null;
+        }
+    }
+
+    private isRecent(at: number): boolean {
+        return this.options.now() - at < FAILURE_MEMORY_MS;
+    }
+
+    /** Whether a finished package lacks a file of the original game that the server can give now, or is being made with it. */
+    private async isWorthMakingAnew(key: string): Promise<boolean> {
+        const lacks = (await this.meta(key))?.lacks ?? [];
+        if (lacks.length === 0) return false;
+        if (this.current === key || this.queue.some((job) => keyOf(job.fileId, job.mod) === key)) return true;
+        const madeAt = this.lacking.get(key);
+        if (madeAt !== undefined && this.isRecent(madeAt)) return false;
+        for (const { game, kind, name } of lacks) {
+            if ((await this.options.original(game, kind, name).catch(() => null)) !== null) return true;
+        }
+        return false;
+    }
+
     private async ready(key: string): Promise<LevelPackageStatus | null> {
         const zip = this.zipPath(key);
         const stats = await statFile(zip);
         if (stats === null) return null;
-        let meta: Meta;
-        try {
-            meta = JSON.parse(await readFile(join(this.versionDir, `${key}.json`), 'utf8')) as Meta;
-        } catch {
-            return null;
-        }
+        const meta = await this.meta(key);
+        if (meta === null) return null;
         // Kept the longest when asked for the most.
         const now = new Date(this.options.now());
         await utimes(zip, now, now).catch(() => {});
@@ -197,6 +240,17 @@ export class LevelPackages {
             fileId: meta.fileId,
             version: meta.version,
         };
+    }
+
+    /** A file of an original game with its contents, or null when the server lacks it or cannot read it. */
+    private async readOriginal(game: string, kind: string, name: string): Promise<{ name: string; data: Uint8Array } | null> {
+        try {
+            const file = await this.options.original(game, kind, name);
+            return file === null ? null : { name: file.name, data: await file.read() };
+        } catch (error) {
+            this.options.log.warn(`packages: ${kind} ${name} of ${game} could not be read: ${(error as Error).message}`);
+            return null;
+        }
     }
 
     private pump(): void {
@@ -241,6 +295,7 @@ export class LevelPackages {
             }
             if (answer.verdict === 'error') throw new Error(answer.message);
 
+            const lacks: Lacking[] = [];
             const temp = join(work, 'package.zip');
             const zip = await ZipWriter.create(temp);
             try {
@@ -252,12 +307,16 @@ export class LevelPackages {
                 // track taking the extension of the server's file.
                 const game = answer.extendsMod !== null && /^tr[123]$/.test(answer.extendsMod) ? answer.extendsMod : `tr${answer.engine}`;
                 for (const need of answer.needs) {
-                    const file = await this.options.original(game, need.kind, need.name);
-                    // A game plays without a film the server does not have.
-                    if (file === null && need.kind === 'fmv') continue;
-                    if (file === null) throw new Error(`the server lacks a file of the original game it uses (${need.name})`);
+                    const file = await this.readOriginal(game, need.kind, need.name);
+                    if (file === null) {
+                        if (need.kind !== 'music' && need.kind !== 'fmv') {
+                            throw new Error(`the server lacks a file of the original game it uses (${need.name})`);
+                        }
+                        lacks.push({ game, kind: need.kind, name: need.name });
+                        continue;
+                    }
                     const to = need.kind === 'music' ? need.to + file.name.replace(/^[^.]*/, '') : need.to;
-                    await zip.add(`games/${job.mod}/${to}`, await file.read());
+                    await zip.add(`games/${job.mod}/${to}`, file.data);
                 }
                 await zip.close();
             } catch (error) {
@@ -265,9 +324,14 @@ export class LevelPackages {
                 throw error;
             }
             const meta: Meta = { levelId: job.levelId, fileId: job.fileId, version: job.version, mod: job.mod, engine: answer.engine };
-            await writeFile(join(this.versionDir, `${key}.json`), JSON.stringify(meta));
+            if (lacks.length > 0) meta.lacks = lacks;
+            // The package first: cut short here, one made anew is still known to lack what it lacked.
             await rename(temp, this.zipPath(key));
-            this.options.log.info(`packages: level ${job.levelId} file ${job.fileId} converted as ${job.mod}`);
+            await writeFile(join(this.versionDir, `${key}.json`), JSON.stringify(meta));
+            if (lacks.length > 0) this.lacking.set(key, this.options.now());
+            else this.lacking.delete(key);
+            const without = lacks.length > 0 ? `, without ${lacks.map(({ kind, name }) => `${kind} ${name}`).join(', ')}` : '';
+            this.options.log.info(`packages: level ${job.levelId} file ${job.fileId} converted as ${job.mod}${without}`);
             await this.prune();
         } finally {
             await rm(work, { recursive: true, force: true });
