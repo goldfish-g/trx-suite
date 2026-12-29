@@ -12,7 +12,7 @@ import { FilePicker } from '../menu/FilePicker';
 import { GameText } from '../ui/GameText';
 import { Sheet } from '../ui/Sheet';
 import { addLevelFromFiles, matchCloudLevel, type CloudMatch } from './actions';
-import { loneLevelNotice } from './labels';
+import { loneLevelNotice, originalGameNotice } from './labels';
 
 interface Props {
     /** A level added from files that only the cloud has, to bring back with the same files. */
@@ -61,6 +61,7 @@ export function AddLevelSheet({ cloud, onClose, onAdded }: Props) {
     const addable = match === 'same' || detection?.kind === 'custom' || detection?.kind === 'level' || detection?.kind === 'convert';
     // Converted levels fetch what they use of the original game as they come in; only lone level files lean on it.
     const loneEngine = match === 'same' && cloud !== undefined ? cloud.engine : detection?.kind === 'level' ? detection.engine : null;
+    const original = detection?.kind === 'game' ? detection.game : null;
     const hasBase =
         loneEngine === null || gamedata.some((record) => record.layout === 'game' && record.mod === `tr${loneEngine}` && record.status === 'ready');
 
@@ -110,6 +111,14 @@ export function AddLevelSheet({ cloud, onClose, onAdded }: Props) {
                             </div>
                         ) : null}
                         {!hasBase && loneEngine !== null ? <p className="notice">{loneLevelNotice(loneEngine)}</p> : null}
+                        {original !== null ? (
+                            <p className="notice">
+                                {originalGameNotice(
+                                    original,
+                                    gamedata.some((record) => record.layout === 'game' && record.mod === original.mod && record.status !== 'failed'),
+                                )}
+                            </p>
+                        ) : null}
                         <div className="sheet__actions">
                             {addable ? (
                                 <button className="button button--primary" data-autofocus disabled={busy} onClick={() => void add()}>
