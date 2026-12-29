@@ -21,6 +21,8 @@ players rely on.
   behind the title, while a level loads, and with the credits at the end, as in The
   Chalice III and The Wolf 3. An old Tomb Raider III level without credits ends on its
   own picture instead of a black screen.
+- A level whose title is a flight through its own rooms shows it, such as this year's
+  Advent Calendar level, Journey Through The Past.
 - Old levels use the names and words their builder wrote for the levels, the items, the
   menus and the statistics.
 - Old Tomb Raider I levels have their music, the statistics of old Tomb Raider III
