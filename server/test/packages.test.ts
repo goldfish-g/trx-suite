@@ -61,7 +61,7 @@ async function put(path: string, text: string): Promise<void> {
     await writeFile(path, text);
 }
 
-function packages(check: Checker | null, originals: Record<string, string> = {}) {
+function packages(check: Checker | null, originals: Record<string, string> = {}, now: () => number = Date.now) {
     const downloads: number[] = [];
     const store = new LevelPackages({
         dir: join(root, 'packages'),
@@ -75,10 +75,16 @@ function packages(check: Checker | null, originals: Record<string, string> = {})
             const text = originals[`${game}/${kind}/${name}`];
             if (text === undefined) return null;
             const file = kind === 'music' ? `${name}.ogg` : name;
-            return { name: file, read: async () => new TextEncoder().encode(text) };
+            return {
+                name: file,
+                read: async () => {
+                    if (text === 'damaged') throw new Error('It cannot be read.');
+                    return new TextEncoder().encode(text);
+                },
+            };
         },
         maxBytes: 1024 ** 3,
-        now: Date.now,
+        now,
         log: { info: () => {}, warn: () => {} },
     });
     return { store, downloads };
@@ -177,6 +183,67 @@ describe('LevelPackages', () => {
         if (ready.status !== 'ready') return;
         const path = await store.packageFile(ready.url.slice(ready.url.lastIndexOf('/') + 1));
         expect((await listZip(path!)).map((entry) => entry.path).sort()).toEqual([`games/${ready.mod}/fmv/end.rpl`, `games/${ready.mod}/gameflow.json5`]);
+    });
+
+    it('does without a track the server lacks, and packages the level anew once it has it', async () => {
+        let time = Date.parse('2026-12-29T12:00:00Z');
+        const originals: Record<string, string> = { 'tr2/level/house.tr2': 'house' };
+        const check = checker(packaged);
+        const { store } = packages(check, originals, () => time);
+        const files = async (): Promise<string[]> => {
+            const status = await store.request(level(), {}, 'a');
+            expect(status.status).toBe('ready');
+            if (status.status !== 'ready') return [];
+            const path = await store.packageFile(status.url.slice(status.url.lastIndexOf('/') + 1));
+            return (await listZip(path!)).map((entry) => entry.path.split('/').slice(2).join('/')).sort();
+        };
+        const without = ['gameflow.json5', 'levels/house.tr2', 'levels/level1.tr2'];
+        await store.start();
+        await store.request(level(), {}, 'a');
+        await store.idle();
+        expect(await files()).toEqual(without);
+        // Still without it, there is nothing to make anew.
+        time += 3_600_000;
+        expect(await files()).toEqual(without);
+        expect(check.packs).toHaveLength(1);
+
+        // The server has it now, but cannot read it: that is tried once, not over and over.
+        originals['tr2/music/64'] = 'damaged';
+        expect((await store.request(level(), {}, 'a')).status).toBe('converting');
+        await store.idle();
+        expect(await files()).toEqual(without);
+        expect(check.packs).toHaveLength(2);
+
+        originals['tr2/music/64'] = 'track';
+        time += 3_600_000;
+        expect((await store.request(level(), {}, 'a')).status).toBe('converting');
+        expect((await store.request(level(), {}, 'b')).status).toBe('converting');
+        await store.idle();
+        expect(await files()).toEqual([...without, 'music/64.ogg']);
+        time += 3_600_000;
+        expect(await files()).toHaveLength(4);
+        expect(check.packs).toHaveLength(3);
+    });
+
+    it('keeps giving the level without the track while it cannot be made anew', async () => {
+        const originals: Record<string, string> = { 'tr2/level/house.tr2': 'house' };
+        let fails = false;
+        const check = checker(async (outDir, modId) => (fails ? { verdict: 'error', message: 'Something broke.' } : packaged(outDir, modId)));
+        const { store } = packages(check, originals);
+        await store.start();
+        await store.request(level(), {}, 'a');
+        await store.idle();
+        fails = true;
+        originals['tr2/music/64'] = 'track';
+        // Another start of the server, which remembers nothing but the package.
+        const { store: next } = packages(check, originals);
+        await next.start();
+        expect((await next.request(level(), {}, 'a')).status).toBe('converting');
+        await next.idle();
+        expect((await next.request(level(), {}, 'a')).status).toBe('ready');
+        expect(check.packs).toHaveLength(2);
+        const { store: idle } = packages(null, originals);
+        expect((await idle.request(level(), {}, 'a')).status).toBe('failed');
     });
 
     it('cannot convert without a checker', async () => {
