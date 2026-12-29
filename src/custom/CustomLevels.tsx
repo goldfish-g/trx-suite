@@ -86,7 +86,8 @@ export function CustomLevels({ onClose }: { onClose(): void }) {
     const [typed, setTyped] = useState('');
     const [query, setQuery] = useState('');
     const [opened, setOpened] = useState<Opened | null>(null);
-    const [adding, setAdding] = useState(false);
+    /** The sheet that adds a level from files, and the level in the cloud those are for, if any. */
+    const [adding, setAdding] = useState<{ cloud?: CloudLevel } | null>(null);
 
     const games: readonly EngineNumber[] = section === 'browse' ? BROWSE_GAMES : installedGames;
     const shownGame: EngineNumber = games.includes(game) ? game : 1;
@@ -222,7 +223,7 @@ export function CustomLevels({ onClose }: { onClose(): void }) {
 
     return (
         <>
-        <div className={`custom ${opened !== null ? 'custom--covered' : ''}`} ref={root} role="dialog" aria-modal="true" aria-label="Custom levels" inert={opened !== null || adding}>
+        <div className={`custom ${opened !== null ? 'custom--covered' : ''}`} ref={root} role="dialog" aria-modal="true" aria-label="Custom levels" inert={opened !== null || adding !== null}>
             <header className="custom__header">
                 {section === 'browse' ? <PoweredBy place="bar" /> : null}
                 <div className="custom__tabs custom__tabs--sections" role="tablist" aria-label="Section">
@@ -305,7 +306,7 @@ export function CustomLevels({ onClose }: { onClose(): void }) {
                         </div>
                     ) : (
                         <div className="custom__tools">
-                            <Prompt action="menu" label="Add from files" global icon={<PlusIcon />} onPress={() => setAdding(true)} className="custom__add" />
+                            <Prompt action="menu" label="Add from files" global icon={<PlusIcon />} onPress={() => setAdding({})} className="custom__add" />
                         </div>
                     )}
                 </div>
@@ -332,7 +333,7 @@ export function CustomLevels({ onClose }: { onClose(): void }) {
                         onOpen={(record) => setOpened({ kind: 'installed', recordId: record.id })}
                         onOpenCloud={(level) => setOpened({ kind: 'cloud', mod: level.mod })}
                         onBrowse={() => setSection('browse')}
-                        onAdd={() => setAdding(true)}
+                        onAdd={(cloud) => setAdding({ cloud })}
                         levelInfo={levelInfo}
                         progress={progress}
                         lastPlayed={(record) =>
@@ -360,11 +361,12 @@ export function CustomLevels({ onClose }: { onClose(): void }) {
                     onClose={closeDetails}
                 />
             ) : null}
-            {adding ? (
+            {adding !== null ? (
                 <AddLevelSheet
-                    onClose={() => setAdding(false)}
+                    cloud={adding.cloud}
+                    onClose={() => setAdding(null)}
                     onAdded={(record) => {
-                        setAdding(false);
+                        setAdding(null);
                         setSection('installed');
                         setGame(record.engine);
                     }}
@@ -485,7 +487,8 @@ interface InstalledGridProps {
     onOpen(record: GameDataRecord): void;
     onOpenCloud(level: CloudLevel): void;
     onBrowse(): void;
-    onAdd(): void;
+    /** Adds a level from files, or brings back one the cloud lists. */
+    onAdd(cloud?: CloudLevel): void;
 }
 
 function InstalledGrid({ records, cloudLevels, cloudIndex, game, levelInfo, progress, lastPlayed, profilesOf, onOpen, onOpenCloud, onBrowse, onAdd }: InstalledGridProps) {
@@ -499,7 +502,7 @@ function InstalledGrid({ records, cloudLevels, cloudIndex, game, levelInfo, prog
                             <GameText text="Browse TRCustoms" />
                         </button>
                     ) : null}
-                    <button type="button" className="button" onClick={onAdd}>
+                    <button type="button" className="button" onClick={() => onAdd()}>
                         <GameText text="Add from files" />
                     </button>
                 </div>
@@ -541,7 +544,7 @@ function InstalledGrid({ records, cloudLevels, cloudIndex, game, levelInfo, prog
                                     profiles={profiles.length}
                                     lastPlayed={played}
                                     onDetails={() => onOpenCloud(level)}
-                                    onAddFiles={onAdd}
+                                    onAddFiles={() => onAdd(level)}
                                 />
                             );
                         })}

@@ -46,6 +46,8 @@ players rely on.
 - A level you add from a file is now the same as from TRCustoms. Some came without
   their title, names and music: add these again. Their saves stay with the old one, so
   keep it while you still play it. Others could not be added at all.
+- An old level that only your cloud still has comes back with its saves when you choose
+  “Add the files” there and pick its file.
 - A level comes in even when a piece of its music cannot be downloaded. The piece
   follows later.
 - If you have the engine of 1.2, the new one is a small download of about 34 MB.
