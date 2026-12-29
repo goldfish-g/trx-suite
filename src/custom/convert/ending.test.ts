@@ -173,8 +173,14 @@ describe('an old Tomb Raider I game, whose program has the list built in', () =>
     });
 
     it('goes back to the title from Lara\'s home, without statistics', () => {
-        expect(end(['gym'])).toMatchObject({ last: null, lua: undefined, events: ['gym.phd loop_game exit_to_title'] });
+        expect(end(['gym'])).toMatchObject({ last: null, events: ['gym.phd loop_game exit_to_title'] });
         expect(end(['gym', 'level1'])).toMatchObject({ last: 1, events: ['gym.phd loop_game exit_to_title', 'level1.phd loop_game level_stats level_complete'] });
+    });
+
+    it('closes at a new game where Lara\'s home is all there is (TRCustoms 3223, 3381, 3591)', () => {
+        expect(end(['gym']).lua).toMatch(/^-- shipped\n[^]*trx\.game\.start_new_game = function\(\)\s+trx\.game\.exit_game\(\)/);
+        expect(end(['gym', 'level2']).lua ?? '').not.toContain('start_new_game');
+        expect(end(['gym'], { programs: [] }).lua).toBeUndefined();
     });
 
     it('goes by the program that starts, where the add-on\'s comes as well', () => {
