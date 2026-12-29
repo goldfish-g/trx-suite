@@ -26,7 +26,7 @@ import { BrowseCard, CloudCard, InstalledCard } from './LevelCard';
 import { LevelDetails } from './LevelDetails';
 import { PoweredBy, useCreditPlace } from './PoweredBy';
 import { useCloud } from '../cloud/sync';
-import { cloudLevelOf, cloudOnlyLevels, cloudProfilesOf } from '../cloud/view';
+import { cloudLevelOf, cloudOnlyLevels, cloudProfilesOf, cloudSaversOf } from '../cloud/view';
 
 type Section = 'installed' | 'browse';
 type Opened = { kind: 'remote'; level: CustomLevelSummary } | { kind: 'installed'; recordId: string } | { kind: 'cloud'; mod: string };
@@ -541,7 +541,7 @@ function InstalledGrid({ records, cloudLevels, cloudIndex, game, levelInfo, prog
                                 <CloudCard
                                     key={level.mod}
                                     level={level}
-                                    profiles={profiles.length}
+                                    profiles={cloudSaversOf(cloudIndex, level.mod)}
                                     lastPlayed={played}
                                     onDetails={() => onOpenCloud(level)}
                                     onAddFiles={() => onAdd(level)}
