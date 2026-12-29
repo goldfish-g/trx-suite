@@ -83,7 +83,7 @@ export function AddLevelSheet({ cloud, onClose, onAdded }: Props) {
                     <div className="card">
                         <p className="card__title">{picked.name}</p>
                         <p className="sheet__text">
-                            {match === 'same' ? `This is “${cloud?.name}” from your cloud. It comes back with its saves.` : describeDetection(detection)}
+                            {match === 'same' ? `This is “${cloud?.name}” from your cloud, and it comes back as it was.` : describeDetection(detection)}
                         </p>
                         {match === 'other' && addable ? (
                             <p className="notice">

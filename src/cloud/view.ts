@@ -75,3 +75,9 @@ export function cloudLevelOf(index: CloudIndex | null, record: GameDataRecord): 
 export function cloudProfilesOf(index: CloudIndex | null, title: string): CloudProfile[] {
     return index?.profiles.filter((profile) => profile.title === title) ?? [];
 }
+
+/** How many of a game's or level's profiles in the cloud have a save there; one can be new, without any. */
+export function cloudSaversOf(index: CloudIndex | null, title: string): number {
+    const hasSaves = (profile: CloudProfile) => Object.values(profile.saves).some((saves) => Object.keys(saves.files).length > 0);
+    return cloudProfilesOf(index, title).filter(hasSaves).length;
+}

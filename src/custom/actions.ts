@@ -180,7 +180,8 @@ async function filesMod(name: string, layout: 'custom' | 'level', not?: CloudLev
 
 /**
  * What files picked for a level that only the cloud has are to it:
- * - same: that level. Its saves were made in this very level file.
+ * - same: that level. Its saves were made in this very level file, or it has
+ *   none and these are the files it was added from, by their name.
  * - name: the level of that name, which is all there is to go by.
  * - other: a level of their own, which gets none of its saves.
  */
@@ -205,6 +206,7 @@ export async function matchCloudLevel(picked: PickedFiles, cloud: CloudLevel): P
             const level = new Uint8Array(await (await file.read()).arrayBuffer());
             return (await areSavesOf(saves, level, file.path)) ? 'same' : 'other';
         }
+        if (cloud.source.kind === 'upload' && cloud.source.name === picked.name) return 'same';
     }
     const layout = detection.kind === 'level' ? 'level' : 'custom';
     return layout === cloud.layout && (await filesMod(nameOfPicked(picked), layout)) === cloud.mod ? 'name' : 'other';

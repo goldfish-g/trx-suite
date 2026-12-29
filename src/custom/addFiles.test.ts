@@ -78,7 +78,8 @@ describe('files picked for a level that only the cloud has', () => {
     it('go by their name when there are no saves to tell by, and wait when those cannot be read', async () => {
         vi.mocked(newestCloudSaves).mockResolvedValue([]);
         expect(await matchCloudLevel(picked('Level1.phd', { kind: 'level', engine: 1, levels: ['Level1.phd'] }, ['Level1.phd']), lone)).toBe('name');
-        expect(await matchCloudLevel(picked('2235.zip'), lone)).toBe('other');
+        expect(await matchCloudLevel(picked('2235.zip'), lone)).toBe('same');
+        expect(await matchCloudLevel(picked('2236.zip'), lone)).toBe('other');
         vi.spyOn(console, 'warn').mockImplementation(() => {});
         vi.mocked(newestCloudSaves).mockRejectedValue(new Error('no answer'));
         await expect(matchCloudLevel(picked('2235.zip'), lone)).rejects.toThrow(/Try again when you are online/);
