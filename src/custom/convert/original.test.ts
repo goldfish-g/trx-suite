@@ -163,6 +163,14 @@ describe('the secrets in the statistics', () => {
         expect(await said({ 'tombati.exe': program(own), 'tombub.exe': program([3, 4, 6, 1], 'add-on') }, { level1: 1, end: 2, end2: 1 })).toEqual({ level1: 0, end: 6 });
     });
 
+    it('are those of the program for DOS, unless the one for Windows is there (TRCustoms 2492)', async () => {
+        const dos = Uint8Array.from([0x4d, 0x5a, ...zeros(200), ...s16(...Array.from({ length: 22 }, (_, i) => i), -1), 0, 3, 2, ...STOCK.slice(3), 0, 0, 0x47, 0xf9]);
+        expect(await said({ 'TOMB.EXE': dos }, { level1: 3, level2: 4 })).toEqual({ level2: 2 });
+        expect(await said({ 'TOMB.EXE': dos, 'tombati.exe': program(STOCK) }, { level1: 3, level2: 4 })).toEqual({ level2: 3 });
+        // One that breaks off there says nothing.
+        expect(await said({ 'TOMB.EXE': dos.slice(0, -10) }, { level1: 3, level2: 4 })).toEqual({ level2: 3 });
+    });
+
     it('are left alone where the level has that many', async () => {
         expect(await said({ 'tombati.exe': program(STOCK) }, { level1: 3, level3a: 5 })).toBeNull();
     });
