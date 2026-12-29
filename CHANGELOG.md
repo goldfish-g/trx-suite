@@ -46,17 +46,20 @@ players rely on.
 - A level you add from a file is now the same as from TRCustoms. Some came without
   their title, names and music: add these again. Their saves stay with the old one, so
   keep it while you still play it. Others could not be added at all.
+- An old level that only your cloud still has comes back with its saves when you choose
+  “Add the files” there and pick its file.
 - A level comes in even when a piece of its music cannot be downloaded. The piece
-  follows later.
+  follows later. A handheld gets such a level too.
 - If you have the engine of 1.2, the new one is a small download of about 34 MB.
 - The account page says when the cloud refused a save, and why.
+- If you pick an original game under “Add from files”, the app says where to add it.
 - In Firefox, profiles and saves from another device appear right after a download.
 - Smaller repairs: a press exactly on a key symbol was lost, Lara could not draw her
   pistols in some levels, floors were blurred in the distance in some levels, some
   levels wrote program messages on the picture, a nearly full device downloaded a new
   engine over and over, a full one showed an internal error after a restart of the
-  browser, and Enter opened the same panel again instead of the game after a click on
-  Sign in, Settings or Details.
+  browser, the first visit in Safari sometimes loaded the page twice, and Enter opened
+  the same panel again instead of the game after a click on Sign in, Settings or Details.
 
 ## 1.2 (2026-12-27)
 

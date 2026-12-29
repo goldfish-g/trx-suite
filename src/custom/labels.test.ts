@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { lengthLabel, levelNameFromArchive, ratingTone } from './labels';
+import { findGame } from '../games/catalog';
+import { lengthLabel, levelNameFromArchive, originalGameNotice, ratingTone } from './labels';
 
 describe('levelNameFromArchive', () => {
     it('reads the name out of TRCustoms’ download names', () => {
@@ -16,6 +17,14 @@ describe('levelNameFromArchive', () => {
 });
 
 describe('labels', () => {
+    it('says where an original game belongs', () => {
+        expect(originalGameNotice(findGame('tr2')!, false)).toBe(
+            'This is the original game, not a custom level. Add it from the main menu: open Tomb Raider II and choose “Use your own copy”.',
+        );
+        expect(originalGameNotice(findGame('tr2')!, true)).toBe('This is the original game, not a custom level. You have it already, in the main menu.');
+        expect(originalGameNotice(findGame('tr1-demo-pc')!, false)).toBe('This is the original game, not a custom level.');
+    });
+
     it('words lengths by their hours', () => {
         expect(lengthLabel('Short (<1 hour)')).toBe('Under 1 hour');
         expect(lengthLabel('Very long (6+ hours)')).toBe('6+ hours');
