@@ -5,7 +5,7 @@ where `1.0.0` shows as `1.0`. A patch (1.0.1) fixes something, a minor
 version (1.1) adds something, and a major version (2.0) changes something
 players rely on.
 
-## 1.2.1 (2026-12-28)
+## 1.2.1 (2026-12-29)
 
 - New flights behind the menu through every official game, each to something worth
   seeing, such as the Great Wall, the Sphinx or the rivers of gold. One follows the
@@ -26,8 +26,8 @@ players rely on.
 - Old Tomb Raider I levels have their music, the statistics of old Tomb Raider III
   levels have their tune, and music that was silent in some old levels plays.
 - The statistics of old levels say how many secrets there are, as on a PC.
-- After the last level a builder sent, you see the statistics and the game closes, as
-  on a PC.
+- After the last level a builder sent, old Tomb Raider II and III games show the
+  statistics and close, as on a PC.
 - Pictures show whole, with black bars where their shape differs from your screen.
 - A tap anywhere on the screen ends a picture.
 - Large touch buttons and the stick no longer lie on top of each other.
