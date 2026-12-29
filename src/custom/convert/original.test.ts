@@ -24,7 +24,7 @@ import { countSecretsAsProgram } from '../../../converter/client/src/converter/s
 import { keepStartPicture, ORIGINAL_NOTICES } from '../../../converter/client/src/converter/startpicture.ts';
 import { blobId } from '../../../converter/client/src/converter/stock.ts';
 import { endSunsets } from '../../../converter/client/src/converter/sunset.ts';
-import { keepTitlePictures, ORIGINAL_LOADING_PICTURES, ORIGINAL_TITLES } from '../../../converter/client/src/converter/titlepictures.ts';
+import { keepTitlePictures, ORIGINAL_LOADING_PICTURES, ORIGINAL_TITLES, pictureAfterFilm } from '../../../converter/client/src/converter/titlepictures.ts';
 import type { MappedFile } from '../../../converter/client/src/converter/types.ts';
 
 const mod = 'custom-original';
@@ -830,7 +830,7 @@ describe('the pictures of the builder behind the title menu and while a level lo
         expect(none).toMatchObject({ title: 'title_eu.webp', shown: [['loop_game'], ['play_fmv', 'loop_game'], ['loop_game']], images: {}, always: false });
     });
 
-    it('stand behind the statistics that come after a film in Tomb Raider III (seen on TRCustoms 2516, 3065, 3225)', async () => {
+    it('stand behind the statistics that come after a film in Tomb Raider III (TRCustoms 1940, 2110, 2315)', async () => {
         const pictures = ['pix\\house.bmp', 'pix\\castle.bmp'];
         const film = [12, 1, 4, 2, 3, 0, 6, 9];
         const own = { 'My game/Pix/HOUSE.bmp': ORIGINAL, 'My game/Pix/Castle.bmp': OTHER };
@@ -841,6 +841,24 @@ describe('the pictures of the builder behind the title menu and while a level lo
         const original = await convert('pix\\titleuk.bmp', pictures, { 'My game/Pix/Castle.bmp': ORIGINAL }, film);
         expect(original).toMatchObject({ behind: [undefined, undefined, 'castle.webp'], images: {}, always: false });
         expect((await convert('pix\\titleuk.bmp', pictures, {}, film)).behind).toEqual([undefined, undefined, undefined]);
+        // The program does not ask whether the film is there.
+        const missing = await convert('pix\\titleuk.bmp', pictures, own, [12, 1, 4, 2, 3, 7, 6, 9]);
+        expect(missing).toMatchObject({ behind: [undefined, undefined, 'castle.bmp'], shown: [['loop_game'], expect.anything(), ['castle.bmp', 'loop_game']] });
+    });
+
+    it('stand there by what the script says of the level, as its program reads it', () => {
+        const [picture, loop, film, scene, stats] = [{ type: 'loading_screen', path: 'a.bmp' }, { type: 'loop_game' }, { type: 'play_fmv' }, { type: 'play_cutscene' }, { type: 'level_stats' }];
+        const seen = (number: number, ...after: object[]) => pictureAfterFilm([picture, loop, ...after], number);
+        expect(seen(1, film, stats)).toBe('a.bmp');
+        expect(seen(1, film, scene, stats)).toBe('a.bmp');
+        expect(seen(1, scene, stats)).toBeUndefined();
+        expect(seen(1, stats, film)).toBeUndefined();
+        // Two in a row are an opening, which the program does not count.
+        expect(seen(1, film, film, stats)).toBeUndefined();
+        expect(seen(1, film, scene, film, stats)).toBe('a.bmp');
+        // A film before the level, and the two places in the list that never stand on it.
+        expect(pictureAfterFilm([film, picture, loop, stats], 1)).toBeUndefined();
+        expect([15, 16, 17, 20].map((number) => seen(number, film, stats))).toEqual(['a.bmp', undefined, 'a.bmp', undefined]);
     });
 });
 
