@@ -27,12 +27,20 @@ players rely on.
   levels have their tune, and music that was silent in some old levels plays.
 - The statistics of old levels say how many secrets there are, as on a PC.
 - After the last level a builder sent, old games show the statistics and close, as on
-  a PC. The levels made for Lara's Home only go back to the title.
+  a PC. In the levels made for Lara's Home only, the way out leads back to the title, and
+  New Game closes the game.
+- Statistics and credits stand on a grey picture of the level where they did on a PC,
+  such as in Vision of Future and Return to Palace Midas.
+- A wall or a pillar right in front of the camera no longer fills the screen in some old
+  Tomb Raider I levels, such as The Tower.
+- Accents are right in old Tomb Raider III levels, in French, Spanish or Polish for
+  example, and the three episodes of Lara Croft Returns have their Russian words.
 - Pictures show whole, with black bars where their shape differs from your screen.
 - A tap anywhere on the screen ends a picture.
 - Large touch buttons and the stick no longer lie on top of each other.
 - On a phone the heading of the item ring stands below the two buttons at the top,
   and turning the phone no longer squeezes the picture behind the ring.
+- On a phone held upright the statistics stand above the touch buttons.
 - Old levels that begin with a scene show the whole scene, such as the dinner in
   Winston in Trouble (Again).
 - Lara wears the clothes the builder gave her in more levels, such as the bomber
