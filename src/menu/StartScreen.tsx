@@ -139,13 +139,16 @@ export function StartScreen({ onContinue }: { onContinue(): void }) {
                             <GameText text="Found a problem?" />
                         </h2>
                         <p className="start__text">
-                            This browser version is my own work. LostArtefacts, TRCustoms and the level builders have nothing to
-                            do with it, so please <strong>tell me first</strong> about anything that goes wrong here: a game, a
-                            custom level, a save or the menus. The cause is far more likely to be my port, or how it updated a
-                            level, than the level itself.
+                            This browser version is my own work. LostArtefacts, {tenOffered ? 'the Tomb Engine Team, ' : ''}
+                            TRCustoms and the level builders have nothing to do with it, so please{' '}
+                            <strong>tell me first</strong> about anything that goes wrong here: a game, a custom level, a save or
+                            the menus. The cause is far more likely to be my port, or how it updated a level, than the level itself.
                         </p>
                         <p className="start__text">
-                            <strong>Please don’t contact level builders or LostArtefacts</strong> about problems you find here.
+                            <strong>
+                                Please don’t contact level builders{tenOffered ? ', LostArtefacts or the Tomb Engine Team' : ' or LostArtefacts'}
+                            </strong>{' '}
+                            about problems you find here.
                         </p>
                         <a className="button start__report" href={ISSUES_URL} target="_blank" rel="noreferrer noopener">
                             <GameText text="Report a problem" />
