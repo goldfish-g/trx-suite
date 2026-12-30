@@ -19,6 +19,7 @@ players rely on.
   is not available, or why they are not offered.
 - The start page thanks the Tomb Engine Team, and its Source button leads to the engine
   and the converter for these games.
+- Safari no longer downloads the engine again during every game, 33 MB each time.
 
 ## 1.2.2 (2026-12-30)
 
