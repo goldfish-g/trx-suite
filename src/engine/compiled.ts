@@ -3,6 +3,28 @@
 
 import type { StoredDownload } from '../lib/download';
 
+async function answersFromCache(url: string, method: 'GET' | 'HEAD'): Promise<boolean> {
+    try {
+        const response = await fetch(url, { method, cache: 'only-if-cached', mode: 'same-origin' });
+        await response.body?.cancel();
+        return response.ok;
+    } catch {
+        return false;
+    }
+}
+
+/**
+ * Whether the browser's HTTP cache holds the file at this address. It never
+ * downloads the file: a request for what is not cached fails.
+ *
+ * Except in WebKit on Linux, which asks the server then. It gives itself
+ * away by an answer from an address nobody has asked for before.
+ */
+async function inHttpCache(url: string): Promise<boolean> {
+    if (await answersFromCache(`${url}${url.includes('?') ? '&' : '?'}unseen=${Date.now()}`, 'HEAD')) return false;
+    return answersFromCache(url, 'GET');
+}
+
 /**
  * Where the engine fetches its WebAssembly from: the address of the version
  * while the browser's HTTP cache holds it, else nowhere (null), for the copy
@@ -22,33 +44,49 @@ import type { StoredDownload } from '../lib/download';
  * on "Starting the engine" for half an hour.
  */
 export async function cachedAddress(file: StoredDownload): Promise<string | null> {
-    try {
-        const response = await fetch(file.url, { cache: 'only-if-cached', mode: 'same-origin' });
-        await response.body?.cancel();
-        return response.ok ? file.url : null;
-    } catch {
-        return null;
-    }
+    return (await inHttpCache(file.url)) ? file.url : null;
 }
 
 /** How long bringing the WebAssembly back into the HTTP cache may take before a slow connection gives it up. */
 const REFILL_MS = 90_000;
+
+/** A small file the service worker leaves to the browser, as it does the engine's. */
+const SMALL_FILE = '/robots.txt';
+
+/** The address of a WebAssembly file too large for this browser's HTTP cache, by the file's name. */
+const TOO_LARGE_KEY = 'trx-suite:too-large-to-cache:';
+
+/** Asks for all of a file the way the HTTP cache keeps it, and keeps nothing here. */
+async function readThrough(url: string, options?: RequestInit): Promise<void> {
+    const response = await fetch(url, options);
+    if (!response.ok) throw new Error(`the server answered ${response.status}`);
+    const reader = response.body?.getReader();
+    // The cache keeps only a whole answer: read to the end.
+    while (reader !== undefined && !(await reader.read()).done) {
+        // Next part.
+    }
+}
 
 /**
  * Brings the version's WebAssembly back into the HTTP cache, for the next
  * start to take its compiled code from there. It runs while the game plays,
  * and stops on a connection too slow to finish in time, to try again on the
  * next start.
+ *
+ * Safari's cache keeps nothing a page with a service worker asks for, and
+ * Safari keeps no compiled code either: there it would only download the
+ * file again, all of it, during every game. So a small file goes first, and
+ * the large one follows only where the cache keeps that. A cache with little
+ * room keeps small files but not this one, which is tried once a version.
  */
 export async function refillHttpCache(url: string): Promise<void> {
+    const key = TOO_LARGE_KEY + url.split('?')[0]!.split('/').pop();
     try {
-        const response = await fetch(url, { signal: AbortSignal.timeout(REFILL_MS), priority: 'low' });
-        const reader = response.body?.getReader();
-        if (reader === undefined) return;
-        // The cache keeps only a whole answer: read to the end, keeping nothing.
-        while (!(await reader.read()).done) {
-            // Next part.
-        }
+        if (localStorage.getItem(key) === url) return;
+        await readThrough(SMALL_FILE);
+        if (!(await inHttpCache(SMALL_FILE))) return;
+        await readThrough(url, { signal: AbortSignal.timeout(REFILL_MS), priority: 'low' });
+        if (!(await inHttpCache(url))) localStorage.setItem(key, url);
     } catch {
         // Next time, then.
     }

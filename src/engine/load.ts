@@ -96,7 +96,7 @@ export async function loadEngine(version: string, options: LoadEngineOptions = {
     const wasmUrl = cached ?? blobUrl(wasm.blob, 'TRX.wasm');
     // Only a version the server still has: offline, or for an older one, there is nothing to fetch.
     let refill = cached === null && wasm.reachable ? wasm.url : null;
-    console.info(`[engine] ${version} starts from ${cached !== null ? 'the HTTP cache' : 'the copy kept here'}${refill !== null ? ', and goes back into the HTTP cache once the game plays' : ''}`);
+    console.info(`[engine] ${version} starts from ${cached !== null ? 'the HTTP cache' : 'the copy kept here'}`);
     try {
         const module = (await import(/* @vite-ignore */ adapterUrl)) as { createTRX?: unknown };
         if (typeof module.createTRX !== 'function') {
