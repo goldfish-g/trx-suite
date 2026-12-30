@@ -207,6 +207,7 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
         tenChecker,
         describe: (id) => trcustoms!.describe(id),
         download: (fileId, to, maxBytes, signal) => trcustoms!.download(fileId, to, maxBytes, signal),
+        addressOf: (fileId) => new URL(`/api/level_files/${fileId}/download/`, config.trcustomsUrl).href,
         now: context.now,
         log: { info: (message) => app.log.info(message), warn: (message) => app.log.warn(message) },
     });

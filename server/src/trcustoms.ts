@@ -22,7 +22,7 @@ import type {
 import type { Context } from './app.ts';
 import { badRequest, HttpError, notFound } from './errors.ts';
 import { call, isRecord, readJson, type Upstream } from './upstream.ts';
-import { heldBack, heldByVerdict, heldEverywhere, noteOn, type HeldBackList, type LoadHeldBack } from './held-back.ts';
+import { heldBack, heldByVerdict, heldEverywhere, markedByNeeds, noteOn, type HeldBackList, type LoadHeldBack } from './held-back.ts';
 import type { Unplayable } from './unplayable.ts';
 
 const UPSTREAM: Upstream = { service: 'TRCustoms', code: 'trcustoms_unreachable' };
@@ -242,12 +242,15 @@ export function registerTrcustomsRoutes(
     /**
      * A level with whether it is offered: what the list of levels held back
      * says (held-back.ts), or else what the checks found of its newest file
-     * (unplayable.ts). Both change more often than the caches.
+     * (unplayable.ts). Both change more often than the caches. A game nobody
+     * looked at yet is looked at meanwhile, unless it is held back anyway.
      */
     const marked = <T extends CustomLevelSummary>(level: T, list: HeldBackList): T => {
+        if (heldBack(list, level.id)?.on !== 'all') unplayable?.seen(level);
+        const told = markedByNeeds(list, level, unplayable?.needsOf(level.id, level.file?.id));
         const verdict = unplayable?.reasonFor(level.id, level.file?.id);
-        const held = heldBack(list, level.id) ?? (verdict === undefined ? undefined : heldByVerdict(list, level.file!.id, verdict));
-        const note = noteOn(list, level.id);
+        const held = heldBack(list, level.id) ?? (verdict === undefined ? undefined : heldByVerdict(list, level.file!.id, verdict)) ?? told.held;
+        const note = noteOn(list, level.id) ?? told.note;
         const refused = verdict ?? (held?.on === 'all' ? held.page : undefined);
         return {
             ...level,

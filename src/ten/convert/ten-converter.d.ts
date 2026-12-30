@@ -29,6 +29,15 @@ declare module 'ten-converter' {
         documents: string[];
         /** What to keep with the game, for gainsFrom. */
         traits: GameTraits;
+        needs: GameNeeds;
+    }
+
+    /** What a game needs that not every device or page has, told from its files. */
+    export interface GameNeeds {
+        /** It has online play, which stays off in the browser; the game plays alone. */
+        online: boolean;
+        /** The bytes of its largest level once unpacked, which tell how much memory the game takes. */
+        largestLevel: number;
     }
 
     export interface ConvertHooks {
@@ -59,7 +68,7 @@ declare module 'ten-converter/changes' {
 /** The games that only run in an engine their author changed, which the converter refuses. Versions of it up to 1.1.0 converted one. */
 declare module 'ten-converter/own-engine' {
     /** Whether a game is one, by its Scripts/Gameflow.lua. */
-    export function needsOwnEngine(gameflow: string): boolean;
+    export function needsOwnEngine(gameflow: string, levels?: readonly string[]): boolean;
     /** The reason, for the player. */
     export const OWN_ENGINE: string;
 }

@@ -17,7 +17,7 @@ function conversion(files: PackagedFile[], overrides: Partial<TenConversion> = {
         archive: [],
         convertGame: async (_archive, given) => {
             hooks = given;
-            return { files, ...said };
+            return { files, ...said, needs: { online: false, largestLevel: 0 } };
         },
         store: async (path, blob) => void kept.set(path, await blob.text()),
         turn: async () => {},

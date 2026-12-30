@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import type { CustomLevelDetails, CustomLevelPage, CustomLevelSummary, LevelPackageStatus } from '../../shared/api.ts';
-import { createHeldBack, heldBack, heldByVerdict, heldEverywhere, noteOn, parseHeldBack } from '../src/held-back.ts';
+import { createHeldBack, heldBack, heldByVerdict, heldEverywhere, markedByNeeds, noteOn, parseHeldBack } from '../src/held-back.ts';
 import { fakeFetch, json, makeApp, makeFixture, type Fixture } from './helpers.ts';
 
 const SITE = 'https://trcustoms.test';
@@ -17,7 +17,7 @@ const level = (id: number, files: number[], engine = 6) => ({
     files: files.map((file, index) => ({ id: file, version: index + 1, size: 10 })),
     last_file: { id: files.at(-1), version: files.length, size: 10 },
 });
-const LEVELS = [level(3808, [41, 42]), level(3830, [51]), level(3930, [61]), level(3906, [71]), level(3455, [81]), level(3457, [31]), level(4000, [91], 5)];
+const LEVELS = [level(3808, [41, 42]), level(3830, [51]), level(3930, [61]), level(3906, [71]), level(3455, [81]), level(4000, [91], 5)];
 
 let fixture: Fixture;
 let app: FastifyInstance;
@@ -59,10 +59,9 @@ describe('the levels held back', () => {
     it('follows the list that comes with the server until there is another', async () => {
         const offered = await levels();
         expect(offered.get(3808)).toMatchObject({ held: { card: "Author's rights", on: 'all' }, unplayable: expect.stringContaining('written permission') });
-        expect(offered.get(3457)).toMatchObject({ held: { card: 'Needs its own engine', on: 'all' } });
         expect(offered.get(3930)).toMatchObject({ held: { card: 'Needs a keyboard', on: 'phone' } });
         expect(offered.get(3930)).not.toHaveProperty('unplayable');
-        expect(offered.get(3906)).toMatchObject({ held: { on: 'phone' }, note: { card: 'Online play not available' } });
+        expect(offered.get(3906)).toMatchObject({ held: { on: 'phone', page: expect.stringContaining('a mouse') } });
         expect(offered.get(3455)).not.toHaveProperty('held');
         expect((await app.inject({ url: '/api/trcustoms/levels/3808' })).json<CustomLevelDetails>().held?.on).toBe('all');
     });
@@ -88,12 +87,11 @@ describe('the levels held back', () => {
             expect(answer.statusCode).toBe(403);
             expect(answer.json()).toMatchObject({ error: 'held_back', message: expect.stringContaining('written permission') });
         }
-        expect((await file(31)).json()).toMatchObject({ error: 'held_back', message: expect.stringContaining('an engine its author changed') });
         // On phones alone: nobody can tell what asks for a file.
         expect((await file(61)).body).toBe('archive 61');
         expect((await file(81)).body).toBe('archive 81');
         // Looked up once.
-        expect(asked).toEqual(['level 3457', 'level 3808', 'level 3830']);
+        expect(asked).toEqual(['level 3808', 'level 3830']);
     });
 
     it('hears of a new version, and goes by the ones it knew when TRCustoms does not answer', async () => {
@@ -122,7 +120,7 @@ describe('the list itself', () => {
 
     it('comes without a mistake', async () => {
         const shipped = await createHeldBack(join(fixture.root, 'none.json'), log)();
-        expect(heldEverywhere(shipped)).toEqual([3457, 3808, 3830]);
+        expect(heldEverywhere(shipped)).toEqual([3808, 3830]);
         for (const id of shipped.games.keys()) expect(heldBack(shipped, id) ?? noteOn(shipped, id)).toBeDefined();
         expect(log.warn).not.toHaveBeenCalled();
     });
@@ -133,6 +131,7 @@ describe('the list itself', () => {
         ['a slip in a word', '{"reasons":{"a":{"card":"A","page":"B"}},"games":{"1":{"why":"a","one":"phone"}}}', '"one"'],
         ['nowhere', '{"reasons":{"a":{"card":"A","page":"B"}},"games":{"1":{"why":"a","on":"phones"}}}', '"phone"'],
         ['no reason', '{"games":{"1":{}}}', 'neither'],
+        ['both an offer and a reason', '{"reasons":{"a":{"card":"A","page":"B"}},"games":{"1":{"why":"a","offer":true}}}', '"offer"'],
         ['an unknown reason', '{"games":{"1":{"why":"a"}}}', '"a"'],
         ['a reason without words', '{"reasons":{"a":{"page":"B"}}}', '"a"'],
     ])('is refused with %s, and says where', (_, text, said) => {
@@ -151,5 +150,19 @@ describe('the list itself', () => {
         expect(heldByVerdict(shipped, 7, 'This game was made for a newer TombEngine than the one in Tombs Nexus.')).toMatchObject({ card: 'Not playable yet', page: expect.stringContaining('newer TombEngine') });
         expect(card("This game was made with an older TombEngine, whose levels can't be played yet: a.ten.")).toBe('Not playable yet');
         expect(heldByVerdict(shipped, 7, 'Something else.')).toEqual({ card: 'Not playable', page: 'Something else.', on: 'all', fileId: 7 });
+    });
+
+    it('marks a game by what its files tell, unless the list says otherwise', async () => {
+        const shipped = await createHeldBack(join(fixture.root, 'none.json'), log)();
+        const game = { id: 7, file: { id: 70 } };
+        const gigabyte = 2 ** 30;
+        expect(markedByNeeds(shipped, game, undefined)).toEqual({});
+        expect(markedByNeeds(shipped, game, { online: false, largestLevel: gigabyte / 4 })).toEqual({});
+        expect(markedByNeeds(shipped, game, { online: true, largestLevel: gigabyte })).toMatchObject({
+            held: { card: 'Too big for phones', on: 'phone', fileId: 70 },
+            note: { card: 'Online play not available' },
+        });
+        const offered = parseHeldBack('{"games":{"7":{"offer":true}}}', shipped.reasons);
+        expect(markedByNeeds(offered, game, { online: true, largestLevel: gigabyte })).toEqual({ note: expect.objectContaining({ card: 'Online play not available' }) });
     });
 });

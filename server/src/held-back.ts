@@ -12,15 +12,21 @@
 //              on    "phone" when only phones and tablets without a keyboard
 //                    go without it
 //              note  a reason shown beside the level while it is offered
+//              offer true when it is offered on every device, whatever its files
+//                    tell of its needs (below)
 //
 // A mistake in the file changes nothing: the last list that could be read
 // stays, and the log says what is wrong.
 //
-// Levels the converter found unplayable (unplayable.ts) get their words here too.
+// Levels the converter found unplayable (unplayable.ts) get their words here too,
+// and games whose files tell that they need more than a phone has, or have online
+// play. The list goes before both, for what no file tells: an author's word, and
+// a game played and found to be otherwise.
 
 import { readFile, stat } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import type { HeldBack, LevelRemark } from '../../shared/api.ts';
+import type { GameNeeds } from './unplayable.ts';
 import { isRecord } from './upstream.ts';
 
 const SHIPPED = fileURLToPath(new URL('../held-back.json', import.meta.url));
@@ -29,7 +35,14 @@ interface HeldGame {
     why?: string;
     on: HeldBack['on'];
     note?: string;
+    offer?: true;
 }
+
+/**
+ * The largest level, unpacked, that a phone with 8 GB of memory still has room for:
+ * a game takes about 2.3 times as much, and 600 MB beside it.
+ */
+const PHONE_LEVEL_BYTES = 700 * 2 ** 20;
 
 /** A reason without a sentence gets the converter's own. */
 type Reasons = Map<string, { card: string; page?: string }>;
@@ -65,15 +78,16 @@ export function parseHeldBack(text: string, known: Reasons = new Map()): HeldBac
     for (const [id, game] of entriesOf(raw.games, 'games')) {
         if (!/^\d{1,9}$/.test(id)) throw new Error(`"${id}" is no level's id on TRCustoms`);
         if (!isRecord(game)) throw new Error(`game ${id} must be an object`);
-        const { why, on = 'all', note, ...others } = game;
+        const { why, on = 'all', note, offer, ...others } = game;
         const unknown = Object.keys(others)[0];
         if (unknown !== undefined) throw new Error(`game ${id} has "${unknown}", which means nothing here`);
-        if (why === undefined && note === undefined) throw new Error(`game ${id} has neither "why" nor "note"`);
+        if (why === undefined && note === undefined && offer === undefined) throw new Error(`game ${id} has neither "why" nor "note"`);
+        if (offer !== undefined && (offer !== true || why !== undefined)) throw new Error(`game ${id} can have "offer": true, and then no "why"`);
         if (on !== 'all' && on !== 'phone') throw new Error(`game ${id} must be held back "on" "phone" or "all"`);
         for (const name of [why, note]) {
             if (name !== undefined && (typeof name !== 'string' || reasons.get(name)?.page === undefined)) throw new Error(`game ${id} names the reason "${String(name)}", which has no words`);
         }
-        games.set(Number(id), { on, ...(why === undefined ? {} : { why: why as string }), ...(note === undefined ? {} : { note: note as string }) });
+        games.set(Number(id), { on, ...(why === undefined ? {} : { why: why as string }), ...(note === undefined ? {} : { note: note as string }), ...(offer === undefined ? {} : { offer }) });
     }
     return { reasons, games };
 }
@@ -136,6 +150,16 @@ export function heldByVerdict({ reasons }: HeldBackList, fileId: number, sentenc
     const name = VERDICTS.find(([said]) => said.test(sentence))?.[1];
     const reason = (name === undefined ? undefined : reasons.get(name)) ?? reasons.get('unplayable') ?? { card: 'Not playable' };
     return { card: reason.card, page: reason.page ?? sentence, on: 'all', fileId };
+}
+
+/** What a game's files tell of where it cannot be played, and what to know before playing it. */
+export function markedByNeeds(list: HeldBackList, level: { id: number; file: { id: number } | null }, needs: GameNeeds | undefined): { held?: HeldBack; note?: LevelRemark } {
+    if (needs === undefined || level.file === null) return {};
+    const tooBig = needs.largestLevel > PHONE_LEVEL_BYTES && list.games.get(level.id)?.offer !== true;
+    return {
+        ...(tooBig ? { held: { ...remark(list, 'tooBig'), on: 'phone', fileId: level.file.id } } : {}),
+        ...(needs.online ? { note: remark(list, 'online') } : {}),
+    };
 }
 
 /** The levels held back everywhere, whose archives this server does not pass on either. */

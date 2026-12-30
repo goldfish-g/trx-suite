@@ -3,31 +3,40 @@
 // TRX's levels, with the same questions and answers.
 //
 //   node check-ten.mjs <archive> <title> <modId>
+//   node check-ten.mjs --look <address> <size>
 //   node check-ten.mjs --version      answers { version }: the converter it runs
 //
 // A game reaches two gigabytes, so it is read a file at a time, and only what
 // can stand in the way of playing it: its scripts, and its levels, each of
 // which an older TombEngine's is converted in full. Films and shaders cannot,
 // and take the longest.
+//
+// A look reads a few megabytes of an archive where TRCustoms keeps it: enough for
+// all the converter refuses a game for by its scripts and by how its levels begin,
+// and for what a game needs that not every device has. Levels
+// of an older TombEngine are not converted then, so a player's report still counts.
 
 import { openAsBlob } from 'node:fs';
-import { convertGame, UnplayableGameError, type GameFile } from 'ten-converter';
+import { convertGame, UnplayableGameError, type GameFile, type GameNeeds } from 'ten-converter';
 import unrarWasm from 'virtual:unrar-wasm';
 import { readArchive } from '../../lib/archive';
 import { setUnrarWasm } from '../../lib/archive/rar';
+import { rangesOf, remoteBlob } from './remote';
 
-type Answer = { verdict: 'unplayable'; reason: string } | { verdict: 'playable' } | { verdict: 'error'; message: string } | { version: string | null };
+type Answer = { verdict: 'unplayable'; reason: string } | { verdict: 'playable'; needs: GameNeeds } | { verdict: 'error'; message: string } | { version: string | null };
 
 const PASSED_OVER = /\.(?:mp4|mkv|avi|webm|wmv|mov|m4v|mpe?g|ogv|flv|hlsli?|fx|h)$/i;
+/** All a look may read: of the 90 games known, most take 3 MB and one takes 12. */
+const LOOK_BYTES = 96 * 2 ** 20;
 
-export async function checkGame(archive: GameFile[]): Promise<Answer> {
+export async function checkGame(archive: GameFile[], { levels = true } = {}): Promise<Answer> {
     try {
-        const { files } = await convertGame(
+        const { files, needs } = await convertGame(
             archive.filter(({ path }) => !PASSED_OVER.test(path)),
             {},
         );
-        for (const file of files) if (file.migratedFrom !== undefined) await file.read();
-        return { verdict: 'playable' };
+        if (levels) for (const file of files) if (file.migratedFrom !== undefined) await file.read();
+        return { verdict: 'playable', needs };
     } catch (error) {
         if (error instanceof UnplayableGameError) return { verdict: 'unplayable', reason: error.message };
         return { verdict: 'error', message: error instanceof Error ? error.message : String(error) };
@@ -38,13 +47,18 @@ async function main(args: string[]): Promise<void> {
     let answer: Answer;
     if (args[0] === '--version') {
         answer = { version: __TEN_CONVERTER_VERSION__ };
+    } else if (args[0] === '--look' && args.length === 3) {
+        answer = await readArchive(remoteBlob(rangesOf(args[1]!), Number(args[2]), LOOK_BYTES)).then(
+            (archive) => checkGame(archive, { levels: false }),
+            (error: Error) => ({ verdict: 'error', message: error.message }),
+        );
     } else if (args.length === 3) {
         setUnrarWasm(Uint8Array.from(atob(unrarWasm), (c) => c.charCodeAt(0)).buffer);
         answer = await openAsBlob(args[0]!)
             .then(readArchive)
-            .then(checkGame, (error: Error) => ({ verdict: 'error', message: error.message }));
+            .then((archive) => checkGame(archive), (error: Error) => ({ verdict: 'error', message: error.message }));
     } else {
-        console.error('usage: node check-ten.mjs <archive> <title> <modId> | --version');
+        console.error('usage: node check-ten.mjs <archive> <title> <modId> | --look <address> <size> | --version');
         process.exit(2);
     }
     if (process.send !== undefined) process.send(answer, () => process.exit(0));

@@ -209,6 +209,55 @@ describe('reports of unplayable levels', () => {
         expect(second.checked).toHaveLength(1);
     });
 
+    it('looks at each file of a TombEngine game once, without a report, and marks the game by what it finds', async () => {
+        const looked: [string, number][] = [];
+        let answer: CheckVerdict = { verdict: 'playable', needs: { online: true, largestLevel: 2 ** 30 } };
+        const looking = (version: string) => {
+            const { checker, checked } = fakeChecker(version, () => ({ verdict: 'playable' }));
+            checker.look = async (address, size) => {
+                looked.push([address, size]);
+                return answer;
+            };
+            return { checker, checked };
+        };
+        let now = Date.now();
+        const open = async (ten: Checker) => {
+            const app = await makeApp(fixture, { stats: false, tenGames: true }, { fetch: trcustoms(), checker: fakeChecker('conv-1').checker, tenChecker: ten, now: () => now });
+            await app.ready();
+            apps.push(app);
+            return app;
+        };
+        const game = async (app: FastifyInstance) => (await app.inject({ url: '/api/trcustoms/levels?game=ten' })).json<CustomLevelPage>().levels.find(({ id }) => id === 1)!;
+
+        const first = looking('1.0.0');
+        const app = await open(first.checker);
+        expect(await game(app)).not.toHaveProperty('held');
+        await vi.waitFor(async () => expect(await game(app)).toMatchObject({ held: { card: 'Too big for phones', on: 'phone', fileId: 11 }, note: { card: 'Online play not available' } }));
+        expect(await game(app)).not.toHaveProperty('unplayable');
+        // The levels of TRX are not looked at, and nothing was downloaded.
+        expect(looked).toEqual([[`${SITE}/api/level_files/11/download/`, 20]]);
+        expect(downloads).toEqual([]);
+        // It reads too little to answer a player's report.
+        await report(app, 1, 11);
+        await vi.waitFor(() => expect(first.checked).toEqual(['archive of level 1']));
+        await app.close();
+
+        // With a new converter, the marks stay until it has looked, and longer where it cannot.
+        answer = { verdict: 'error', message: 'TRCustoms did not answer' };
+        const newer = await open(looking('1.1.0').checker);
+        expect((await game(newer)).held?.card).toBe('Too big for phones');
+        await vi.waitFor(() => expect(looked).toHaveLength(2));
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        expect((await game(newer)).held?.card).toBe('Too big for phones');
+        expect(looked).toHaveLength(2);
+        // Tried again another day.
+        now += 25 * 60 * 60_000;
+        answer = { verdict: 'unplayable', reason: 'This game only runs in an engine its author changed for it.' };
+        await game(newer);
+        await vi.waitFor(async () => expect(await game(newer)).toMatchObject({ held: { card: 'Needs its own engine', on: 'all' }, unplayable: expect.any(String) }));
+        expect(looked).toHaveLength(3);
+    });
+
     it('stops a check under way when the server shuts down, keeping no verdict', async () => {
         let aborted = false;
         const checker: Checker = {

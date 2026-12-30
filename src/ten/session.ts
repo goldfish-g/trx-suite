@@ -82,7 +82,7 @@ export async function runTenSession({ profile, resume, canvas, signal, onStage, 
     if (own === undefined || kept.length === 0) throw new Error('The game data for this profile is not ready. Check the library.');
     // One converted before the converter refused it.
     const gameflow = kept.find((file) => /^scripts\/gameflow\.lua$/i.test(file.path));
-    if (gameflow !== undefined && needsOwnEngine(await gameflow.blob.text())) throw new UnplayableError(OWN_ENGINE);
+    if (gameflow !== undefined && needsOwnEngine(await gameflow.blob.text(), own.engineKind === 'ten' ? own.traits?.levels : undefined)) throw new UnplayableError(OWN_ENGINE);
     const scripts = kept.filter((file) => /\.lua$/i.test(file.path)).map(({ path, blob }) => ({ path, text: () => blob.text() }));
     if (await needsNewerEngine(own.engineKind === 'ten' ? own.traits?.levels : undefined, scripts)) throw new UnplayableError(NEWER_ENGINE);
 

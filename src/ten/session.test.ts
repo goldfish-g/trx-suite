@@ -93,7 +93,7 @@ describe('a game made with TombEngine', () => {
     });
 
     it('says why it does not start when it needs its own engine, and fetches none', async () => {
-        gameflow += '\nlevel.loadScreenFileFR = "Screens/LoadFR.png"';
+        gameflow += '\nlocal level = Level.new()\nlevel.loadScreenFileFR = "Screens/LoadFR.png"';
         await expect(play()).rejects.toThrow(new UnplayableError('This game only runs in an engine its author changed for it.'));
         expect(engine.callMain).not.toHaveBeenCalled();
     });

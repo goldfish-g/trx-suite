@@ -14,6 +14,12 @@
 // converter, every level found unplayable is checked again, and stays marked
 // until the new converter says otherwise; other verdicts of an older
 // converter are dropped.
+//
+// TombEngine's games are looked at without anybody's report, once for each file a
+// list names: the checker reads the few megabytes of the archive that tell whether
+// the converter would refuse it, and what the game needs that not every device or
+// page has (GameNeeds). A report still leads to a full check, as a look converts no
+// levels.
 
 import { fork } from 'node:child_process';
 import { existsSync } from 'node:fs';
@@ -21,8 +27,15 @@ import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { CustomLevelGame } from '../../shared/api.ts';
 
+/** What a game needs that not every device or page has (ten-convert's needs.ts). */
+export interface GameNeeds {
+    online: boolean;
+    /** The bytes of its largest level once unpacked. */
+    largestLevel: number;
+}
+
 /** What the checker answers (check.ts CheckAnswer). */
-export type CheckVerdict = { verdict: 'unplayable'; reason: string } | { verdict: 'playable' } | { verdict: 'error'; message: string };
+export type CheckVerdict = { verdict: 'unplayable'; reason: string } | { verdict: 'playable'; needs?: GameNeeds } | { verdict: 'error'; message: string };
 
 /** What the checker answers when it keeps the package it made (packages.ts). */
 export type PackVerdict =
@@ -36,6 +49,8 @@ export interface Checker {
     version: string;
     /** The signal stops it, when the server shuts down. */
     check(archive: string, title: string, modId: string, signal?: AbortSignal): Promise<CheckVerdict>;
+    /** Reads the few megabytes of a file at this address that tell the most of it. */
+    look?(address: string, sizeBytes: number, signal?: AbortSignal): Promise<CheckVerdict>;
     /** Converts an archive and keeps the package's files in outDir, for devices that cannot convert (packages.ts). */
     pack?(archive: string, title: string, modId: string, outDir: string, signal?: AbortSignal): Promise<PackVerdict>;
 }
@@ -50,6 +65,9 @@ export interface CheckRecord {
     verdict: CheckVerdict['verdict'];
     /** Why TRX cannot play it, or how checking it failed. */
     reason?: string;
+    needs?: GameNeeds;
+    /** Set when it was only looked at. */
+    look?: true;
     checkedAt: string;
 }
 
@@ -71,8 +89,18 @@ export interface UnplayableOptions {
     describe(levelId: number): Promise<ReportedLevel>;
     /** Downloads a TRCustoms file to a path, failing past maxBytes. */
     download(fileId: number, to: string, maxBytes: number, signal?: AbortSignal): Promise<void>;
+    /** Where TRCustoms has a file. */
+    addressOf(fileId: number): string;
     now(): number;
     log: { info(message: string): void; warn(message: string): void };
+}
+
+/** A file to look at. */
+interface LookedAt {
+    levelId: number;
+    fileId: number;
+    name: string;
+    sizeBytes: number;
 }
 
 export type ReportOutcome = 'queued' | 'known' | 'ignored';
@@ -82,6 +110,8 @@ const MAX_ARCHIVE_BYTES = 4 * 1024 ** 3;
 const MAX_QUEUE = 25;
 /** Reports one address may make in a day that lead to a check. */
 const REPORTS_PER_DAY = 10;
+/** A look that failed, as when TRCustoms did not answer, is made again after a while. */
+const LOOK_AGAIN_MS = 24 * 60 * 60_000;
 
 const key = (levelId: number, fileId: number): string => `${levelId}:${fileId}`;
 
@@ -89,6 +119,8 @@ export class Unplayable {
     private readonly options: UnplayableOptions;
     private readonly checks = new Map<string, CheckRecord>();
     private readonly queue: { levelId: number; fileId: number }[] = [];
+    /** Files to look at once nothing is left to check, by key. */
+    private readonly looks = new Map<string, LookedAt>();
     private readonly reporters = new Map<string, { day: string; count: number }>();
     private running: Promise<void> | null = null;
     private stopped = false;
@@ -121,9 +153,10 @@ export class Unplayable {
         }
         for (const record of saved) {
             const converter = this.checkerFor(record.game)?.version;
-            if (record.converter !== converter && record.verdict !== 'unplayable') continue;
+            // What a game needs is known until the next look at it, which the lists lead to.
+            if (record.converter !== converter && record.verdict !== 'unplayable' && record.needs === undefined) continue;
             this.checks.set(key(record.levelId, record.fileId), record);
-            if (converter !== undefined && record.converter !== converter) this.enqueue(record.levelId, record.fileId);
+            if (converter !== undefined && record.converter !== converter && record.verdict === 'unplayable' && record.look !== true) this.enqueue(record.levelId, record.fileId);
         }
         if (this.options.checker === null) this.options.log.warn('unplayable: no checker is built (server-dist/checker), so reports of unplayable levels are passed over.');
         this.pump();
@@ -132,6 +165,7 @@ export class Unplayable {
     async stop(): Promise<void> {
         this.stopped = true;
         this.queue.length = 0;
+        this.looks.clear();
         this.stopping.abort();
         await this.running;
     }
@@ -147,11 +181,29 @@ export class Unplayable {
         return record?.verdict === 'unplayable' ? record.reason : undefined;
     }
 
+    /** What a game needs, where a check or a look found it. */
+    needsOf(levelId: number, fileId: number | undefined): GameNeeds | undefined {
+        return fileId === undefined ? undefined : this.checks.get(key(levelId, fileId))?.needs;
+    }
+
+    /** A level somebody is shown: a game of TombEngine's whose file nobody looked at yet is looked at. */
+    seen({ id: levelId, name, game, file }: ReportedLevel): void {
+        const checker = this.checkerFor('ten');
+        if (this.stopped || game !== 'ten' || file === null || checker?.look === undefined) return;
+        const known = this.checks.get(key(levelId, file.id));
+        const again = known?.look === true && known.verdict === 'error' && this.options.now() - Date.parse(known.checkedAt) > LOOK_AGAIN_MS;
+        if (known?.converter === checker.version && !again) return;
+        this.looks.set(key(levelId, file.id), { levelId, fileId: file.id, name, sizeBytes: file.sizeBytes });
+        this.pump();
+    }
+
     /** A player's conversion of this file said it cannot be played. */
     async report(levelId: number, fileId: number, reporter: string): Promise<ReportOutcome> {
         if (this.stopped) return 'ignored';
         const known = this.checks.get(key(levelId, fileId));
-        if (known !== undefined && known.converter === this.checkerFor(known.game)?.version) return 'known';
+        // A look at a game that found nothing leaves its levels to the full check.
+        const settled = known !== undefined && (known.look !== true || known.verdict === 'unplayable');
+        if (settled && known.converter === this.checkerFor(known.game)?.version) return 'known';
         if (this.queue.some((item) => item.levelId === levelId && item.fileId === fileId)) return 'queued';
         if (this.queue.length >= MAX_QUEUE) return 'ignored';
         const day = new Date(this.options.now()).toISOString().slice(0, 10);
@@ -178,11 +230,14 @@ export class Unplayable {
     }
 
     private pump(): void {
-        if (this.running !== null || this.queue.length === 0 || this.stopped) return;
+        if (this.running !== null || this.queue.length + this.looks.size === 0 || this.stopped) return;
         this.running = (async () => {
-            while (this.queue.length > 0 && !this.stopped) {
-                const next = this.queue.shift()!;
-                await this.checkOne(next.levelId, next.fileId).catch((error: unknown) => {
+            while (!this.stopped) {
+                const report = this.queue.shift();
+                const next = report ?? this.looks.values().next().value;
+                if (next === undefined) break;
+                if (report === undefined) this.looks.delete(key(next.levelId, next.fileId));
+                await (report === undefined ? this.lookAt(next as LookedAt) : this.checkOne(next.levelId, next.fileId)).catch((error: unknown) => {
                     if (!this.stopped) this.options.log.warn(`unplayable: checking level ${next.levelId} file ${next.fileId} failed: ${(error as Error).message}`);
                 });
             }
@@ -212,18 +267,33 @@ export class Unplayable {
         } finally {
             await rm(archive, { force: true });
         }
+        await this.keep({ levelId, fileId, name: level.name }, { ...(level.game === 'ten' ? { game: 'ten' as const } : {}), converter: checker.version }, answer);
+    }
+
+    private async lookAt(level: LookedAt): Promise<void> {
+        const checker = this.checkerFor('ten');
+        if (checker?.look === undefined) return;
+        const signal = this.stopping.signal;
+        const answer = await checker.look(this.options.addressOf(level.fileId), level.sizeBytes, signal);
+        if (signal.aborted) return;
+        await this.keep(level, { game: 'ten', converter: checker.version, look: true }, answer);
+    }
+
+    private async keep({ levelId, fileId, name }: Pick<LookedAt, 'levelId' | 'fileId' | 'name'>, by: Pick<CheckRecord, 'game' | 'converter' | 'look'>, answer: CheckVerdict): Promise<void> {
+        // What was found of its needs before still holds where this time it could not be read.
+        const needs = answer.verdict === 'unplayable' ? undefined : ((answer.verdict === 'playable' ? answer.needs : undefined) ?? this.checks.get(key(levelId, fileId))?.needs);
         const record: CheckRecord = {
             levelId,
             fileId,
-            ...(level.game === 'ten' ? { game: 'ten' as const } : {}),
-            converter: checker.version,
+            ...by,
             verdict: answer.verdict,
             ...(answer.verdict === 'unplayable' ? { reason: answer.reason } : answer.verdict === 'error' ? { reason: answer.message } : {}),
+            ...(needs === undefined ? {} : { needs }),
             checkedAt: new Date(this.options.now()).toISOString(),
         };
         this.checks.set(key(levelId, fileId), record);
         await this.save();
-        this.options.log.info(`unplayable: level ${levelId} (${level.name}) file ${fileId}: ${record.verdict}${record.reason ? ` - ${record.reason}` : ''}`);
+        this.options.log.info(`unplayable: level ${levelId} (${name}) file ${fileId}${by.look ? ', a look' : ''}: ${record.verdict}${record.reason ? ` - ${record.reason}` : ''}`);
     }
 
     private async save(): Promise<void> {
@@ -267,17 +337,19 @@ export async function loadChecker(path: string): Promise<Checker | null> {
     if (!existsSync(path)) return null;
     const answer = (await runChecker(path, ['--version'])) as { version?: unknown };
     if (typeof answer.version !== 'string') throw new Error(`${path} did not say which converter it runs.`);
+    const ask = async (args: string[], signal?: AbortSignal): Promise<CheckVerdict> => {
+        try {
+            const verdict = (await runChecker(path, args, signal)) as CheckVerdict;
+            if (verdict.verdict === 'unplayable' || verdict.verdict === 'playable' || verdict.verdict === 'error') return verdict;
+            return { verdict: 'error', message: 'the checker gave an answer this server does not know' };
+        } catch (error) {
+            return { verdict: 'error', message: (error as Error).message };
+        }
+    };
     return {
         version: answer.version,
-        async check(archive, title, modId, signal) {
-            try {
-                const verdict = (await runChecker(path, [archive, title, modId], signal)) as CheckVerdict;
-                if (verdict.verdict === 'unplayable' || verdict.verdict === 'playable' || verdict.verdict === 'error') return verdict;
-                return { verdict: 'error', message: 'the checker gave an answer this server does not know' };
-            } catch (error) {
-                return { verdict: 'error', message: (error as Error).message };
-            }
-        },
+        check: (archive, title, modId, signal) => ask([archive, title, modId], signal),
+        look: (address, sizeBytes, signal) => ask(['--look', address, String(sizeBytes)], signal),
         async pack(archive, title, modId, outDir, signal) {
             try {
                 const verdict = (await runChecker(path, ['--package', archive, title, modId, outDir], signal)) as PackVerdict;
