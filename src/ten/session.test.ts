@@ -98,6 +98,12 @@ describe('a game made with TombEngine', () => {
         expect(engine.callMain).not.toHaveBeenCalled();
     });
 
+    it('says why it does not start when it was made for a newer TombEngine, and fetches none', async () => {
+        gameflow += '\nFlow.EnableMultiplayer(true)';
+        await expect(play()).rejects.toThrow(new UnplayableError('This game was made for a newer TombEngine than the one in Tombs Nexus.'));
+        expect(engine.callMain).not.toHaveBeenCalled();
+    });
+
     it('shows how much of the saves has come', async () => {
         vi.mocked(pullSavesForSession).mockImplementation(async (_id, _mod, onProgress) => {
             onProgress?.(0.5);

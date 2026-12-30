@@ -32,6 +32,10 @@
       "card": "Not playable yet",
       "page": "Tombs Nexus cannot play this game yet."
     },
+    "newerEngine": {
+      "card": "Not playable yet",
+      "page": "This game was made for a newer TombEngine than the one in Tombs Nexus."
+    },
     "remastered": {
       "card": "Remastered mod",
       "page": "This is a mod for Tomb Raider I-III Remastered and only runs in that game."

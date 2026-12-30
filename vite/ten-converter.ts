@@ -11,6 +11,7 @@ import type { Plugin } from 'vite';
 const ID = 'ten-converter';
 const CHANGES_ID = 'ten-converter/changes';
 const OWN_ENGINE_ID = 'ten-converter/own-engine';
+const NEWER_ENGINE_ID = 'ten-converter/newer-engine';
 
 const ABSENT = `
 export class UnplayableGameError extends Error {}
@@ -22,6 +23,8 @@ const changes = (root: string | null) => (root === null ? 'export const gainsFro
 
 /** What a game asks before it starts, without the rest too. */
 const ownEngine = (root: string | null) => (root === null ? "export const OWN_ENGINE = ''; export const needsOwnEngine = () => false;" : `export { needsOwnEngine, OWN_ENGINE } from '${root}/src/own-engine.ts';`);
+const newerEngine = (root: string | null) =>
+    root === null ? "export const NEWER_ENGINE = ''; export const needsNewerEngine = async () => false;" : `export { needsNewerEngine, NEWER_ENGINE } from '${root}/src/newer-engine.ts';`;
 
 /** Its large parts load only when a game needs them: most need neither the shader compiler nor the video codec. */
 const present = (root: string) => `
@@ -62,10 +65,11 @@ export function tenConverter(root: string | null, { withParts = true } = {}): Pl
     return {
         name: 'trx-suite:ten-converter',
         enforce: 'pre',
-        resolveId: (source) => ([ID, CHANGES_ID, OWN_ENGINE_ID].includes(source) ? `\0${source}` : null),
+        resolveId: (source) => ([ID, CHANGES_ID, OWN_ENGINE_ID, NEWER_ENGINE_ID].includes(source) ? `\0${source}` : null),
         load(id) {
             if (id === `\0${CHANGES_ID}`) return changes(root);
             if (id === `\0${OWN_ENGINE_ID}`) return ownEngine(root);
+            if (id === `\0${NEWER_ENGINE_ID}`) return newerEngine(root);
             return id === `\0${ID}` ? converter : null;
         },
     };

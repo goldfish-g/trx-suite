@@ -148,6 +148,7 @@ describe('the list itself', () => {
         expect(card('TRX cannot play this level yet: a.tr2 uses Tomb Raider III objects it does not support (object slot 12).')).toBe('Not playable yet');
         expect(card('This game has no levels.')).toBe('No level inside');
         expect(card('This game only runs in an engine its author changed for it.')).toBe('Needs its own engine');
+        expect(heldByVerdict(shipped, 7, 'This game was made for a newer TombEngine than the one in Tombs Nexus.')).toMatchObject({ card: 'Not playable yet', page: expect.stringContaining('newer TombEngine') });
         expect(card("This game was made with an older TombEngine, whose levels can't be played yet: a.ten.")).toBe('Not playable yet');
         expect(heldByVerdict(shipped, 7, 'Something else.')).toEqual({ card: 'Not playable', page: 'Something else.', on: 'all', fileId: 7 });
     });

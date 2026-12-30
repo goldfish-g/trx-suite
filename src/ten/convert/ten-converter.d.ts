@@ -63,3 +63,11 @@ declare module 'ten-converter/own-engine' {
     /** The reason, for the player. */
     export const OWN_ENGINE: string;
 }
+
+/** The games made for a newer TombEngine than the web engine, which the converter refuses. Versions of it up to 1.2.0 converted them. */
+declare module 'ten-converter/newer-engine' {
+    /** Whether a game is one, by its scripts, their paths from the game's root. The TombEngine versions of its levels are undefined where nobody kept them. */
+    export function needsNewerEngine(levels: readonly string[] | undefined, scripts: { path: string; text(): Promise<string> }[]): Promise<boolean>;
+    /** The reason, for the player. */
+    export const NEWER_ENGINE: string;
+}
