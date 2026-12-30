@@ -3,6 +3,7 @@
 // the network is down.
 
 import { downloadStored, forgetStored, type DownloadProgress, type RetryNotice, type StoredDownload } from '../lib/download';
+import { cachedAddress, refillHttpCache } from './compiled';
 import { EnginePackage, packageFits } from './package';
 import type { CreateTrx } from './types';
 import { dataBuildOf, engineAddresses, loadEngineVersions } from './versions';
@@ -43,57 +44,6 @@ const TYPES: Record<(typeof FILES)[number], string> = {
     'TRX.wasm': 'application/wasm',
     'TRX.data': 'application/octet-stream',
 };
-
-/**
- * Where the engine fetches its WebAssembly from: the address of the version
- * while the browser's HTTP cache holds it, else nowhere (null), for the copy
- * kept in IndexedDB to play instead.
- *
- * Chrome keeps the machine code it compiles from a module, the optimized
- * code of its hottest functions included, but only for one fetched from an
- * http(s) address in its HTTP cache. Compiled afresh, the engine's largest
- * functions take gigabytes to optimize while it starts, enough for a phone
- * or a busy computer to give up the page ("Aw, Snap!"). With the code kept,
- * that happens once per engine version, not on every start.
- *
- * Never from the network, though, even when the server answers: the copy
- * kept here is the same file, and the HTTP cache lets go of files as it
- * fills up. The engine would then download all 32 MB again before it
- * started, which on a slow connection, a plane's Wi-Fi say, held the game
- * on "Starting the engine" for half an hour.
- */
-async function cachedAddress(file: StoredDownload): Promise<string | null> {
-    try {
-        const response = await fetch(file.url, { cache: 'only-if-cached', mode: 'same-origin' });
-        await response.body?.cancel();
-        return response.ok ? file.url : null;
-    } catch {
-        return null;
-    }
-}
-
-/** How long bringing the WebAssembly back into the HTTP cache may take before a slow connection gives it up. */
-const REFILL_MS = 90_000;
-
-/**
- * Brings the version's WebAssembly back into the HTTP cache, for the next
- * start to take its compiled code from there. It runs while the game plays,
- * and stops on a connection too slow to finish in time, to try again on the
- * next start.
- */
-async function refillHttpCache(url: string): Promise<void> {
-    try {
-        const response = await fetch(url, { signal: AbortSignal.timeout(REFILL_MS), priority: 'low' });
-        const reader = response.body?.getReader();
-        if (reader === undefined) return;
-        // The cache keeps only a whole answer: read to the end, keeping nothing.
-        while (!(await reader.read()).done) {
-            // Next part.
-        }
-    } catch {
-        // Next time, then.
-    }
-}
 
 export async function loadEngine(version: string, options: LoadEngineOptions = {}): Promise<LoadedEngine> {
     const received = new Map<string, DownloadProgress>();
@@ -145,7 +95,7 @@ export async function loadEngine(version: string, options: LoadEngineOptions = {
     const wasmUrl = cached ?? blobUrl(wasm.blob, 'TRX.wasm');
     // Only a version the server still has: offline, or for an older one, there is nothing to fetch.
     let refill = cached === null && wasm.reachable ? wasm.url : null;
-    console.info(`[engine] ${version} starts from ${cached !== null ? 'the HTTP cache' : 'the copy kept here'}${refill !== null ? ', and goes back into the HTTP cache once the game plays' : ''}`);
+    console.info(`[engine] ${version} starts from ${cached !== null ? 'the HTTP cache' : 'the copy kept here'}`);
     try {
         const module = (await import(/* @vite-ignore */ adapterUrl)) as { createTRX?: unknown };
         if (typeof module.createTRX !== 'function') {
