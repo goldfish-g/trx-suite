@@ -16,10 +16,6 @@
       "card": "Needs a keyboard",
       "page": "This game uses keys that touch controls and gamepads do not have. You can play it on a computer with a keyboard."
     },
-    "keyboardMouse": {
-      "card": "Needs a keyboard",
-      "page": "This game needs a keyboard and a mouse. You can play it on a computer, alone: online play is not available."
-    },
     "tooBig": {
       "card": "Too big for phones",
       "page": "This game needs more memory than a phone gives a web page. You can play it on a computer."
@@ -58,11 +54,6 @@
   },
   "games": {
     "3808": { "why": "rights" },
-    "3830": { "why": "rights" },
-    "3851": { "why": "keyboardMouse", "on": "phone" },
-    "3889": { "why": "keyboard", "on": "phone" },
-    "3906": { "why": "keyboardMouse", "on": "phone" },
-    "3930": { "why": "keyboard", "on": "phone" },
-    "3967": { "why": "keyboard", "on": "phone" }
+    "3830": { "why": "rights" }
   }
 }

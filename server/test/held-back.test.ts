@@ -59,10 +59,7 @@ describe('the levels held back', () => {
     it('follows the list that comes with the server until there is another', async () => {
         const offered = await levels();
         expect(offered.get(3808)).toMatchObject({ held: { card: "Author's rights", on: 'all' }, unplayable: expect.stringContaining('written permission') });
-        expect(offered.get(3930)).toMatchObject({ held: { card: 'Needs a keyboard', on: 'phone' } });
-        expect(offered.get(3930)).not.toHaveProperty('unplayable');
-        expect(offered.get(3906)).toMatchObject({ held: { on: 'phone', page: expect.stringContaining('a mouse') } });
-        expect(offered.get(3455)).not.toHaveProperty('held');
+        for (const id of [3930, 3906, 3455]) expect(offered.get(id)).not.toHaveProperty('held');
         expect((await app.inject({ url: '/api/trcustoms/levels/3808' })).json<CustomLevelDetails>().held?.on).toBe('all');
     });
 
@@ -71,6 +68,9 @@ describe('the levels held back', () => {
         expect((await levels()).get(3455)?.held).toMatchObject({ card: 'Withdrawn by its author', on: 'all' });
         expect((await levels()).get(3808)).not.toHaveProperty('held');
 
+        await list({ games: { 3455: { why: 'withdrawn' }, 3930: { why: 'keyboard', on: 'phone' } } });
+        expect((await levels()).get(3930)).toMatchObject({ held: { card: 'Needs a keyboard', on: 'phone' } });
+        expect((await levels()).get(3930)).not.toHaveProperty('unplayable');
         await list('{ "games": { "3455": ');
         expect((await levels()).get(3455)?.held?.card).toBe('Withdrawn by its author');
         await list({ games: { 3808: { why: 'no such reason' } } });
@@ -82,6 +82,7 @@ describe('the levels held back', () => {
     });
 
     it('passes on no version of a level held back everywhere, whoever asks', async () => {
+        await list({ games: { 3808: { why: 'rights' }, 3830: { why: 'rights' }, 3930: { why: 'keyboard', on: 'phone' } } });
         for (const id of [41, 42, 51]) {
             const answer = await file(id);
             expect(answer.statusCode).toBe(403);
