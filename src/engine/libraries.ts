@@ -1,21 +1,28 @@
-// The notices of the libraries inside the engines. Each build has them beside it in
-// LIBRARIES.txt, as several of their licences want them to go along with every copy.
+// The notices of the libraries inside the page and the engines, as several of their licences want
+// them to go along with every copy: LIBRARIES.txt, which the build of the page writes
+// (vite/libraries.ts), and one beside each build of an engine.
 
 import { loadEngineVersions, loadTenEngineVersions } from './versions';
 
-async function noticesOf(engines: string, versions: () => Promise<string[]>): Promise<string | null> {
+async function noticesIn(folder: () => Promise<string | null>): Promise<string | null> {
     try {
-        const [newest] = await versions();
-        if (newest === undefined) return null;
-        const response = await fetch(`${engines}/${newest}/LIBRARIES.txt`);
-        return response.ok ? (await response.text()).trimEnd() : null;
+        const path = await folder();
+        if (path === null) return null;
+        const response = await fetch(`${path}/LIBRARIES.txt`);
+        // A server without the file may answer with the page instead.
+        return response.ok && response.headers.get('content-type')?.startsWith('text/plain') ? (await response.text()).trimEnd() : null;
     } catch {
         return null;
     }
 }
 
-/** What the newest build of TRX has, and with `ten` TombEngine's too. A build from before the file has none. */
+const newest = (engines: string, versions: () => Promise<string[]>) => async () => {
+    const [version] = await versions();
+    return version === undefined ? null : `${engines}/${version}`;
+};
+
+/** The page's, those of the newest build of TRX, and with `ten` TombEngine's too. A build from before the file has none. */
 export async function libraryNotices(ten: boolean): Promise<string[]> {
-    const notices = await Promise.all([noticesOf('/engines', loadEngineVersions), ten ? noticesOf('/ten-engines', loadTenEngineVersions) : null]);
-    return notices.filter((text) => text !== null);
+    const folders = [async () => '', newest('/engines', loadEngineVersions), ...(ten ? [newest('/ten-engines', loadTenEngineVersions)] : [])];
+    return (await Promise.all(folders.map(noticesIn))).filter((text) => text !== null);
 }

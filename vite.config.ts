@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { converterVersion } from './vite/converter-version';
+import { libraries } from './vite/libraries';
 import { apiProxy } from './vite/proxy';
 import { serviceWorker, testApp } from './vite/pwa';
 import { tenConverter, tenConverterRoot, tenConverterVersion } from './vite/ten-converter';
@@ -24,6 +25,7 @@ const version = (JSON.parse(readFileSync(`${root}package.json`, 'utf8')) as { ve
 // A build to try something out says so after it: TEST_BUILD="TEN test 1" shows as 1.2 TEN test 1.
 const testBuild = process.env.TEST_BUILD?.trim() ?? '';
 const tenRoot = tenConverterRoot(root);
+const notices = libraries(root);
 
 // Serving over https (needed on phones: threads want a secure context) when
 // a certificate is given.
@@ -33,7 +35,7 @@ const https =
         : undefined;
 
 export default defineConfig({
-    plugins: [react(), tenConverter(tenRoot), serviceWorker(`${root}vite/sw-template.js`, `${root}public`), ...(testBuild !== '' ? [testApp(testBuild, `${root}public`)] : [])],
+    plugins: [react(), tenConverter(tenRoot), serviceWorker(`${root}vite/sw-template.js`, `${root}public`), notices.write(), ...(testBuild !== '' ? [testApp(testBuild, `${root}public`)] : [])],
     server: {
         headers: crossOriginIsolationHeaders,
         proxy: apiProxy(process.env.TRX_API_URL ?? 'http://localhost:3002'),
@@ -47,7 +49,7 @@ export default defineConfig({
         // Tells the pages of one build from those of another (play/pages.ts).
         __BUILD_ID__: JSON.stringify(new Date().toISOString()),
     },
-    worker: { format: 'es', plugins: () => [tenConverter(tenRoot)] },
+    worker: { format: 'es', plugins: () => [tenConverter(tenRoot), notices.collect()] },
     // The converter's worker uses fflate. Found only once a level is converted,
     // it would make the dev server reload the page mid-import.
     optimizeDeps: { include: ['fflate'] },
