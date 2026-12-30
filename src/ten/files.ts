@@ -1,18 +1,54 @@
 // A TombEngine game's files as the engine gets them: scripts, textures and
 // pictures before it starts, levels and music when it asks for each, as a
-// game has gigabytes of them, and videos as addresses the browser plays.
+// game has gigabytes of them, and videos as addresses the browser plays. A
+// level or a long piece of music is read in parts, so it never takes its hundreds of
+// megabytes at once.
 
-import { readGameDataFile } from '../gamedata/store';
+import { DamagedGameDataError, readGameDataFile } from '../gamedata/store';
 import type { GameDataFile } from '../gamedata/types';
 import type { EngineFs } from './types';
 
 const VIDEO = /\.(mp4|mkv|mov|avi|wmv|webm)$/i;
+/** What the engine can read in parts, where that saves enough: levels and long pieces of music. */
+const IN_PARTS = /\.(ten|wav|ogg)$/i;
+const PARTS_FROM = 16 * 2 ** 20;
 const ON_DEMAND = /\.(ten|trc|wav|ogg|mp3|flac|wma|m4a|aiff?)$/i;
 
 const SAVES = /^save[\\/]/i;
 
 /** Paths as Windows takes them, which games are made on: either slash, any case. */
 const plain = (path: string) => path.replace(/[\\/]+/g, '/').toLowerCase();
+
+const READ_SIZE = 2 ** 20;
+const spareBuffers: ArrayBuffer[] = [];
+
+/**
+ * Reads a file into place through one small buffer that is used again and
+ * again. Browsers clear up what arrayBuffer() gives late: while a level
+ * loads, that is a hundred megabytes and more. Safari has no such stream.
+ */
+async function readInto(blob: Blob, output: Uint8Array): Promise<number> {
+    let reader: ReadableStreamBYOBReader;
+    try {
+        reader = blob.stream().getReader({ mode: 'byob' });
+    } catch {
+        const bytes = new Uint8Array(await blob.arrayBuffer());
+        if (bytes.length === output.length) output.set(bytes);
+        return bytes.length;
+    }
+    let buffer = spareBuffers.pop() ?? new ArrayBuffer(READ_SIZE);
+    let count = 0;
+    for (;;) {
+        const { value, done } = await reader.read(new Uint8Array(buffer));
+        if (value === undefined) return count;
+        buffer = value.buffer;
+        if (done) break;
+        if (count + value.length <= output.length) output.set(value, count);
+        count += value.length;
+    }
+    spareBuffers.push(buffer);
+    return count;
+}
 
 export class TenGameFiles {
     private readonly byPath = new Map<string, GameDataFile>();
@@ -80,6 +116,34 @@ export class TenGameFiles {
             () => this.loading.has(file) || this.write(file, new Uint8Array(0)),
             () => {},
         );
+    };
+
+    /** How large a file is that the engine may read in parts; -1 when it has to be fetched whole. */
+    readonly sizeInParts = async (path: string): Promise<number> => {
+        const file = this.onDemand(path);
+        if (file === undefined || !IN_PARTS.test(file.path) || file.blob.size < PARTS_FROM) return -1;
+        const { size } = file.blob;
+        try {
+            // Safari once gave back more than was asked of a stored file (see gamedata/store.ts).
+            const ends = await Promise.all([file.blob.slice(0, 16).arrayBuffer(), file.blob.slice(Math.max(size - 16, 0)).arrayBuffer()]);
+            return ends.every((end) => end.byteLength === Math.min(size, 16)) ? size : -1;
+        } catch {
+            return -1;
+        }
+    };
+
+    /** Fills a piece of the engine's memory with the bytes of such a file from there on, which the engine waits for. */
+    readonly readPart = async (path: string, from: number, output: Uint8Array): Promise<boolean> => {
+        const file = this.onDemand(path);
+        if (file === undefined) return false;
+        try {
+            const read = await readInto(file.blob.slice(from, from + output.length), output);
+            if (read !== output.length) throw new DamagedGameDataError(file, read);
+            return true;
+        } catch (error) {
+            this.onFailed(error);
+            return false;
+        }
     };
 
     readonly videoUrl = (path: string): string | null => {

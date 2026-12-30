@@ -41,6 +41,10 @@ export interface TombEngineOptions {
     tenWebFetchFile(path: string): Promise<boolean> | boolean;
     /** The engine has read it. */
     tenWebReleaseFile(path: string): void;
+    /** How large a file is that the engine may read in parts, or -1 for one to fetch whole. Engines before 2.0.2-90 fetch every file whole. */
+    tenWebGetFileSize(path: string): Promise<number>;
+    /** Fills a piece of the engine's memory with the bytes of such a file from there on; false when they cannot be had. */
+    tenWebReadFile(path: string, from: number, output: Uint8Array): Promise<boolean>;
     /** The share of the screen's size to draw the 3D scene at first, in percent; 0 for its own choice. */
     tenWebFirstSceneScale: number;
     print(text: string): void;

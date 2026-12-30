@@ -127,6 +127,8 @@ export async function runTenSession({ profile, resume, canvas, signal, onStage, 
             tenWebVideoUrl: files.videoUrl,
             tenWebFetchFile: files.fetch,
             tenWebReleaseFile: files.release,
+            tenWebGetFileSize: files.sizeInParts,
+            tenWebReadFile: files.readPart,
             tenWebFirstSceneScale: sceneScales()[own.mod] ?? 0,
             print: (text) => console.log(text),
             printErr: (text) => {

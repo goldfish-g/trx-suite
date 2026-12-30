@@ -24,6 +24,9 @@ function setUp(files: GameDataFile[], there: Record<string, string> = {}) {
 
 const GAME = [file('Scripts/Gameflow.lua', 'flow'), file('Data/Peak.ten', 'a level'), file('Audio/wind.ogg', 'wind'), file('FMV/Intro.mp4', 'film')];
 
+/** More than what is fetched whole. */
+const LONG = ' '.repeat(16 * 2 ** 20) + 'valley';
+
 describe('TenGameFiles', () => {
     it('puts scripts in place, levels and music empty, and leaves videos out', async () => {
         const { disk, files } = setUp(GAME);
@@ -62,6 +65,33 @@ describe('TenGameFiles', () => {
         broken.blob.arrayBuffer = () => Promise.reject(new Error('gone'));
         const { failed, files } = setUp([broken]);
         expect(await files.fetch('/games/jade/Data/Peak.ten')).toBe(false);
+        expect(failed).toHaveBeenCalledOnce();
+    });
+
+    it('gives a level in parts, without putting it in place', async () => {
+        const { disk, files } = setUp([...GAME, file('Data/Valley.ten', LONG), file('Audio/Theme.ogg', LONG), file('Audio/Theme.mp3', LONG)]);
+        expect(await files.sizeInParts('/games/jade/DATA\\valley.TEN')).toBe(LONG.length);
+        const part = new Uint8Array(3);
+        expect(await files.readPart('/games/jade/Data/Valley.ten', LONG.length - 6, part)).toBe(true);
+        expect(new TextDecoder().decode(part)).toBe('val');
+        // More than one buffer full, to the end of the file.
+        const long = new Uint8Array(3 * 2 ** 20);
+        expect(await files.readPart('/games/jade/Audio/Theme.ogg', LONG.length - long.length, long)).toBe(true);
+        expect(new TextDecoder().decode(long)).toBe(LONG.slice(-long.length));
+        expect(await files.sizeInParts('/games/jade/Audio/Theme.ogg')).toBe(LONG.length);
+        expect(disk.size).toBe(0);
+        // What is short or of another kind is fetched whole, and what the game does not have is not there.
+        expect(await files.sizeInParts('/games/jade/Data/Peak.ten')).toBe(-1);
+        expect(await files.sizeInParts('/games/jade/Audio/Theme.mp3')).toBe(-1);
+        expect(await files.sizeInParts('/games/jade/Data/none.ten')).toBe(-1);
+    });
+
+    it('has a level fetched whole where the browser gives other parts than asked for', async () => {
+        const level = file('Data/Peak.ten', LONG);
+        level.blob.slice = () => new Blob(['all of the archive, not the part']);
+        const { failed, files } = setUp([level]);
+        expect(await files.sizeInParts('/games/jade/Data/Peak.ten')).toBe(-1);
+        expect(await files.readPart('/games/jade/Data/Peak.ten', 0, new Uint8Array(4))).toBe(false);
         expect(failed).toHaveBeenCalledOnce();
     });
 
