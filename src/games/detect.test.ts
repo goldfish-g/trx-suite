@@ -64,6 +64,14 @@ describe('detectGame', () => {
         expect((await detectGame([file('gameflow.lua'), ...levels('tr1', 1)])).kind).toBe('game');
     });
 
+    it('says what a level file of a TombEngine game lacks', async () => {
+        for (const files of [[file('Castle.ten')], [file('Levels/Castle.ten'), file('Levels/readme.txt')]]) {
+            expect(await detectCustomLevel(files)).toMatchObject({ kind: 'unknown', reason: expect.stringMatching(/made with TombEngine.*Pick the whole game/) });
+        }
+        // Beside an old level it changes nothing.
+        expect(await detectCustomLevel([file('Castle.ten'), file('MyLevel.phd', HEADERS[1])])).toMatchObject({ kind: 'level', engine: 1 });
+    });
+
     it('recognises each game from its level files', async () => {
         for (const [mod, engine] of [
             ['tr1', 1],

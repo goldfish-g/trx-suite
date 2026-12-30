@@ -172,9 +172,12 @@ export async function detectGame(entries: readonly ArchiveEntry[]): Promise<Dete
     reason ??= conversionReason(entries.map((entry) => entry.path));
 
     if (levels.length === 0) {
-        return reason !== null
-            ? { kind: 'convert', reason }
-            : { kind: 'unknown', reason: 'There are no level files among these files.' };
+        if (reason !== null) return { kind: 'convert', reason };
+        // TombEngine needs the whole game around a level: its flow, its words, its sounds.
+        if (entries.some((entry) => /\.ten$/i.test(entry.path))) {
+            return { kind: 'unknown', reason: 'It is a level file of a game made with TombEngine, which does not play without the rest of the game. Pick the whole game: its archive or its folder.' };
+        }
+        return { kind: 'unknown', reason: 'There are no level files among these files.' };
     }
     const names = new Set(levels.map((entry) => basename(entry.path)));
 
