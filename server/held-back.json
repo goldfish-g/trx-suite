@@ -65,6 +65,8 @@
     "3906": { "why": "keyboardMouse", "on": "phone", "note": "online" },
     "3922": { "note": "online" },
     "3930": { "why": "keyboard", "on": "phone" },
-    "3967": { "why": "keyboard", "on": "phone" }
+    "3967": { "why": "keyboard", "on": "phone" },
+    "3978": { "why": "tooBig", "on": "phone" },
+    "3993": { "why": "tooBig", "on": "phone" }
   }
 }
