@@ -5,7 +5,7 @@ where `1.0.0` shows as `1.0`. A patch (1.0.1) fixes something, a minor
 version (1.1) adds something, and a major version (2.0) changes something
 players rely on.
 
-## 1.2.1 (2026-12-29)
+## 1.2.1 (2026-12-30)
 
 - New flights behind the menu through every official game, each to something worth
   seeing, such as the Great Wall, the Sphinx or the rivers of gold. One follows the
