@@ -17,6 +17,9 @@ vi.mock('./originals', () => ({
     ORIGINAL_LEVELS: new Set([[0x20, 0, 0, 0], [0x2d, 0, 0, 0], [0x38, 0, 0x18, 0xff]].map((bytes) => createHash('sha1').update('blob 4\0').update(new Uint8Array(bytes)).digest('hex').slice(0, 16))),
 }));
 
+/** Files with a one behind these bytes stand for those made for TRX. */
+vi.mock('../../shared/level/sounds', () => ({ isMadeForTRX: async (bytes: Uint8Array) => bytes[4] === 1 }));
+
 function file(path: string, content: string | readonly number[] = 'x'): ArchiveEntry {
     const blob = new Blob([typeof content === 'string' ? content : new Uint8Array(content)]);
     return { path, size: blob.size, read: async () => blob };
@@ -109,7 +112,18 @@ describe('detectGame', () => {
 
     it('takes level files of no game as levels of their own', async () => {
         const detection = await detectGame([file('MyLevel.tr2', HEADERS[2]), file('notes.txt')]);
-        expect(detection).toEqual({ kind: 'level', engine: 2, levels: ['MyLevel.tr2'] });
+        expect(detection).toEqual({ kind: 'level', engine: 2, levels: ['MyLevel.tr2'], asTheyAre: [] });
+    });
+
+    it('says which of them the converter has nothing to do for', async () => {
+        const files = [file('a/one.phd', HEADERS[1]), file('a/new.phd', [...HEADERS[1], 1]), file('a/TITLE.PHD', HEADERS[1])];
+        expect(await detectGame(files)).toEqual({
+            kind: 'level',
+            engine: 1,
+            levels: ['a/new.phd', 'a/one.phd', 'a/TITLE.PHD'],
+            asTheyAre: ['a/new.phd', 'a/TITLE.PHD'],
+        });
+        expect(await detectGame([file('a/joby.tr4', HEADERS[4])])).toMatchObject({ asTheyAre: ['a/joby.tr4'] });
     });
 
     it('sends levels for the original games and older engines to the converter', async () => {

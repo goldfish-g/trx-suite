@@ -10,7 +10,8 @@ import { LayoutError, loneLevelPath } from '../gamedata/layout';
 import { listGameData, putLevelInfo } from '../gamedata/store';
 import type { GameDataRecord } from '../gamedata/types';
 import { customMod, type EngineNumber } from '../games/catalog';
-import { engineFromHeader } from '../games/detect';
+import { engineFromHeader, LEVEL_FILE } from '../games/detect';
+import type { ArchiveEntry } from '../lib/archive';
 import { loadEngineVersions } from '../engine/versions';
 import { createProfile, deleteProfile, listProfiles, updateProfile } from '../profiles/store';
 import type { ProfileRecord } from '../profiles/types';
@@ -164,17 +165,25 @@ function nameOfPicked({ name, detection }: PickedFiles, level?: string): string 
     return levelNameFromArchive(name);
 }
 
+
+/** The files a lone level file is converted with: what lies beside it, and of the other levels only the title's. */
+function filesWith(file: string, entries: readonly ArchiveEntry[]): ArchiveEntry[] {
+    return entries.filter(({ path }) => baseName(path) === baseName(file) || /^title\.[^.]+$/.test(baseName(path)) || !LEVEL_FILE.test(path));
+}
+
 /**
- * A directory for a level from files, by its name. A lone level file and a
- * converted level of one name are two levels, whose saves do not fit each
- * other, so they never share it. Neither does one known not to be a level
- * the cloud keeps (`not`).
+ * A directory for a level from files, by its name. A lone level file as it
+ * is, one that was converted (`file`) and a whole game of one name are three
+ * levels, whose saves do not fit each other, so they never share it. Neither
+ * does one known not to be a level the cloud keeps (`not`).
  */
-async function filesMod(name: string, layout: 'custom' | 'level', not?: CloudLevel): Promise<string> {
+async function filesMod(name: string, layout: 'custom' | 'level', file?: string, not?: CloudLevel): Promise<string> {
     const others = [...(await listGameData()), ...(useCloud.getState().index?.levels ?? [])];
+    const isAnother = (other: Pick<GameDataRecord, 'layout' | 'startLevel'>) =>
+        other.layout !== layout || baseName(other.startLevel ?? '') !== baseName(file ?? '');
     const mod = customMod(name);
     let free = mod;
-    for (let n = 2; free === not?.mod || others.some((other) => other.mod === free && other.layout !== layout); n++) free = `${mod}-${n}`;
+    for (let n = 2; free === not?.mod || others.some((other) => other.mod === free && isAnother(other)); n++) free = `${mod}-${n}`;
     return free;
 }
 
@@ -189,14 +198,15 @@ export type CloudMatch = 'same' | 'name' | 'other';
 
 /**
  * Tells what picked files are to a level that only the cloud has. The saves
- * of a lone level file say which it was. Its name does not: many builders
- * kept the original's, and until 1.2.1 whole archives were taken for lone
- * level files that are converted now, under a name of their own.
+ * of a lone level file say which it was, converted or not. Its name does not:
+ * many builders kept the original's, and until 1.2.1 whole archives were
+ * taken for lone level files that are converted now, under a name of their
+ * own.
  */
 export async function matchCloudLevel(picked: PickedFiles, cloud: CloudLevel): Promise<CloudMatch> {
     const { detection, entries } = picked;
-    if (cloud.layout === 'level') {
-        const file = entries.find((entry) => baseName(entry.path) === baseName(cloud.startLevel ?? ''));
+    if (cloud.startLevel !== undefined) {
+        const file = entries.find((entry) => baseName(entry.path) === baseName(cloud.startLevel!));
         if (file === undefined) return 'other';
         const saves = await newestCloudSaves(cloud.mod).catch((error: unknown) => {
             console.warn('[custom] the saves in the cloud could not be compared:', error);
@@ -208,15 +218,18 @@ export async function matchCloudLevel(picked: PickedFiles, cloud: CloudLevel): P
         }
         if (cloud.source.kind === 'upload' && cloud.source.name === picked.name) return 'same';
     }
-    const layout = detection.kind === 'level' ? 'level' : 'custom';
-    return layout === cloud.layout && (await filesMod(nameOfPicked(picked), layout)) === cloud.mod ? 'name' : 'other';
+    const file = detection.kind === 'level' ? detection.levels[0]! : undefined;
+    const layout = detection.kind === 'level' && detection.asTheyAre.includes(file!) ? 'level' : 'custom';
+    return layout === cloud.layout && (await filesMod(nameOfPicked(picked), layout, file)) === cloud.mod ? 'name' : 'other';
 }
 
 /**
  * Adds a custom level from files on the device. TRX packages and levels for
- * the original games or older engines go through the converter; lone level
- * files play on their own. Files picked for a level in the cloud come back
- * as that level, in the same place, when they are it, so its saves find it.
+ * the original games or older engines go through the converter, and so does a
+ * lone level file: the level is the same one its builder's archive holds,
+ * and needs the same done to it. Files picked for a level in the cloud come
+ * back as that level, in the same place, when they are it, so its saves find
+ * it; a lone file that was added as it is comes back so too.
  */
 export async function addLevelFromFiles(
     picked: PickedFiles,
@@ -228,20 +241,30 @@ export async function addLevelFromFiles(
     const input = { kind: 'files' as const, entries: picked.entries };
     if (cloud?.match === 'same') {
         const { name, mod, engine, layout, startLevel } = cloud.level;
-        return importGameData({ name, mod, engine, layout, startLevel, source }, input);
+        if (layout === 'level') return importGameData({ name, mod, engine, layout, startLevel, source }, input);
+        return importGameData(
+            { name, mod, engine, layout, startLevel, convert: true, source },
+            { kind: 'files', entries: filesWith(startLevel ?? '', picked.entries) },
+        );
     }
     const not = cloud?.match === 'other' ? cloud.level : undefined;
     const name = nameOfPicked(picked, level);
     if (detection.kind === 'custom' || detection.kind === 'convert') {
         const engine = detection.kind === 'custom' ? detection.engine : await engineOf(picked);
-        return importGameData({ name, mod: await filesMod(name, 'custom', not), engine, layout: 'custom', convert: true, source }, input);
+        return importGameData({ name, mod: await filesMod(name, 'custom', undefined, not), engine, layout: 'custom', convert: true, source }, input);
     }
     if (detection.kind === 'level') {
-        const fileName = baseName(level ?? detection.levels[0]!);
-        const mod = await filesMod(name, 'level', not);
+        const { engine } = detection;
+        const file = level ?? detection.levels[0]!;
+        if (detection.asTheyAre.includes(file)) {
+            const mod = await filesMod(name, 'level', file, not);
+            return importGameData({ name, mod, engine, layout: 'level', startLevel: loneLevelPath(mod, file), source }, input);
+        }
+        const mod = await filesMod(name, 'custom', file, not);
         return importGameData(
-            { name, mod, engine: detection.engine, layout: 'level', startLevel: loneLevelPath(mod, fileName), source },
-            input,
+            // The cloud keeps which file it was, to know it again by its saves.
+            { name, mod, engine, layout: 'custom', startLevel: `games/${mod}/levels/${baseName(file)}`, convert: true, source },
+            { kind: 'files', entries: filesWith(file, picked.entries) },
         );
     }
     throw new LayoutError(describeDetection(detection));

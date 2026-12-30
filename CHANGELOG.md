@@ -7,6 +7,9 @@ players rely on.
 
 ## Next version
 
+- A single level file of Tomb Raider I, II or III is converted when you add it, the same
+  way as the archive it comes from. So it looks and sounds as on a PC, and files that
+  stopped the game before start. One made for TRX itself still plays as it is.
 - "Add the files" recognises the level files of all Tomb Raider I builders by their
   saves. It refused those whose see-through colour is a bright pink.
 

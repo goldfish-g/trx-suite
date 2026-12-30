@@ -1,10 +1,11 @@
 // Works out what a set of files is: one of the games, a TRX custom level,
-// level files to play on their own, or a level made for the original games
-// or an older engine, which the TRX Level Converter has to turn into a TRX
+// level files on their own, or a level made for the original games or an
+// older engine, which the TRX Level Converter has to turn into a TRX
 // package first. Nothing here trusts a file name for the engine: the level
 // files say which engine they are for in their first bytes, and a custom
 // level's gameflow says it too.
 
+import { isMadeForTRX } from '../../shared/level/sounds';
 import type { ArchiveEntry } from '../lib/archive';
 import { findGame, GAMES, type EngineNumber, type Game } from './catalog';
 import { GAME_LEVELS } from './levels';
@@ -15,13 +16,13 @@ export type Detection =
     | { kind: 'game'; game: Game; found: number; expected: number }
     /** A custom level that brings its own gameflow.json5. */
     | { kind: 'custom'; engine: EngineNumber; name: string; extendsMod: string | null; root: string }
-    /** Level files without a gameflow, which the engine plays one at a time. */
-    | { kind: 'level'; engine: EngineNumber; levels: string[] }
+    /** Level files without a gameflow, of which one is played on its own. The converter has nothing to do for those that play as they are. */
+    | { kind: 'level'; engine: EngineNumber; levels: string[]; asTheyAre: string[] }
     /** A level made for the original games or an older engine, which TRX needs converted. */
     | { kind: 'convert'; reason: string }
     | { kind: 'unknown'; reason: string };
 
-const LEVEL_FILE = /\.(phd|tub|tr2|tr4)$/i;
+export const LEVEL_FILE = /\.(phd|tub|tr2|tr4)$/i;
 const PROGRAM = /\.exe$/i;
 
 function basename(path: string): string {
@@ -125,6 +126,16 @@ function conversionReason(paths: readonly string[]): string | null {
     return null;
 }
 
+/**
+ * Whether a level file on its own plays as it is. The converter takes none
+ * for Tomb Raider IV, a title's is a room behind a menu, which makes no game,
+ * and in a file made for TRX nothing is left to do for the original programs.
+ */
+async function playsAsItIs(engine: EngineNumber, entry: ArchiveEntry): Promise<boolean> {
+    if (engine === 4 || basename(entry.path).startsWith('title.')) return true;
+    return isMadeForTRX(new Uint8Array(await (await entry.read()).arrayBuffer()), basename(entry.path));
+}
+
 export async function detectGame(entries: readonly ArchiveEntry[]): Promise<Detection> {
     const levels = entries.filter((entry) => LEVEL_FILE.test(entry.path));
     let reason: string | null = null;
@@ -185,7 +196,9 @@ export async function detectGame(entries: readonly ArchiveEntry[]): Promise<Dete
         reason ??= 'It is a classic custom level, which comes with the program of the original game.';
     }
     if (reason !== null) return { kind: 'convert', reason };
-    return { kind: 'level', engine, levels: levels.map((entry) => entry.path).sort(titleLast) };
+    const asTheyAre: string[] = [];
+    for (const entry of levels) if (await playsAsItIs(engine, entry)) asTheyAre.push(entry.path);
+    return { kind: 'level', engine, levels: levels.map((entry) => entry.path).sort(titleLast), asTheyAre };
 }
 
 /** The id git gives a file's contents, cut to the 16 hex digits ORIGINAL_LEVELS keeps. */

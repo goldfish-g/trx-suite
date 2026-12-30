@@ -26,6 +26,7 @@ import { blobId } from '../../../converter/client/src/converter/stock.ts';
 import { endSunsets } from '../../../converter/client/src/converter/sunset.ts';
 import { keepTitlePictures, ORIGINAL_LOADING_PICTURES, ORIGINAL_TITLES, pictureAfterFilm } from '../../../converter/client/src/converter/titlepictures.ts';
 import type { MappedFile } from '../../../converter/client/src/converter/types.ts';
+import { convertFiles } from './run.ts';
 
 const mod = 'custom-original';
 const TRX_GAME: MappedFile[] = [{ path: 'cfg/tr2/gameflow.json5', data: Uint8Array.of() }];
@@ -59,6 +60,49 @@ describe('a Tomb Raider I game without a script', () => {
         const flow = JSON.parse(new TextDecoder().decode(out.find((file) => file.path === `games/${mod}/gameflow.json5`)!.data));
         expect(flow.title.music_track).toBe(2);
         expect(flow.levels.map((level: { music_track: number }) => level.music_track)).toEqual([0, 57, 58, 60, 60, 0]);
+    });
+});
+
+describe('a level file on its own, without a script or the program that has it', () => {
+    /** A level whose floor plays this track and ends the level with this number. */
+    const level = (gameVersion: 1 | 2 | 3, track: number, end: number): Uint8Array => {
+        const floor = [0, 0x8004, 0, 8 << 10 | track, 0x8000 | 7 << 10 | end];
+        const room = [...zeros(16), ...s32(4), ...s16(0, 0, 0, 0), ...s16(0), ...s16(1, 1), ...s16(1), ...zeros(6), ...zeros([2, 6, 4][gameVersion - 1]!), ...s16(0), ...s16(0), ...zeros(gameVersion === 3 ? 7 : 4)];
+        return Uint8Array.from([...s32([32, 45, 0xff180038][gameVersion - 1]!), ...zeros(gameVersion === 1 ? 0 : 1792), ...s32(0, 0), ...s16(1), ...room, ...s32(floor.length), ...s16(...floor), ...zeros(200)]);
+    };
+
+    async function converted(name: string, gameVersion: 1 | 2 | 3) {
+        const { files } = await convertFiles({ title: 'Test', modId: mod, files: [{ path: name, data: level(gameVersion, 33, 5) }] });
+        const text = (path: string): string => new TextDecoder().decode(files.find((file) => file.path === `games/${mod}/${path}`)?.data);
+        return { data: files.find((file) => file.path === `games/${mod}/levels/${name.toLowerCase()}`)!.data, flow: JSON.parse(text('gameflow.json5')), text };
+    }
+
+    it('plays the music tomb2.exe played for the numbers of its triggers, and ends where the game flow says', async () => {
+        // The numbers skip four files.
+        expect((await converted('level1.tr2', 2)).data).toEqual(level(2, 29, 0));
+        expect((await converted('level1.tr2', 3)).data).toEqual(level(3, 33, 0));
+        expect((await converted('LEVEL1.PHD', 1)).data).toEqual(level(1, 33, 0));
+    });
+
+    it('starts with the music of the original level whose place it takes on a PC', async () => {
+        const music = async (name: string, gameVersion: 2 | 3) => (await converted(name, gameVersion)).flow.levels[0].music_track;
+        expect([await music('WALL.TR2', 2), await music('boat.tr2', 2), await music('mylevel.tr2', 2)]).toEqual([29, -1, -1]);
+        expect([await music('Jungle.TR2', 3), await music('wall.tr2', 3)]).toEqual([34, -1]);
+    });
+
+    it('is played by the rules of that level, and by those for every level under another name', async () => {
+        // The shoals of the jungle have a place of their own to swim in.
+        expect((await converted('JUNGLE.TR2', 3)).text('scripts/jungle.lua')).toContain('[0] = { x = 10, y = 3, z = 22 }');
+        const other = (await converted('mylevel.tr2', 3)).text('scripts/mylevel.lua');
+        expect(other).toContain('local shoal_ranges = {  }');
+        expect(other).not.toContain('room.cold');
+        expect((await converted('ANTARC.TR2', 3)).text('scripts/antarc.lua')).toContain('room.cold = true');
+        expect((await converted('level1.tr2', 2)).text('scripts/_game.lua')).toContain('bird_guardian');
+    });
+
+    it('is Lara’s home only where it takes its place: the house of Tomb Raider II is a level', async () => {
+        const type = async (name: string, gameVersion: 2 | 3) => (await converted(name, gameVersion)).flow.levels[0].type;
+        expect([await type('HOUSE.TR2', 2), await type('ASSAULT.TR2', 2), await type('HOUSE.TR2', 3)]).toEqual([undefined, 'gym', 'gym']);
     });
 });
 

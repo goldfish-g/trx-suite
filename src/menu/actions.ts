@@ -105,6 +105,8 @@ export async function inspectPicked(files: File[], fromFolder: boolean, detect =
     return { name, entries, detection: await detect(entries) };
 }
 
+const CONVERTS = 'The TRX Level Converter turns it into a package of the current TRX as it is added.';
+
 export function describeDetection(detection: Detection): string {
     switch (detection.kind) {
         case 'game': {
@@ -115,12 +117,15 @@ export function describeDetection(detection: Detection): string {
         }
         case 'custom':
             return `A custom level for ${ENGINE_NAMES[detection.engine]}: “${detection.name}”.`;
-        case 'level':
-            return detection.levels.length === 1
-                ? `A level file for ${ENGINE_NAMES[detection.engine]}, played on its own.`
-                : `${detection.levels.length} level files for ${ENGINE_NAMES[detection.engine]}, played one at a time.`;
+        case 'level': {
+            const what =
+                detection.levels.length === 1
+                    ? `A level file for ${ENGINE_NAMES[detection.engine]}, played on its own.`
+                    : `${detection.levels.length} level files for ${ENGINE_NAMES[detection.engine]}, played one at a time.`;
+            return detection.asTheyAre.length === detection.levels.length ? what : `${what} ${CONVERTS}`;
+        }
         case 'convert':
-            return `${detection.reason} The TRX Level Converter turns it into a package of the current TRX as it is added.`;
+            return `${detection.reason} ${CONVERTS}`;
         case 'unknown':
             return detection.reason;
     }
