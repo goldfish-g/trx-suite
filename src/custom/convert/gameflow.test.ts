@@ -366,8 +366,14 @@ describe('the game flow of an archive with more than one', () => {
         expect(taken([file('Game/tombpc.dat', titled('Temple')), file('Game/data/tombpc.dat', titled('Venice', ['wall.tr2', 'boat.tr2']))])).toContain('Temple');
     });
 
-    it('is another where that one is in letters of its own', () => {
-        expect(taken([file('Game/tombpc.dat', titled('Training')), file('Game/data/tombpc.dat', titled('TPEHNHL'))])).toContain('Training');
+    // 2081 has its title level in data\frontend.trn.
+    it('names its levels, whatever they end in', async () => {
+        const names = ['home.tr2', 'one.trn', 'two.tr2'];
+        const { mapped } = processFiles([file('Game/Tomb2.exe', encoder.encode('MZ')), file('Game/data/tombpc.dat', script(names)), ...[...names, 'other.trn'].map((name) => file(`Game/data/${name}`, level(2)))], mod);
+        expect(mapped.map(({ path }) => path).filter((path) => path.includes('/levels/')).sort()).toEqual(names.map((name) => `games/${mod}/levels/${name}`).sort());
+        const files = await setupCustomGameflow(mapped, mod, 2, false);
+        const { levels } = JSON.parse(new TextDecoder().decode(files.find(({ path }) => path.endsWith('/gameflow.json5'))!.data)) as { levels: { path: string }[] };
+        expect(levels.map(({ path }) => path)).toEqual(names);
     });
 });
 

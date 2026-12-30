@@ -5,7 +5,7 @@ where `1.0.0` shows as `1.0`. A patch (1.0.1) fixes something, a minor
 version (1.1) adds something, and a major version (2.0) changes something
 players rely on.
 
-## 1.2.1 (2026-12-28)
+## 1.2.1 (2026-12-29)
 
 - New flights behind the menu through every official game, each to something worth
   seeing, such as the Great Wall, the Sphinx or the rivers of gold. One follows the
@@ -19,20 +19,30 @@ players rely on.
 - The menu stays sharp on a phone that saves power.
 - Old levels of all three games show the pictures their builder made: at the start,
   behind the title, while a level loads, and with the credits at the end, as in The
-  Chalice III. An old Tomb Raider III level without credits ends on its own picture
-  instead of a black screen.
+  Chalice III and The Wolf 3. An old Tomb Raider III level without credits ends on its
+  own picture instead of a black screen.
+- A level whose title is a flight through its own rooms shows it, such as this year's
+  Advent Calendar level, Journey Through The Past.
 - Old levels use the names and words their builder wrote for the levels, the items, the
   menus and the statistics.
 - Old Tomb Raider I levels have their music, the statistics of old Tomb Raider III
   levels have their tune, and music that was silent in some old levels plays.
 - The statistics of old levels say how many secrets there are, as on a PC.
-- After the last level a builder sent, you see the statistics and the game closes, as
-  on a PC.
+- After the last level a builder sent, old games show the statistics and close, as on
+  a PC. In the levels made for Lara's Home only, the way out leads back to the title, and
+  New Game closes the game.
+- Statistics and credits stand on a grey picture of the level where they did on a PC,
+  such as in Vision of Future and Return to Palace Midas.
+- A wall or a pillar right in front of the camera no longer fills the screen in some old
+  Tomb Raider I levels, such as The Tower.
+- Accents are right in old Tomb Raider III levels, in French, Spanish or Polish for
+  example, and the three episodes of Lara Croft Returns have their Russian words.
 - Pictures show whole, with black bars where their shape differs from your screen.
 - A tap anywhere on the screen ends a picture.
 - Large touch buttons and the stick no longer lie on top of each other.
 - On a phone the heading of the item ring stands below the two buttons at the top,
   and turning the phone no longer squeezes the picture behind the ring.
+- On a phone held upright the statistics stand above the touch buttons.
 - Old levels that begin with a scene show the whole scene, such as the dinner in
   Winston in Trouble (Again).
 - Lara wears the clothes the builder gave her in more levels, such as the bomber
@@ -44,19 +54,22 @@ players rely on.
 - Most custom levels say "New conversion available" in your library: choose
   Re-download on the level's page. The saves stay.
 - A level you add from a file is now the same as from TRCustoms. Some came without
-  their title, names and music: add these again and delete the old ones. Others could
-  not be added at all.
+  their title, names and music: add these again. Their saves stay with the old one, so
+  keep it while you still play it. Others could not be added at all.
+- An old level that only your cloud still has comes back with its saves when you choose
+  “Add the files” there and pick its file.
 - A level comes in even when a piece of its music cannot be downloaded. The piece
-  follows later.
+  follows later. A handheld gets such a level too.
 - If you have the engine of 1.2, the new one is a small download of about 34 MB.
 - The account page says when the cloud refused a save, and why.
+- If you pick an original game under “Add from files”, the app says where to add it.
 - In Firefox, profiles and saves from another device appear right after a download.
 - Smaller repairs: a press exactly on a key symbol was lost, Lara could not draw her
   pistols in some levels, floors were blurred in the distance in some levels, some
   levels wrote program messages on the picture, a nearly full device downloaded a new
   engine over and over, a full one showed an internal error after a restart of the
-  browser, and Enter opened the same panel again instead of the game after a click on
-  Sign in, Settings or Details.
+  browser, the first visit in Safari sometimes loaded the page twice, and Enter opened
+  the same panel again instead of the game after a click on Sign in, Settings or Details.
 
 ## 1.2 (2026-12-27)
 

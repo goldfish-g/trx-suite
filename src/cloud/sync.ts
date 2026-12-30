@@ -74,6 +74,8 @@ interface CloudState {
 const CACHE_KEYS: Record<EngineKind, string> = { trx: 'trx-suite:cloud', ten: 'trx-suite:cloud-ten' };
 const DELETIONS_KEYS: Record<EngineKind, string> = { trx: 'trx-suite:cloud-deletions', ten: 'trx-suite:cloud-deletions-ten' };
 const NOTHING_KNOWN: Known = { trx: null, ten: null };
+/** How many of a profile's saves tell which level it plays: the last can be from the end of the level, which lists nothing of it. */
+const NEWEST_SAVES = 4;
 
 function steamAccount(): string | null {
     const steam = useAccount.getState().me?.accounts.find((account) => account.provider === 'steam');
@@ -916,6 +918,23 @@ export async function pushSavesForSession(profileId: string, mods: readonly stri
         }
     }
     return full;
+}
+
+/**
+ * The saves the cloud keeps of a title TRX plays: for each profile that has any, its
+ * newest ones, the newest first. One that did not arrive whole is left out.
+ */
+export async function newestCloudSaves(title: string): Promise<Uint8Array[][]> {
+    const index = await fetchCloudIndex('trx');
+    const found: Uint8Array[][] = [];
+    for (const profile of index?.profiles ?? []) {
+        if (profile.title !== title) continue;
+        const files = Object.values(profile.saves).flatMap((saves) => Object.values(saves.files));
+        if (files.length === 0) continue;
+        const newest = files.sort((a, b) => b.mtime - a.mtime).slice(0, NEWEST_SAVES);
+        found.push((await Promise.all(newest.map((file) => fetchSave('trx', file)))).filter((save) => save !== null));
+    }
+    return found;
 }
 
 // ---------------------------------------------------- what the menus show

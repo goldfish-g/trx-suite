@@ -6,6 +6,7 @@
 
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { pushLayer } from '../input/controller';
+import { useTenOffered } from '../ten/offered';
 import { BrandLogo } from '../ui/BrandLogo';
 import { GameText } from '../ui/GameText';
 import { ExternalIcon } from '../ui/icons';
@@ -80,6 +81,7 @@ export function StartScreen({ onContinue }: { onContinue(): void }) {
     const done = useRef(onContinue);
     done.current = onContinue;
     const [source, setSource] = useState(false);
+    const tenOffered = useTenOffered();
 
     // (A), Enter or Start continues (the prompt answers (A) and Enter); nothing
     // else in the menu answers until then. A click on it sounds like the games' choose.
@@ -115,8 +117,14 @@ export function StartScreen({ onContinue }: { onContinue(): void }) {
                         <ul className="start__credits">
                             <li>
                                 <strong>LostArtefacts</strong>, for <Link href="https://github.com/LostArtefacts/TRX">TRX</Link>, the
-                                engine every game here runs on. Its fonts and button icons dress these menus too.
+                                engine most games here run on. Its fonts and button icons dress these menus too.
                             </li>
+                            {tenOffered ? (
+                                <li>
+                                    <strong>Tomb Engine Team</strong>, for <Link href="https://github.com/TombEngine/TombEngine">TombEngine</Link>, which runs
+                                    the games under TEN.
+                                </li>
+                            ) : null}
                             <li>
                                 <strong>
                                     <Link href="https://trcustoms.org">TRCustoms</Link>

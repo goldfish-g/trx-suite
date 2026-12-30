@@ -30,6 +30,12 @@ function basename(path: string): string {
     return path.slice(path.lastIndexOf('/') + 1).toLowerCase();
 }
 
+/** By their path, with the title's level, which is only a room behind the menu, after those to play. */
+function titleLast(a: string, b: string): number {
+    const isTitle = (path: string) => Number(basename(path).startsWith('title.'));
+    return isTitle(a) - isTitle(b) || (a < b ? -1 : Number(a > b));
+}
+
 function depth(path: string): number {
     return path.split('/').length;
 }
@@ -184,7 +190,7 @@ export async function detectGame(entries: readonly ArchiveEntry[]): Promise<Dete
         reason ??= 'It is a classic custom level, which comes with the program of the original game.';
     }
     if (reason !== null) return { kind: 'convert', reason };
-    return { kind: 'level', engine, levels: levels.map((entry) => entry.path).sort() };
+    return { kind: 'level', engine, levels: levels.map((entry) => entry.path).sort(titleLast) };
 }
 
 /** The id git gives a file's contents, cut to the 16 hex digits ORIGINAL_LEVELS keeps. */

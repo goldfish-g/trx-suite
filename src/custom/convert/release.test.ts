@@ -171,4 +171,15 @@ describe('pictures of the game it extends', () => {
         files.push({ path: 'Engine/games/tr3/images/title.webp', data: Uint8Array.from([1, 2, 3]) });
         expect(JSON.parse((await convert(files, 'custom-basepic'))('gameflow.json5')!).main_menu_picture).toBe('title.webp');
     });
+
+    it('stay out of a title that shows its own level (TRCustoms 3985)', async () => {
+        const { main_menu_picture: _, ...own } = FLOW;
+        const live = JSON.parse((await convert(game('TRX 1.13', { 'gameflow.json5': JSON.stringify(own) }), 'custom-live'))('gameflow.json5')!);
+        expect(live.title.path).toBe('title.tr2');
+        expect(live).not.toHaveProperty('main_menu_picture');
+        // Without a title level the menu keeps the original's picture.
+        const { title: __, ...bare } = own;
+        const none = JSON.parse((await convert(game('TRX 1.13', { 'gameflow.json5': JSON.stringify(bare) }), 'custom-notitle'))('gameflow.json5')!);
+        expect(none.main_menu_picture).toMatch(/title/);
+    });
 });

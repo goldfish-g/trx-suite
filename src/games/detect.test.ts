@@ -173,6 +173,14 @@ describe('detectGame', () => {
         expect(detection).toMatchObject({ kind: 'custom', engine: 2, name: 'One Night', root: 'games/one-night/' });
     });
 
+    it('offers the level behind the title last, whatever the case of its name', async () => {
+        const levels = ['data/level2.phd', 'data/TITLE.PHD', 'data/LEVEL1.PHD'];
+        expect(await detectGame(levels.map((path) => file(path, HEADERS[1])))).toMatchObject({
+            kind: 'level',
+            levels: ['data/LEVEL1.PHD', 'data/level2.phd', 'data/TITLE.PHD'],
+        });
+    });
+
     it('takes level files that come with a program for a game to convert', async () => {
         // Tomb Raider I has its script built into the program.
         const game = [file('Pack/DATA/LEVEL1.PHD', HEADERS[1]), file('Pack/DATA/TITLE.PHD', HEADERS[1]), file('Pack/tombati.exe')];

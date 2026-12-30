@@ -1,9 +1,10 @@
 // How the custom levels screen words what TRCustoms says about a level.
 
 import type { CustomLevelSummary } from '../../shared/api.ts';
+import { findOfficialGame } from '../../shared/games.ts';
 import type { AnyGame } from '../../shared/kinds.ts';
 import type { GameDataRecord } from '../gamedata/types';
-import { ENGINE_NAMES, findGame, type EngineNumber } from '../games/catalog';
+import { ENGINE_NAMES, findGame, type EngineNumber, type Game } from '../games/catalog';
 import { hasSaves, type ProfileRecord } from '../profiles/types';
 
 /** The tabs of the custom levels screen: a Tomb Raider, or TombEngine, whose games belong to none. */
@@ -50,8 +51,16 @@ export function gameTitle(engine: LevelTab): string {
  * Converted levels fetch what they use of the original from the server.
  */
 export function loneLevelNotice(engine: EngineNumber): string {
-    const what = engine === 2 || engine === 3 ? 'sounds and music' : 'music';
-    return `A lone level file takes its ${what} from ${gameTitle(engine)}, which isn’t in your library: add it too to hear them.`;
+    const [what, it] = engine === 2 || engine === 3 ? ['sounds and music', 'them'] : ['music', 'it'];
+    return `A lone level file takes its ${what} from ${gameTitle(engine)}, which isn’t in your library. Add that game to hear ${it}.`;
+}
+
+/** Where an original game picked as a custom level belongs. The menu has no place for the demo. */
+export function originalGameNotice(game: Game, inLibrary: boolean): string {
+    const what = 'This is the original game, not a custom level.';
+    if (findOfficialGame(game.mod) === undefined) return what;
+    if (inLibrary) return `${what} You have it already, in the main menu.`;
+    return `${what} Add it from the main menu: open ${game.title} and choose “Use your own copy”.`;
 }
 
 export function authorsLine(level: Pick<CustomLevelSummary, 'authors'>): string | null {

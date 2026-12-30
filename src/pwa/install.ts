@@ -63,10 +63,13 @@ export function registerServiceWorker(): void {
         try {
             const registration = await navigator.serviceWorker.register('/sw.js', { scope: '/' });
             const noteWaiting = () => {
-                if (registration.waiting !== null && navigator.serviceWorker.controller !== null) {
-                    waiting = registration.waiting;
-                    useInstall.setState({ updateReady: true });
-                }
+                const next = registration.waiting;
+                const { controller } = navigator.serviceWorker;
+                // On the first visit Safari still lists the very first worker as waiting
+                // when the page is already its own. That is no update to start.
+                if (next === null || controller === null || next === controller) return;
+                waiting = next;
+                useInstall.setState({ updateReady: true });
             };
             noteWaiting();
             registration.addEventListener('updatefound', () => {

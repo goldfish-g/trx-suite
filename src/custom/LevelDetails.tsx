@@ -18,7 +18,7 @@ import { ProgressBar } from '../ui/ProgressBar';
 import { Prompt, PromptBar } from '../ui/Prompt';
 import { useAccount } from '../account/store';
 import { cloudLevelFor, deleteFromCloud, useCloud } from '../cloud/sync';
-import { cloudKey, cloudLevelOf, cloudProfilesOf } from '../cloud/view';
+import { cloudKey, cloudLevelOf, cloudSaversOf } from '../cloud/view';
 import { installFromCloud, installFromTrcustoms, playCustomLevel, redownloadCustomLevel, removeCustomLevel } from './actions';
 import { gainsFromConverting } from './converted';
 import { fetchLevelDetails } from './api';
@@ -64,7 +64,7 @@ export function LevelDetails({ summary: given, recordId, cloudEntryKey, onClose 
                 : undefined;
     const spare = record !== undefined && otherCopy(gamedata, record) !== undefined;
     const listed = cloudEntry ?? (record !== undefined ? cloudLevelOf(cloudIndex, record) : summary !== undefined ? cloudLevelFor(summary.game === 'ten' ? 'ten' : 'trx', summary.id) : undefined);
-    const cloudProfiles = listed === undefined ? 0 : cloudProfilesOf(cloudIndex, listed.mod, listed.engineKind).length;
+    const cloudProfiles = listed === undefined ? 0 : cloudSaversOf(cloudIndex, listed.mod, listed.engineKind);
     const stored = record === undefined ? undefined : levelInfo[record.id];
     const levelId = summary?.id ?? (record?.source.kind === 'trcustoms' ? record.source.levelId : listed?.source.kind === 'trcustoms' ? listed.source.levelId : null);
 
