@@ -87,7 +87,7 @@ export async function readPicked(files: File[], fromFolder: boolean): Promise<Ar
     try {
         return await readArchive(file);
     } catch (error) {
-        if (error instanceof ArchiveError && /\.(phd|tub|tr2|tr4)$/i.test(file.name)) return readFolder([file]);
+        if (error instanceof ArchiveError && /\.(phd|tub|tr2|tr4|ten)$/i.test(file.name)) return readFolder([file]);
         throw error;
     }
 }
