@@ -84,6 +84,23 @@ describe('a level file on its own, without a script or the program that has it',
         expect((await converted('LEVEL1.PHD', 1)).data).toEqual(level(1, 33, 0));
     });
 
+    it('ends where the program of Tomb Raider I goes on, with its archive too (TRCustoms 2778), unless it is for TRX', async () => {
+        const end = async (...beside: MappedFile[]): Promise<Uint8Array> => {
+            const game = [{ path: 'DATA/LEVEL1.PHD', data: level(1, 33, 5) }, { path: 'DATA/LEVEL2.PHD', data: level(1, 33, 1) }];
+            const { files } = await convertFiles({ title: 'Test', modId: mod, files: [...game, ...beside] });
+            return files.find((file) => file.path === `games/${mod}/levels/level1.phd`)!.data;
+        };
+        expect(await end({ path: 'TOMB.EXE', data: Uint8Array.of(77, 90) })).toEqual(level(1, 33, 0));
+        const flow = new TextEncoder().encode(JSON.stringify({ extends: 'tr1', levels: [{ path: 'level1.phd' }, { path: 'level2.phd' }] }));
+        const files: MappedFile[] = [
+            { path: 'games/mine/gameflow.json5', data: flow },
+            { path: 'games/mine/levels/level1.phd', data: level(1, 33, 5) },
+            { path: 'games/mine/levels/level2.phd', data: level(1, 33, 1) },
+        ];
+        const made = await convertFiles({ title: 'Test', modId: mod, files });
+        expect(made.files.find((file) => file.path.endsWith('/levels/level1.phd'))!.data).toEqual(level(1, 33, 5));
+    });
+
     it('starts with the music of the original level whose place it takes on a PC', async () => {
         const music = async (name: string, gameVersion: 2 | 3) => (await converted(name, gameVersion)).flow.levels[0].music_track;
         expect([await music('WALL.TR2', 2), await music('boat.tr2', 2), await music('mylevel.tr2', 2)]).toEqual([29, -1, -1]);
