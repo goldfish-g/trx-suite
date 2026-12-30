@@ -1,6 +1,6 @@
 // The screen the app opens on: who made the games playable here and where
-// problems go (to this app's maker, never to the level authors or to
-// LostArtefacts). Source opens a panel of where the code lives. The player
+// problems go (to this app's maker, never to the level authors or to the
+// engines' teams). Source opens a panel of where the code lives. The player
 // presses Continue to reach the menu, and that press is also what lets the
 // browser start the menu's music. The level flies by behind it meanwhile.
 
@@ -41,6 +41,18 @@ const REPOS: readonly Repo[] = [
     { name: 'TRX', what: 'The engine itself, by LostArtefacts.', url: 'https://github.com/LostArtefacts/TRX' },
 ];
 
+/** What the games under TEN run on, where they are offered. */
+const TEN_REPOS: readonly Repo[] = [
+    {
+        name: 'TombEngine, for the browser',
+        what: 'My WebGL build of the engine.',
+        url: 'https://github.com/goldfish-g/TombEngine',
+        branch: 'feature/webgl',
+    },
+    { name: 'ten-convert', what: 'Gets TombEngine games ready for the browser.', url: 'https://github.com/goldfish-g/ten-convert' },
+    { name: 'TombEngine', what: 'The engine itself, by the Tomb Engine Team.', url: 'https://github.com/TombEngine/TombEngine' },
+];
+
 function hrefOf(repo: Repo): string {
     return repo.branch === undefined ? repo.url : `${repo.url}/tree/${repo.branch}`;
 }
@@ -54,11 +66,11 @@ function Link({ href, children }: { href: string; children: ReactNode }) {
 }
 
 /** Where the code lives, one stop per repository for the d-pad. */
-function SourceSheet({ onClose }: { onClose(): void }) {
+function SourceSheet({ ten, onClose }: { ten: boolean; onClose(): void }) {
     return (
         <Sheet title="Source" eyebrow="Where the code lives" onClose={onClose}>
             <ul className="list source">
-                {REPOS.map((repo) => (
+                {[...REPOS, ...(ten ? TEN_REPOS : [])].map((repo) => (
                     <li key={repo.url}>
                         <a className="list__row source__repo" href={hrefOf(repo)} target="_blank" rel="noreferrer noopener">
                             <span className="list__main">
@@ -158,7 +170,7 @@ export function StartScreen({ onContinue }: { onContinue(): void }) {
 
                     <p className="start__legal">
                         Tomb Raider is a trademark of its owners. This is an unofficial fan project, not affiliated with them,
-                        with LostArtefacts or with TRCustoms.
+                        with LostArtefacts{tenOffered ? ', the Tomb Engine Team' : ''} or with TRCustoms.
                     </p>
                 </div>
 
@@ -167,7 +179,7 @@ export function StartScreen({ onContinue }: { onContinue(): void }) {
                     <Prompt action="confirm" label="Continue" variant="primary" global onPress={() => done.current()} className="start__continue" />
                 </footer>
             </div>
-            {source ? <SourceSheet onClose={() => setSource(false)} /> : null}
+            {source ? <SourceSheet ten={tenOffered} onClose={() => setSource(false)} /> : null}
         </div>
     );
 }

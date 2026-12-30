@@ -12,6 +12,10 @@ This is an interpretation of the reference shell in
 library, profiles, resumable downloads and engine contract, with its own
 menu, store sign-in and offline support.
 
+It also plays the games TRCustoms has for
+[TombEngine](https://github.com/TombEngine/TombEngine) (TEN), with its own
+[build of that engine for the browser](https://github.com/goldfish-g/TombEngine/tree/feature/webgl).
+
 ## What it does
 
 - **A level flies by behind the menu.** On every visit the app picks a level
@@ -151,8 +155,8 @@ menu, store sign-in and offline support.
   level file, unless it was made for TRX itself. What a builder's game
   flow hides from the settings or enforces stays so, except the touch
   controls' settings, which on a phone are the only controls there are.
-- **TombEngine's games, being built.** With `TEN_GAMES=1` on the server and
-  TombEngine's converter ([ten-convert](https://github.com/goldfish-g/ten-convert), the
+- **TombEngine's games.** With `TEN_GAMES=1` on the server, a build of the engine in
+  its `ten-engines/` and TombEngine's converter ([ten-convert](https://github.com/goldfish-g/ten-convert), the
   `ten-converter` submodule), Browse and the Library have a TEN tab.
   A game's archive downloads to the disk and a worker of its own
   (`src/ten/convert/`) turns it into files for the browser, one at a time, for
@@ -172,7 +176,11 @@ menu, store sign-in and offline support.
 - **Games held back.** `held-back.json` on the server names the levels Tombs
   Nexus does not offer, everywhere or only on phones without a keyboard, and
   the words players read in place of the download. It counts as soon as it
-  changes. The levels the converter found unplayable look the same.
+  changes. It is for what no file tells, such as an author's word. The levels
+  the converter found unplayable look the same, and what a TombEngine game's
+  files tell needs no list: the server looks into each new one, reading about
+  3 MB of it, and marks a game too big for phones, with online play that stays
+  off, or made for an engine its author changed (`server/src/unplayable.ts`).
 - **Custom levels play on their own.** A custom level's session holds only
   the level and what it borrows from the game it builds on (its title and
   home levels, music, sounds and videos), and the engine's own copies of
@@ -325,10 +333,16 @@ ten-converter/ TombEngine's converter (ten-convert), a submodule; without it the
 Tombs Nexus is free software under the GNU General Public License,
 version 3: see [LICENSE](LICENSE).
 
+The engines are programs of their own that the page downloads, with licences of
+their own. TRX is under the GNU General Public License too. TombEngine, by the
+Tomb Engine Team, is under a modified MIT licence **for non-commercial use only**
+(`src/ten/tombengine-licence.txt`, which players find in Settings → About), so a server
+that offers its games must not earn anything with them: no payment, no advertising.
+
 ## Legal
 
 Tomb Raider is a trademark of its owners; this project is not affiliated with
-them. The repository contains no game data. The server sends every visitor the
+them, with LostArtefacts, with the Tomb Engine Team or with TRCustoms. The repository contains no game data. The server sends every visitor the
 background levels and the ring's objects, which come from the games. Gating
 downloads on store ownership is a good-faith measure, not a licence: hosting
 the games, and those parts of them, still needs their rights holders'

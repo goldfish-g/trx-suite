@@ -5,6 +5,21 @@ where `1.0.0` shows as `1.0`. A patch (1.0.1) fixes something, a minor
 version (1.1) adds something, and a major version (2.0) changes something
 players rely on.
 
+## 2.0.0 (not out yet)
+
+- Games made with TombEngine play in the browser: more than 80 of them, on computers,
+  tablets and phones. Browse and the Library have a new tab for them, TEN.
+- They download from TRCustoms like the other custom levels and are made ready on your
+  device. Some are large: a download of two gigabytes is possible, and takes that much room.
+- Play them with a keyboard, a gamepad or the touch controls. Saves go to your cloud when
+  you are signed in, and films and music play as on a PC.
+- The picture gets a little coarser when a device can't keep up, and sharp again after.
+- The readme an author sent along opens from the game's page.
+- A few games say what to expect: that they are too big for phones, that their online play
+  is not available, or why they are not offered.
+- The start page thanks the Tomb Engine Team, and its Source button leads to the engine
+  and the converter for these games.
+
 ## 1.2.2 (2026-12-30)
 
 - A single level file of Tomb Raider I, II or III is converted when you add it, the same
