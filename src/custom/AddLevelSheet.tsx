@@ -66,8 +66,11 @@ export function AddLevelSheet({ cloud, onClose, onAdded }: Props) {
         detection?.kind === 'level' ||
         detection?.kind === 'convert' ||
         (detection?.kind === 'ten' && tenOffered);
-    // Converted levels fetch what they use of the original game as they come in; only lone level files lean on it.
-    const loneEngine = (match === 'same' ? cloud?.engine : undefined) ?? (detection?.kind === 'level' ? detection.engine : null);
+    // Converted levels fetch what they use of the original game as they come in; only a level file that plays as it is leans on it.
+    const loneEngine =
+        match === 'same' && cloud !== undefined
+            ? cloud.layout === 'level' ? (cloud.engine ?? null) : null
+            : detection?.kind === 'level' && detection.asTheyAre.includes(level) ? detection.engine : null;
     const original = detection?.kind === 'game' ? detection.game : null;
     const hasBase =
         loneEngine === null || gamedata.some((record) => record.layout === 'game' && record.mod === `tr${loneEngine}` && record.status === 'ready');
@@ -81,8 +84,8 @@ export function AddLevelSheet({ cloud, onClose, onAdded }: Props) {
                     </p>
                 ) : (
                     <p className="sheet__text">
-                        Pick a level’s zip or RAR archive, or its folder. TRX packages, levels made for the original games and levels made for
-                        older engines all work: the TRX Level Converter turns them into packages of the current TRX as they come in.
+                        Pick a level’s zip or RAR archive, its folder or a level file. TRX packages, levels made for the original games and
+                        levels made for older engines all work: the TRX Level Converter turns them into packages of the current TRX as they come in.
                     </p>
                 )}
                 <FilePicker disabled={busy} onPick={(files, fromFolder) => void inspect(files, fromFolder)} />
@@ -129,7 +132,7 @@ export function AddLevelSheet({ cloud, onClose, onAdded }: Props) {
                         <div className="sheet__actions">
                             {addable ? (
                                 <button className="button button--primary" data-autofocus disabled={busy} onClick={() => void add()}>
-                                    <GameText text={detection.kind === 'level' || match === 'same' ? 'Add to my levels' : 'Convert and add'} />
+                                    <GameText text={loneEngine !== null || match === 'same' ? 'Add to my levels' : 'Convert and add'} />
                                 </button>
                             ) : null}
                             <button className="button button--quiet" onClick={() => setPicked(null)}>

@@ -147,7 +147,8 @@ menu, store sign-in and offline support.
   the `converter` submodule) as it comes in, in a worker in the browser:
   levels made for the original games get a game flow from their script,
   and ones made for an older TRX are brought up to date. Levels from
-  files on the device are converted the same way. What a builder's game
+  files on the device are converted the same way, and so is a single
+  level file, unless it was made for TRX itself. What a builder's game
   flow hides from the settings or enforces stays so, except the touch
   controls' settings, which on a phone are the only controls there are.
 - **TombEngine's games, being built.** With `TEN_GAMES=1` on the server and

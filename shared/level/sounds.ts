@@ -16,6 +16,8 @@ export interface LevelSounds {
     indices: Uint32Array;
     /** TR1's samples. */
     data: Uint8Array | null;
+    /** Where the last thing the original programs read ends. */
+    end: number;
 }
 
 export async function readLevelSounds(bytes: Uint8Array, fileName = ''): Promise<LevelSounds> {
@@ -39,7 +41,24 @@ export async function readLevelSounds(bytes: Uint8Array, fileName = ''): Promise
     const data = engine === 1 ? r.take(r.u32()) : null;
     const indices = new Uint32Array(r.u32());
     for (let i = 0; i < indices.length; i++) indices[i] = r.u32();
-    return { engine, map, infos, indices, data };
+    return { engine, map, infos, indices, data, end: r.pos };
+}
+
+/** The two names of TRX's own block. */
+const TRX_BLOCKS = ['TRXJ', 'TRXI'].map((name) => new TextEncoder().encode(name));
+
+/**
+ * Whether a level file was made for TRX itself: tools for it put what the
+ * original programs know nothing of, such as textures in full colour, in a
+ * block of TRX's own behind all they read. TRX tells such a file the same way.
+ */
+export async function isMadeForTRX(bytes: Uint8Array, fileName = ''): Promise<boolean> {
+    const isBlock = (at: number) => TRX_BLOCKS.some((name) => name.every((byte, i) => bytes[at + i] === byte));
+    // Hardly any file has the name anywhere, which is quicker to see than where it ends.
+    let at = bytes.indexOf(0x54);
+    while (at >= 0 && !isBlock(at)) at = bytes.indexOf(0x54, at + 1);
+    if (at < 0) return false;
+    return readLevelSounds(bytes, fileName).then(({ end }) => isBlock(end), () => false);
 }
 
 /** The length of the WAV file at `offset`, from its RIFF header. */

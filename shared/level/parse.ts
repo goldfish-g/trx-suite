@@ -684,8 +684,9 @@ export async function parseLevel(bytes: Uint8Array, fileName = ''): Promise<Leve
 }
 
 function paletteLooksRight(palette: Uint8Array | null): boolean {
-    // 6-bit components only.
-    return palette !== null && palette.every((value) => value < 64);
+    // 6-bit components only. The first colour is the see-through one, which
+    // nobody sees: many builders' levels have it as a pink of 255, 0, 255.
+    return palette !== null && palette.subarray(3).every((value) => value < 64);
 }
 
 function withoutPalette(body: Body): Omit<Body, 'palette8'> {
