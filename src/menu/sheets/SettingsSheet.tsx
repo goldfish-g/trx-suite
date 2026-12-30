@@ -4,6 +4,7 @@
 import { useEffect, useState } from 'react';
 import { useAccount } from '../../account/store';
 import { setEffectsVolume, setMusicVolume, useSoundSettings, VOLUME_LEVELS, type VolumeLevel } from '../../audio/output';
+import { libraryNotices } from '../../engine/libraries';
 import { useLibrary } from '../../library/store';
 import { promptInstall, useInstall } from '../../pwa/install';
 import { useTenOffered } from '../../ten/offered';
@@ -29,6 +30,7 @@ export function SettingsSheet({ onClose, onNewFlyby }: { onClose(): void; onNewF
     const theme = useTheme((state) => state.theme);
     const sound = useSoundSettings();
     const [licence, setLicence] = useState(false);
+    const [libraries, setLibraries] = useState<string[] | null>(null);
     const offered = useTenOffered();
     const ten = useLibrary((state) => state.gamedata.some((record) => record.engineKind === 'ten')) || offered;
     const signedIn = useAccount((state) => state.me?.accounts.some((account) => account.provider === 'steam') ?? false);
@@ -186,21 +188,27 @@ export function SettingsSheet({ onClose, onNewFlyby }: { onClose(): void; onNewF
                     idea from Evgeny Popov’s TRN viewer. Tomb Raider is a trademark of its owners; this app is not affiliated
                     with them. Games other than the free expansions download only for players whose store account owns them.
                 </p>
-                {ten ? (
-                    <>
-                        <p className="sheet__text sheet__text--quiet">TombEngine games play with TombEngine by the Tomb Engine Team, for non-commercial use only.</p>
-                        <div className="sheet__actions">
-                            <button className="button" onClick={() => setLicence(true)}>
-                                <GameText text="TombEngine licence" />
-                            </button>
-                        </div>
-                    </>
-                ) : null}
+                {ten ? <p className="sheet__text sheet__text--quiet">TombEngine games play with TombEngine by the Tomb Engine Team, for non-commercial use only.</p> : null}
+                <div className="sheet__actions">
+                    {ten ? (
+                        <button className="button" onClick={() => setLicence(true)}>
+                            <GameText text="TombEngine licence" />
+                        </button>
+                    ) : null}
+                    <button className="button" onClick={() => void libraryNotices(ten).then(setLibraries)}>
+                        <GameText text="Libraries" />
+                    </button>
+                </div>
             </section>
         </Sheet>
         {licence ? (
             <TextSheet title="TombEngine" eyebrow="Licence" onClose={() => setLicence(false)}>
                 <div className="readme">{tombEngineLicence}</div>
+            </TextSheet>
+        ) : null}
+        {libraries !== null ? (
+            <TextSheet title="Libraries" eyebrow="Licences" onClose={() => setLibraries(null)}>
+                {libraries.length === 0 ? <p className="sheet__text">Not available right now.</p> : libraries.map((text) => <div key={text} className="readme">{text}</div>)}
             </TextSheet>
         ) : null}
         </>
