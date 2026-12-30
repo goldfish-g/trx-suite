@@ -154,6 +154,9 @@ describe('a level file on its own', () => {
         });
         await addLevelFromFiles(one('TITLE.PHD', 1, ['TITLE.PHD']));
         expect(added()).toMatchObject({ layout: 'level', startLevel: 'custom-levels/custom-title/title.phd' });
+        // Inside a folder or an archive too: it is laid down without the folders it came in.
+        await addLevelFromFiles(one('My Level/DATA/settomb.tr4', 4, ['My Level/DATA/settomb.tr4']));
+        expect(added()).toMatchObject({ mod: 'custom-settomb', startLevel: 'custom-levels/custom-settomb/settomb.tr4' });
     });
 
     it('takes what lies beside it along, and of the other levels only the title’s', async () => {

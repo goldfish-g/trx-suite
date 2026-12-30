@@ -258,7 +258,7 @@ export async function addLevelFromFiles(
         const file = level ?? detection.levels[0]!;
         if (detection.asTheyAre.includes(file)) {
             const mod = await filesMod(name, 'level', file, not);
-            return importGameData({ name, mod, engine, layout: 'level', startLevel: loneLevelPath(mod, file), source }, input);
+            return importGameData({ name, mod, engine, layout: 'level', startLevel: loneLevelPath(mod, baseName(file)), source }, input);
         }
         const mod = await filesMod(name, 'custom', file, not);
         return importGameData(
