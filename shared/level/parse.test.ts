@@ -38,6 +38,41 @@ describe('levelEngine', () => {
     });
 });
 
+/** A Tomb Raider I level with nothing in it but its palette, where each layout has it. */
+function levelWithPalette(layout: 'phd' | 'tub', ...colours: number[]): Uint8Array {
+    const palette = new Uint8Array(768);
+    palette.set(colours);
+    // From the tiles to the sprite sequences: all counts, and none is over zero.
+    const before = new Uint8Array(4 + 4 + 2 + 14 * 4);
+    // From the cameras to the items.
+    const between = new Uint8Array(4 + 4 + 4 + 4 + 4 + 4);
+    // Never dark all over, so neither layout can pass for the other.
+    const lightMap = new Uint8Array(8192).fill(200);
+    const parts = layout === 'phd' ? [before, between, lightMap, palette] : [before, palette, between, lightMap];
+    const bytes = new Uint8Array(4 + 768 + 8192 + before.length + between.length + 4);
+    bytes[0] = 0x20;
+    let at = 4;
+    for (const part of parts) {
+        bytes.set(part, at);
+        at += part.length;
+    }
+    return bytes;
+}
+
+describe('the palette of a TR1 level', () => {
+    it.each(['phd', 'tub'] as const)('may have any colour for see-through in a .%s, as the levels of many builders do', async (layout) => {
+        const level = await parseLevel(levelWithPalette(layout, 255, 0, 255, 63, 10, 20), `level1.${layout}`);
+        expect(level.items).toEqual([]);
+        // The colours after it are the ones the faces have.
+        const swatches = level.tiles.subarray(-256 * 256 * 4);
+        expect(swatches.some((value) => value === 252)).toBe(true);
+    });
+
+    it.each(['phd', 'tub'] as const)('has no other colour brighter than its engine knows in a .%s', async (layout) => {
+        await expect(parseLevel(levelWithPalette(layout, 0, 0, 0, 64, 0, 0), `level1.${layout}`)).rejects.toThrow(LevelFormatError);
+    });
+});
+
 describe('the textures of TR1', () => {
     it('keep nothing of the colour a palette has for see-through', () => {
         // Croft Manor has pink there, which came through at the edge of every railing and candle.

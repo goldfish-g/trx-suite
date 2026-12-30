@@ -5,6 +5,11 @@ where `1.0.0` shows as `1.0`. A patch (1.0.1) fixes something, a minor
 version (1.1) adds something, and a major version (2.0) changes something
 players rely on.
 
+## Next version
+
+- "Add the files" recognises the level files of all Tomb Raider I builders by their
+  saves. It refused those whose see-through colour is a bright pink.
+
 ## 1.2.1 (2026-12-30)
 
 - New flights behind the menu through every official game, each to something worth
