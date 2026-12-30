@@ -5,7 +5,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { MENU_SOUND_IDS } from '../sounds.ts';
-import { readLevelSounds, soundWav } from './sounds.ts';
+import { isMadeForTRX, readLevelSounds, soundWav } from './sounds.ts';
 
 const dir = process.env.TRX_LEVELS_DIR;
 const GAMES: { game: 'tr1' | 'tr2' | 'tr3'; title: string; sfx?: string }[] = [
@@ -13,6 +13,32 @@ const GAMES: { game: 'tr1' | 'tr2' | 'tr3'; title: string; sfx?: string }[] = [
     { game: 'tr2', title: 'tr2/app/data/TITLE.tr2', sfx: 'tr2/app/data/MAIN.SFX' },
     { game: 'tr3', title: 'tr3/app/DATA/TITLE.TR2', sfx: 'tr3/app/DATA/MAIN.SFX' },
 ];
+
+/** A level with nothing in it, and what stands behind it. */
+function emptyLevel(engine: 1 | 2 | 3, behind = ''): Uint8Array {
+    const palettes = engine === 1 ? 768 : 768 + 1024;
+    // The version, the tiles, the rooms, the 20 counts from the floor to the items, the light map, scenes, demo, sound map and its three or four counts.
+    const size = 4 + 8 + 2 + 20 * 4 + palettes + 8192 + 4 + (engine === 1 ? 256 : 370) * 2 + (engine === 1 ? 12 : 8);
+    const bytes = new Uint8Array(size + behind.length);
+    bytes.set(engine === 1 ? [0x20] : engine === 2 ? [0x2d] : [0x38, 0, 0x18, 0xff]);
+    bytes.set(new TextEncoder().encode(behind), size);
+    return bytes;
+}
+
+describe('a level file made for TRX', () => {
+    it.each([1, 2, 3] as const)('is told by the block behind all the original program reads in Tomb Raider %i', async (engine) => {
+        expect(await isMadeForTRX(emptyLevel(engine, 'TRXI....'))).toBe(true);
+        expect(await isMadeForTRX(emptyLevel(engine, 'TRXJ....'))).toBe(true);
+        expect(await isMadeForTRX(emptyLevel(engine))).toBe(false);
+        // The same letters elsewhere are something else, and so is what other tools leave behind a level.
+        expect(await isMadeForTRX(emptyLevel(engine, '..TRXI..'))).toBe(false);
+        expect(await isMadeForTRX(emptyLevel(engine, 'TRLE'))).toBe(false);
+    });
+
+    it('is none when it cannot be read', async () => {
+        expect(await isMadeForTRX(new TextEncoder().encode('\x2d\0\0\0TRXI'))).toBe(false);
+    });
+});
 
 describe('menu sounds', () => {
     for (const { game, title, sfx } of GAMES) {

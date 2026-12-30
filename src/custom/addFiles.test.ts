@@ -35,6 +35,8 @@ const lone: CloudLevel = {
     updatedAt: '',
 };
 const whole: CloudLevel = { ...lone, mod: 'custom-2235', name: '2235', layout: 'custom', startLevel: undefined };
+/** The level file alone, as it is added now. */
+const converted: CloudLevel = { ...lone, layout: 'custom', startLevel: 'games/custom-level1/levels/level1.phd', source: { kind: 'upload', name: 'LEVEL1.PHD' } };
 const added = () => vi.mocked(importGameData).mock.lastCall![0];
 
 beforeEach(() => {
@@ -68,16 +70,19 @@ describe('files picked for a level that only the cloud has', () => {
         await addLevelFromFiles(archive, undefined, { level: lone, match: 'other' });
         expect(added()).toMatchObject({ mod: 'custom-2235', layout: 'custom', convert: true });
 
-        const file = picked('Level1.phd', { kind: 'level', engine: 1, levels: ['Level1.phd'] }, ['Level1.phd']);
+        const file = picked('Level1.phd', { kind: 'level', engine: 1, levels: ['Level1.phd'], asTheyAre: [] }, ['Level1.phd']);
         expect(await matchCloudLevel(file, lone)).toBe('other');
         await addLevelFromFiles(file, 'Level1.phd', { level: lone, match: 'other' });
-        expect(added()).toMatchObject({ mod: 'custom-level1-2', layout: 'level', startLevel: 'custom-levels/custom-level1-2/level1.phd' });
+        expect(added()).toMatchObject({ mod: 'custom-level1-2', layout: 'custom', startLevel: 'games/custom-level1-2/levels/level1.phd' });
         expect(await matchCloudLevel(picked('2235.zip', converts, ['DATA/LEVEL2.PHD']), lone)).toBe('other');
     });
 
     it('go by their name when there are no saves to tell by, and wait when those cannot be read', async () => {
         vi.mocked(newestCloudSaves).mockResolvedValue([]);
-        expect(await matchCloudLevel(picked('Level1.phd', { kind: 'level', engine: 1, levels: ['Level1.phd'] }, ['Level1.phd']), lone)).toBe('name');
+        cloud.index = { levels: [converted] };
+        // Its name in capitals tells nothing, so it is the level of that name.
+        expect(await matchCloudLevel(picked('Level1.phd', { kind: 'level', engine: 1, levels: ['Level1.phd'], asTheyAre: [] }, ['Level1.phd']), converted)).toBe('name');
+        cloud.index = { levels: [lone] };
         expect(await matchCloudLevel(picked('2235.zip'), lone)).toBe('same');
         expect(await matchCloudLevel(picked('2236.zip'), lone)).toBe('other');
         vi.spyOn(console, 'warn').mockImplementation(() => {});
@@ -93,6 +98,85 @@ describe('files picked for a level that only the cloud has', () => {
         expect(newestCloudSaves).not.toHaveBeenCalled();
         await addLevelFromFiles(picked('2235.zip'), undefined, { level: whole, match: 'name' });
         expect(added()).toMatchObject({ mod: 'custom-2235', layout: 'custom' });
+    });
+
+    it('are told by their saves when they are a level file that was converted, and are converted again', async () => {
+        cloud.index = { levels: [converted] };
+        vi.mocked(areSavesOf).mockResolvedValue(true);
+        const file = picked('LEVEL1.PHD', { kind: 'level', engine: 1, levels: ['LEVEL1.PHD'], asTheyAre: [] }, ['LEVEL1.PHD']);
+        expect(await matchCloudLevel(file, converted)).toBe('same');
+        await addLevelFromFiles(file, undefined, { level: converted, match: 'same' });
+        expect(added()).toEqual({
+            name: 'level1',
+            mod: 'custom-level1',
+            engine: 1,
+            layout: 'custom',
+            startLevel: 'games/custom-level1/levels/level1.phd',
+            convert: true,
+            source: { kind: 'upload', name: 'LEVEL1.PHD' },
+        });
+        // Another builder's level of that name gets none of its saves.
+        vi.mocked(areSavesOf).mockResolvedValue(false);
+        expect(await matchCloudLevel(file, converted)).toBe('other');
+        await addLevelFromFiles(file, undefined, { level: converted, match: 'other' });
+        expect(added()).toMatchObject({ mod: 'custom-level1-2', startLevel: 'games/custom-level1-2/levels/level1.phd' });
+    });
+});
+
+describe('a level file on its own', () => {
+    const one = (path: string, engine: 1 | 2 | 3 | 4 = 1, asTheyAre: string[] = []) =>
+        picked(path, { kind: 'level', engine, levels: [path], asTheyAre }, [path]);
+    const given = () => (vi.mocked(importGameData).mock.lastCall![1] as { entries: { path: string }[] }).entries.map(({ path }) => path);
+    beforeEach(() => {
+        cloud.index = null;
+    });
+
+    it.each([
+        ['LEVEL1.PHD', 1],
+        ['Wall.TR2', 2],
+        ['jungle.tr2', 3],
+    ] as const)('is converted as an archive with it is: %s', async (path, engine) => {
+        await addLevelFromFiles(one(path, engine));
+        const name = path.toLowerCase();
+        const mod = `custom-${name.slice(0, -4)}`;
+        expect(added()).toMatchObject({ mod, engine, layout: 'custom', convert: true, startLevel: `games/${mod}/levels/${name}` });
+    });
+
+    it('plays as it is when the converter has nothing to do for it', async () => {
+        await addLevelFromFiles(one('settomb.tr4', 4, ['settomb.tr4']));
+        expect(added()).toEqual({
+            name: 'settomb',
+            mod: 'custom-settomb',
+            engine: 4,
+            layout: 'level',
+            startLevel: 'custom-levels/custom-settomb/settomb.tr4',
+            source: { kind: 'upload', name: 'settomb.tr4' },
+        });
+        await addLevelFromFiles(one('TITLE.PHD', 1, ['TITLE.PHD']));
+        expect(added()).toMatchObject({ layout: 'level', startLevel: 'custom-levels/custom-title/title.phd' });
+    });
+
+    it('takes what lies beside it along, and of the other levels only the title’s', async () => {
+        const levels = ['a/LEVEL1.PHD', 'a/LEVEL2.PHD', 'a/TITLE.PHD'];
+        const files = picked('two', { kind: 'level', engine: 1, levels, asTheyAre: ['a/TITLE.PHD'] }, [...levels, 'a/music/track05.ogg']);
+        await addLevelFromFiles(files, 'a/LEVEL2.PHD');
+        expect(added()).toMatchObject({ name: 'level2', startLevel: 'games/custom-level2/levels/level2.phd' });
+        expect(given()).toEqual(['a/LEVEL2.PHD', 'a/TITLE.PHD', 'a/music/track05.ogg']);
+    });
+
+    it('shares no place with a level of its name that its saves would not fit', async () => {
+        cloud.index = { levels: [lone] };
+        await addLevelFromFiles(one('level1.phd'));
+        expect(added()).toMatchObject({ mod: 'custom-level1-2' });
+        cloud.index = { levels: [{ ...whole, mod: 'custom-level1' }] };
+        await addLevelFromFiles(one('level1.phd'));
+        expect(added()).toMatchObject({ mod: 'custom-level1-2' });
+        // One of another game.
+        cloud.index = { levels: [converted] };
+        await addLevelFromFiles(one('level1.tr2', 2));
+        expect(added()).toMatchObject({ mod: 'custom-level1-2' });
+        await addLevelFromFiles(one('LEVEL1.PHD'));
+        expect(added()).toMatchObject({ mod: 'custom-level1' });
     });
 });
 
@@ -111,7 +195,7 @@ describe('a level from files', () => {
         vi.mocked(listGameData).mockResolvedValue([{ mod: 'custom-level1', layout: 'custom' } as GameDataRecord]);
         await addLevelFromFiles(picked('level1.zip'));
         expect(added()).toMatchObject({ mod: 'custom-level1' });
-        await addLevelFromFiles(picked('Level1.phd', { kind: 'level', engine: 1, levels: ['Level1.phd'] }, ['Level1.phd']));
-        expect(added()).toMatchObject({ mod: 'custom-level1-2', layout: 'level', startLevel: 'custom-levels/custom-level1-2/level1.phd' });
+        await addLevelFromFiles(picked('Level1.phd', { kind: 'level', engine: 1, levels: ['Level1.phd'], asTheyAre: [] }, ['Level1.phd']));
+        expect(added()).toMatchObject({ mod: 'custom-level1-2', layout: 'custom', startLevel: 'games/custom-level1-2/levels/level1.phd' });
     });
 });
