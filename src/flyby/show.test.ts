@@ -72,7 +72,7 @@ const flyToEnd = async () => {
 const backgrounds: unknown[] = [];
 const captions: string[] = [];
 const begin = async () => {
-    const show = new FlybyShow({ stage: () => ({ setBackground: (layer: unknown) => backgrounds.push(layer) }), reducedMotion: false, onLevel: ({ caption }) => captions.push(caption) });
+    const show = new FlybyShow({ stage: () => ({ setBackground: (layer: unknown) => backgrounds.push(layer), loading: false }), reducedMotion: false, onLevel: ({ caption }) => captions.push(caption) });
     await show.start();
     return show;
 };

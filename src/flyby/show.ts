@@ -66,7 +66,7 @@ async function anyOf(game: FlybyGame, key: string): Promise<number> {
 }
 
 export interface ShowOptions {
-    stage: () => Pick<Stage, 'setBackground'> | null;
+    stage: () => Pick<Stage, 'setBackground' | 'loading'> | null;
     reducedMotion: boolean;
     /** A level begins to fly by. */
     onLevel: (choice: FlybyChoice) => void;
@@ -134,7 +134,8 @@ export class FlybyShow {
             const { layer } = this;
             if (layer !== null && flight.level === this.level) return next(this.theme, () => layer.fly(index));
             try {
-                const ready = await this.read(game, flight.level);
+                this.setLoading(true);
+                const ready = await this.read(game, flight.level).finally(() => this.setLoading(false));
                 if (ready !== null) return next(ready.choice.theme, () => this.show(flight.level, ready.choice, ready.prepared, index));
             } catch (error) {
                 console.warn(`[flyby] ${flight.level} could not be shown:`, error);
@@ -142,6 +143,11 @@ export class FlybyShow {
             failed.add(flight.level);
         }
         return null;
+    }
+
+    private setLoading(loading: boolean): void {
+        const stage = this.options.stage();
+        if (stage !== null) stage.loading = loading;
     }
 
     private async read(game: FlybyGame, key: string): Promise<{ choice: FlybyChoice; prepared: PreparedLevel } | null> {
