@@ -32,6 +32,8 @@ export interface GameNeeds {
     online: boolean;
     /** The bytes of its largest level once unpacked. */
     largestLevel: number;
+    /** What its files take at most once installed; absent from what older versions found. */
+    installedBytes?: number;
 }
 
 /** What the checker answers (check.ts CheckAnswer). */

@@ -17,10 +17,11 @@ function conversion(files: PackagedFile[], overrides: Partial<TenConversion> = {
         archive: [],
         convertGame: async (_archive, given) => {
             hooks = given;
-            return { files, ...said, needs: { online: false, largestLevel: 0 } };
+            return { root: '', files, ...said, needs: { online: false, largestLevel: 0 } };
         },
         store: async (path, blob) => void kept.set(path, await blob.text()),
         turn: async () => {},
+        showsVideo: async () => true,
         onProgress: (step) => progress.push(step),
         ...overrides,
     });
@@ -43,6 +44,14 @@ describe('convertInto', () => {
         const running = conversion([file('a.txt', 'ab'), { ...file('FMV/kept.mp4', 'abc'), converted: { action: 'remux' } }, { ...film, converted: { action: 'transcode' } }]);
         await running.done;
         expect(running.progress).toEqual([2, 5, 55, 105].map((done) => ({ done, total: 105 })));
+    });
+
+    it('lets the browser try the films', async () => {
+        const showsVideo = vi.fn(async (_film: Blob, width: number) => width <= 1920);
+        const { done, hooks } = conversion([], { showsVideo });
+        await done;
+        expect(await hooks().showsVideo!(new Blob(['film']), 1920, 1080)).toBe(true);
+        expect(await hooks().showsVideo!(new Blob(['film']), 2560, 1440)).toBe(false);
     });
 
     it('reads one file at a time, each once it is its turn', async () => {

@@ -51,7 +51,7 @@ export async function putGameData(record: GameDataRecord): Promise<void> {
 }
 
 /** What may change in a record, whichever kind it is of. */
-type GameDataPatch = Partial<Omit<TrxGameData, 'id' | 'engineKind' | 'layout'> & Pick<TenGameData, 'filesIn' | 'documents' | 'traits'>>;
+type GameDataPatch = Partial<Omit<TrxGameData, 'id' | 'engineKind' | 'layout'> & Pick<TenGameData, 'filesIn' | 'documents' | 'traits' | 'installedBytes'>>;
 
 export async function updateGameData(id: string, patch: GameDataPatch): Promise<void> {
     const db = await dbOf(id);

@@ -14,13 +14,15 @@ declare module 'ten-converter' {
     }
 
     export interface PackagedFile extends GameFile {
-        /** A film converted when it is read: its packets put in another container, or encoded anew. */
+        /** A film converted when it is read: its marks set (square) or its packets put in another container (remux), or encoded anew (transcode). */
         converted?: { action: string };
         /** A level of this older TombEngine, converted when it is read, which may find it unplayable. */
         migratedFrom?: string;
     }
 
     export interface ConvertedGame {
+        /** Where the game is in the archive, '' for its top. */
+        root: string;
         /** The game's files as its engine wants them. Reading one converts it, which may throw UnplayableGameError. */
         files: PackagedFile[];
         /** What the converter changed, for the console. */
@@ -44,12 +46,23 @@ declare module 'ten-converter' {
         onStep?(label: string): void;
         /** How far a video being converted is, 0 to 1, before its file has been read. */
         onVideoProgress?(path: string, fraction: number): void;
+        /** Whether the browser shows a film, at this size. One it does not show is encoded anew; without this every H.264 film is taken to be shown. */
+        showsVideo?(film: Blob, width: number, height: number): Promise<boolean>;
     }
 
     export function convertGame(archive: GameFile[], hooks: ConvertHooks): Promise<ConvertedGame>;
 
+    /** What a film of this size takes at most once converted, told from its first bytes. */
+    export function sizeFromHead(head: Blob, size: number): Promise<number>;
+
     /** The converter's verdict that the game cannot play; the message says why, for the player. */
     export class UnplayableGameError extends Error {}
+}
+
+/** The part of it that runs in the page: it tries films, for which a worker has no element. */
+declare module 'ten-converter/shows' {
+    /** Whether the browser shows a picture of this film, at this size. One at a time. */
+    export function showsVideo(film: Blob, width: number, height: number): Promise<boolean>;
 }
 
 /** The part of it that says which games a new version makes better, without the converter itself. */

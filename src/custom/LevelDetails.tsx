@@ -219,6 +219,8 @@ export function LevelDetails({ summary: given, recordId, cloudEntryKey, onClose 
         if (level.reviews > 0) facts.push(['Reviews', level.reviews.toLocaleString()]);
         if (details !== undefined && details.walkthroughs > 0) facts.push(['Walkthroughs', details.walkthroughs.toLocaleString()]);
         if (level.file !== null) facts.push(['Archive', `${formatBytes(level.file.sizeBytes)}, version ${level.file.version}`]);
+        // Films are kept as they were sent or made smaller, so what a game takes differs from its archive.
+        if (level.file?.installedBytes !== undefined && record?.status !== 'ready') facts.push(['Once installed', `about ${formatBytes(level.file.installedBytes)}`]);
     }
     if (record !== undefined && record.status === 'ready') {
         facts.push(['In your library', `${formatBytes(record.sizeBytes)} · ${describeSource(record.source)}`]);

@@ -211,7 +211,7 @@ describe('reports of unplayable levels', () => {
 
     it('looks at each file of a TombEngine game once, without a report, and marks the game by what it finds', async () => {
         const looked: [string, number][] = [];
-        let answer: CheckVerdict = { verdict: 'playable', needs: { online: true, largestLevel: 2 ** 30 } };
+        let answer: CheckVerdict = { verdict: 'playable', needs: { online: true, largestLevel: 2 ** 30, installedBytes: 3 * 2 ** 30 } };
         const looking = (version: string) => {
             const { checker, checked } = fakeChecker(version, () => ({ verdict: 'playable' }));
             checker.look = async (address, size) => {
@@ -234,6 +234,7 @@ describe('reports of unplayable levels', () => {
         expect(await game(app)).not.toHaveProperty('held');
         await vi.waitFor(async () => expect(await game(app)).toMatchObject({ held: { card: 'Too big for phones', on: 'phone', fileId: 11 }, note: { card: 'Online play not available' } }));
         expect(await game(app)).not.toHaveProperty('unplayable');
+        expect((await game(app)).file).toMatchObject({ id: 11, sizeBytes: 20, installedBytes: 3 * 2 ** 30 });
         // The levels of TRX are not looked at, and nothing was downloaded.
         expect(looked).toEqual([[`${SITE}/api/level_files/11/download/`, 20]]);
         expect(downloads).toEqual([]);

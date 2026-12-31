@@ -83,6 +83,8 @@ export interface TenGameData extends GameDataCommon {
     engineKind: 'ten';
     engine?: undefined;
     layout: 'ten';
+    /** While it is brought in: what its files will take at most, where the server told. Then sizeBytes is what they take. */
+    installedBytes?: number;
     /**
      * What its files are kept under (GameDataFile.gamedataId). A new
      * conversion is written beside the one that plays and takes its place
