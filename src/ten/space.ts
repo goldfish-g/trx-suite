@@ -14,9 +14,12 @@ export class SpaceError extends Error {
     }
 }
 
-/** What installing a game takes at most, by the size of its archive. */
-export function spaceToInstall(archiveBytes: number): number {
-    return archiveBytes * 2;
+/** Games unpack to at most a third more than their archive (90 of them measured). */
+const UNPACKING = 1.35;
+
+/** What installing a game takes at most: its archive, and its files, whose size the server tells for most. */
+export function spaceToInstall(archiveBytes: number, installedBytes = Math.round(archiveBytes * UNPACKING)): number {
+    return archiveBytes + installedBytes;
 }
 
 /** What the browser says it still grants this app, or null when it does not say. */

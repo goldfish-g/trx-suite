@@ -83,6 +83,8 @@ export interface NewTenGame {
     mod: string;
     source: GameDataSource;
     sizeBytes?: number;
+    /** What it takes once installed, where the server tells (CustomLevelFile). */
+    installedBytes?: number;
 }
 
 /** What to import from: files at hand, or the source's address. */
@@ -208,7 +210,7 @@ async function bringInTen(record: TenGameData, input: ImportInput, signal: Abort
     const { id, filesIn } = record;
     let archive: Blob | ArchiveEntry[];
     if (input.kind === 'download') {
-        await ensureSpace(spaceToInstall(record.sizeBytes) - (await receivedSoFar(resumeKey(id))));
+        await ensureSpace(spaceToInstall(record.sizeBytes, record.installedBytes) - (await receivedSoFar(resumeKey(id))));
         archive = await fetchArchive(record, signal, true);
     } else {
         archive = input.kind === 'archive' ? input.blob : input.entries;
@@ -224,6 +226,7 @@ async function bringInTen(record: TenGameData, input: ImportInput, signal: Abort
         status: 'ready',
         error: undefined,
         sizeBytes,
+        installedBytes: undefined,
         fileCount,
         filesIn: place,
         documents,
@@ -384,7 +387,7 @@ function start(record: GameDataRecord, input: ImportInput): void {
 
 /** Adds a TombEngine game to the library and starts bringing it in, if the browser has the space it takes. */
 export async function importTenGame(meta: NewTenGame, input: ImportInput): Promise<GameDataRecord> {
-    if (input.kind === 'download') await ensureSpace(spaceToInstall(meta.sizeBytes ?? 0));
+    if (input.kind === 'download') await ensureSpace(spaceToInstall(meta.sizeBytes ?? 0, meta.installedBytes));
     const record: TenGameData = {
         id: newTenId(),
         engineKind: 'ten',
@@ -394,6 +397,7 @@ export async function importTenGame(meta: NewTenGame, input: ImportInput): Promi
         source: meta.source,
         status: 'importing',
         sizeBytes: meta.sizeBytes ?? 0,
+        installedBytes: meta.installedBytes,
         fileCount: 0,
         createdAt: new Date().toISOString(),
     };
@@ -440,7 +444,7 @@ export async function retryImport(id: string): Promise<void> {
  * files stay until the new ones are ready to take their place, and if the
  * download or the conversion fails, they are kept.
  */
-export async function redownloadGameData(id: string, next?: { source: GameDataSource; sizeBytes: number }): Promise<void> {
+export async function redownloadGameData(id: string, next?: { source: GameDataSource; sizeBytes: number; installedBytes?: number }): Promise<void> {
     if (running.has(id)) return;
     const record = await getGameData(id);
     if (record === undefined || record.source.kind === 'upload' || record.status === 'importing') return;
@@ -451,6 +455,7 @@ export async function redownloadGameData(id: string, next?: { source: GameDataSo
         source: next?.source ?? record.source,
         // The size of the archive, which the record no longer knows once unpacked.
         sizeBytes: next?.sizeBytes ?? 0,
+        ...(record.engineKind === 'ten' ? { installedBytes: next?.installedBytes } : {}),
         // A failed record has no files to go back to.
         replacing: record.status === 'ready' ? { source: record.source, sizeBytes: record.sizeBytes } : undefined,
     };

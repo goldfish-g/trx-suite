@@ -55,8 +55,9 @@ function choose(kind: EngineKind, level: CustomLevelSummary | CustomLevelDetails
     const listed = cloudLevelFor(kind, level.id);
     const source = listed?.source.kind === 'trcustoms' ? listed.source : null;
     if (source !== null) {
-        const sizeBytes = level.file?.id === source.fileId ? level.file.sizeBytes : (source.sizeBytes ?? 0);
-        return { listed, file: { id: source.fileId, version: source.version, sizeBytes, url: trcustomsFileUrl(source.fileId) } };
+        const known = level.file?.id === source.fileId ? level.file : undefined;
+        const sizeBytes = known?.sizeBytes ?? source.sizeBytes ?? 0;
+        return { listed, file: { id: source.fileId, version: source.version, sizeBytes, installedBytes: known?.installedBytes, url: trcustomsFileUrl(source.fileId) } };
     }
     if (level.file === null) throw new Error('TRCustoms has no archive for this level.');
     return { listed, file: level.file };
@@ -97,6 +98,7 @@ async function installTenGame(level: CustomLevelSummary | CustomLevelDetails): P
             mod: listed?.mod ?? trcustomsMod(level),
             source: { kind: 'trcustoms', levelId: level.id, fileId: file.id, version: file.version, url: file.url },
             sizeBytes: file.sizeBytes,
+            installedBytes: file.installedBytes,
         },
         { kind: 'download' },
     );
@@ -165,6 +167,7 @@ export async function redownloadCustomLevel(record: GameDataRecord, file?: Custo
     await redownloadGameData(record.id, {
         source: next === null ? source : { kind: 'trcustoms', levelId: source.levelId, fileId: next.id, version: next.version, url: next.url },
         sizeBytes: next?.sizeBytes ?? 0,
+        installedBytes: next?.installedBytes,
     });
     const level = details ?? (await fetchLevelDetails(source.levelId).catch(() => null));
     if (level !== null) void keepLevelInfo(record.id, level).catch(() => {});

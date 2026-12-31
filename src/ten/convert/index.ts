@@ -1,6 +1,7 @@
 // Turns a TombEngine game's archive into files the engine plays, kept in the
 // library as they are made, in a worker of its own (ten-worker.ts).
 
+import { showsVideo } from 'ten-converter/shows';
 import { UnplayableError } from '../../custom/convert';
 import type { ArchiveEntry } from '../../lib/archive';
 import { ArchiveError, DamagedArchiveError } from '../../lib/archive';
@@ -56,6 +57,11 @@ export async function convertTenGame(archive: Blob | readonly ArchiveEntry[], { 
                         break;
                     case 'next':
                         whenNoGame(signal).then(() => send({ kind: 'go' }), reject);
+                        break;
+                    case 'try':
+                        whenNoGame(signal)
+                            .then(() => showsVideo(data.film, data.width, data.height))
+                            .then((shown) => send({ kind: 'tried', shown }), reject);
                         break;
                     case 'done':
                         if (data.notes.length > 0) console.info(`[convert] ${place}:\n${data.notes.join('\n')}`);
