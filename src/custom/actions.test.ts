@@ -26,9 +26,10 @@ it('removes a level with its saves', async () => {
     expect(removeGameData).toHaveBeenCalledWith('level');
 });
 
-it('keeps the saves the cloud has not got, when the player was told it keeps them', async () => {
+it('keeps the saves the cloud has not got until it has them, when the player was told it keeps them', async () => {
     await removeCustomLevel(level, true);
     expect(vi.mocked(deleteProfile).mock.calls).toEqual([['synced']]);
+    expect(vi.mocked(updateProfile).mock.calls).toEqual([['offline', { leaving: true }]]);
     expect(removeGameData).toHaveBeenCalledWith('level');
 });
 

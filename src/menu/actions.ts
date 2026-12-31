@@ -11,14 +11,14 @@ import type { GameDataRecord } from '../gamedata/types';
 import { ENGINE_NAMES } from '../games/catalog';
 import { detectGame, type Detection } from '../games/detect';
 import { ArchiveError, readArchive, readFolder, type ArchiveEntry } from '../lib/archive';
-import { isNoRoom, STORAGE_FULL } from '../lib/noRoom';
+import { didNotFit, STORAGE_FULL } from '../lib/noRoom';
 import { openGame } from '../play/pages';
 import { createProfile, listProfiles } from '../profiles/store';
 import type { ProfileRecord } from '../profiles/types';
 
 export function describeError(error: unknown): string {
     if (error instanceof ArchiveError || error instanceof LayoutError) return error.message;
-    if (isNoRoom(error)) return STORAGE_FULL;
+    if (didNotFit(error)) return STORAGE_FULL;
     return error instanceof Error ? error.message : String(error);
 }
 

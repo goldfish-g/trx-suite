@@ -6,7 +6,8 @@
 // come into the game next time it starts.
 
 import { CLOUD_SAVE_PATH } from '../../shared/cloud.ts';
-import { isNoRoom, noteStorageHurt, storageMended } from '../lib/mend';
+import { noteStorageHurt, storageMended } from '../lib/mend';
+import { saysNoRoom } from '../lib/noRoom';
 
 const DB_VERSION = 21;
 const STORE = 'FILE_DATA';
@@ -61,7 +62,7 @@ function done(tx: IDBTransaction): Promise<void> {
 
 /** Whether a change was refused because the device, or what this site may use of it, is full. */
 export function isStorageFull(error: unknown): boolean {
-    return error instanceof RefusedError || isNoRoom(error);
+    return error instanceof RefusedError || saysNoRoom(error);
 }
 
 /** Opens a storage as IDBFS does, making it as IDBFS would when it is new. */

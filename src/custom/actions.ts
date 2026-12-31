@@ -302,14 +302,14 @@ export async function playCustomLevel(record: GameDataRecord): Promise<void> {
  * Removes a custom level from this device with its saves here. Another copy
  * of the level takes over the profiles and their saves. With inCloud,
  * the player was told that the cloud keeps them: a profile with saves the
- * cloud has not got, played offline, stays. The next sync sends them, and
- * the profile shows again with the level.
+ * cloud has not got, played offline, stays until the next sync sent them.
  */
 export async function removeCustomLevel(record: GameDataRecord, inCloud = false): Promise<void> {
     const other = otherCopy(await listGameData(), record);
     for (const profile of await profilesOfLevel(record)) {
         if (other !== undefined) await updateProfile(profile.id, { gamedataId: other.id });
         else if (!inCloud || (await areSavesInCloud(profile))) await deleteProfile(profile.id);
+        else await updateProfile(profile.id, { leaving: true });
     }
     await removeGameData(record.id);
 }

@@ -46,6 +46,13 @@ it('gives the profiles of a game that was removed to the same game, beside those
     expect(heard).toHaveBeenCalledTimes(2);
 });
 
+it('has a profile stay that was to go with its level, once the level is back', async () => {
+    keep(profile('old', 'removed', { leaving: true }));
+    library.gamedata = [{ id: 'again', mod: 'tr2-gm', status: 'ready' }];
+    await reuniteProfiles();
+    expect(library.profiles.get('old')).toEqual(profile('old', 'again'));
+});
+
 it('knows an official game by its mod on profiles from before the cloud, and names it from then on', async () => {
     keep(profile('old', 'removed', { title: undefined }));
     library.gamedata = [{ id: 'again', mod: 'tr2-gm', status: 'ready' }];

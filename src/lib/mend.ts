@@ -15,6 +15,7 @@
 // app, which cannot be opened to remove a game before.
 
 import { create } from 'zustand';
+import { saysNoRoom } from './noRoom';
 import { giveUpReserve, lookForRoom } from './reserve';
 
 /** Set from the failure until the journal is replaced; every page of the app goes by it. */
@@ -53,11 +54,6 @@ export const useStorageFull = create<{ full: boolean; restart: boolean }>(() => 
 /** Stands in for the mark where the page may not keep one, and in a worker, which has no localStorage. */
 let hurtHere = false;
 let mending: Promise<void> | null = null;
-
-/** Whether a change was refused because the device, or what this site may use of it, is full. */
-export function isNoRoom(error: unknown): boolean {
-    return error instanceof DOMException && (error.name === 'QuotaExceededError' || error.message.includes('NO_SPACE'));
-}
 
 /** The browser closed the databases, or could not open one: more than a plain refusal. Never throws. */
 export function noteStorageHurt(): void {
@@ -110,7 +106,7 @@ export async function storageMendedAtLast(): Promise<void> {
     for (let wait = LOOK_AGAIN_MS; ; wait = Math.min(2 * wait, LOOK_AGAIN_MAX_MS)) {
         const error = await storageMended().then(() => null, (reason: unknown) => reason);
         // A worker's page hears of it instead.
-        const full = isNoRoom(error) && typeof document !== 'undefined';
+        const full = saysNoRoom(error) && typeof document !== 'undefined';
         const restart = full && error instanceof DeviceFullError && error.untilRestart;
         const shown = useStorageFull.getState();
         if (shown.full !== full || shown.restart !== restart) useStorageFull.setState({ full, restart });

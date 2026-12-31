@@ -440,6 +440,22 @@ async function syncEverySaves(index: CloudIndex, account: string): Promise<unkno
     return trouble;
 }
 
+/**
+ * Deletes the profiles a removed custom level left behind for saves the cloud
+ * did not have yet (custom/actions.ts removeCustomLevel), once it has them.
+ */
+export async function forgetLeaving(index: CloudIndex, account: string): Promise<void> {
+    const here = new Set((await listGameData()).map((record) => record.id));
+    const remote = new Map(index.profiles.map((profile) => [profile.id, profile]));
+    for (const { id } of await listProfiles()) {
+        // As it is by now: the level may be back, and the profile with it.
+        const profile = await getProfile(id);
+        if (profile?.leaving !== true || profile.cloud?.account !== account || here.has(profile.gamedataId)) continue;
+        const there = remote.get(id);
+        if (there !== undefined && (await hasEverySave(profile, async (mod) => there.saves[mod]?.files))) await deleteProfile(id);
+    }
+}
+
 // ----------------------------------------------------------- settings
 
 /**
@@ -505,17 +521,25 @@ export async function deleteProfileEverywhere(profile: ProfileRecord): Promise<v
     writeJson(DELETIONS_KEY, [...pendingDeletions(), { account, profileId: profile.id }]);
 }
 
+/** Whether every save a profile keeps on this device is among the cloud's files for its mod. */
+async function hasEverySave(profile: ProfileRecord, cloudFiles: (mod: string) => Promise<Record<string, CloudFile> | undefined>): Promise<boolean> {
+    for (const mod of profile.storageMods) {
+        const there = await cloudFiles(mod);
+        for (const { path, bytes } of await readSaveFiles(profileStoragePath(profile.id, mod))) {
+            if (there?.[path]?.hash !== (await sha256Hex(bytes))) return false;
+        }
+    }
+    return true;
+}
+
 /** Whether the cloud has every save a profile keeps on this device, by what the two last agreed on. */
 export async function areSavesInCloud(profile: ProfileRecord): Promise<boolean> {
     const account = profile.cloud?.account;
     if (account === undefined) return false;
-    for (const mod of profile.storageMods) {
+    return hasEverySave(profile, async (mod) => {
         const base = await getBase(profile.id, mod);
-        for (const { path, bytes } of await readSaveFiles(profileStoragePath(profile.id, mod))) {
-            if (base?.account !== account || base.missing?.[path] !== undefined || base.files[path]?.hash !== (await sha256Hex(bytes))) return false;
-        }
-    }
-    return true;
+        return base?.account === account ? { ...base.files, ...base.missing } : undefined;
+    });
 }
 
 /**
@@ -556,7 +580,9 @@ async function runSync(): Promise<void> {
         if (sentProfiles || sentLevels || sentSettings) index = await fetchCloudIndex();
         await bringProfiles(index, owner);
         const trouble = await syncEverySaves(index, owner);
-        synced(await fetchCloudIndex());
+        index = await fetchCloudIndex();
+        await forgetLeaving(index, owner);
+        synced(index);
         if (trouble !== undefined) useCloud.setState({ status: 'error', error: describeCloudError(trouble) });
     } catch (error) {
         if (error instanceof CloudError && error.status === 401) {

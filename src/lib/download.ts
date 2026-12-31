@@ -7,7 +7,7 @@
 // short carries on where it stopped next time.
 
 import { getDb } from './db';
-import { isNoRoom } from './noRoom';
+import { didNotFit } from './noRoom';
 
 const PART_BYTES = 8 * 1024 * 1024;
 const MAX_WAIT_MS = 15_000;
@@ -183,7 +183,7 @@ export async function download(url: string, options: DownloadOptions = {}): Prom
                 tx.done,
             ]);
         } catch (error) {
-            if (options.needsRoom === true || !isNoRoom(error)) throw error;
+            if (options.needsRoom === true || !didNotFit(error)) throw error;
             // The rest stays in memory, and only what is kept so far spares the next download anything.
             keeping = false;
             console.warn(`[download] no room to keep what arrives of ${url}:`, error);
@@ -264,7 +264,7 @@ export async function download(url: string, options: DownloadOptions = {}): Prom
             break;
         } catch (error) {
             signal?.throwIfAborted();
-            if (error instanceof FatalDownloadError || (options.needsRoom === true && isNoRoom(error))) throw error;
+            if (error instanceof FatalDownloadError || (options.needsRoom === true && didNotFit(error))) throw error;
             if (total !== null && received > total) await startOver();
             failures = received > before ? 1 : failures + 1;
             if (failures > MAX_FAILURES) {
