@@ -24,6 +24,7 @@ players rely on.
 
 - Tomb Raider I, II and III keep their speed on a device that shows fewer than 60
   pictures a second. With the game's setting of 60 they ran in slow motion there.
+- After a stay in another app the game goes on at once from where you left it.
 - The sound hardly breaks up any more when a picture takes long. It is also heard sooner
   after a key, most of all in Firefox, where it came almost half a second late.
 - With a slow graphics chip the game answers your keys at once instead of seconds later.
