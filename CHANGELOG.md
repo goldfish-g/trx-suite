@@ -11,6 +11,8 @@ players rely on.
   pictures a second. With the game's setting of 60 they ran in slow motion there.
 - After a stay in another app the game goes on where you left it. It used to play the
   minutes you were away in one go, and Lara could be dead when you came back.
+- The sound hardly breaks up any more when a picture takes long. It is also heard sooner
+  after a key, most of all in Firefox, where it came almost half a second late.
 - With a slow graphics chip the game answers your keys at once instead of seconds later.
   Where it is still too slow to play, its picture gets coarser.
 - The menu remembers what your device can draw, so it runs smoothly from the start.
