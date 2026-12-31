@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ensureSpace } from './space';
+import { ensureSpace, spaceToInstall } from './space';
 
 /** A browser that says this much is left, and lets this much be stored. */
 function browser({ says, grants }: { says?: number; grants?: number }): number[] {
@@ -22,6 +22,11 @@ function browser({ says, grants }: { says?: number; grants?: number }): number[]
 afterEach(() => vi.unstubAllGlobals());
 
 describe('the space a game takes', () => {
+    it('is that of its archive and its files, which are more where nobody has counted them', () => {
+        expect(spaceToInstall(900e6, 600e6)).toBe(1500e6);
+        expect(spaceToInstall(100e6)).toBe(235e6);
+    });
+
     it('is enough when the browser says so and holds to it', async () => {
         const asked = browser({ says: 4e9, grants: 4e9 });
         await ensureSpace(2e9);

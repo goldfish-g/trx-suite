@@ -13,6 +13,8 @@ export interface TenConversion {
     store(path: string, blob: Blob): Promise<void>;
     /** Waits until the next file may be converted: not while a game plays. */
     turn(): Promise<void>;
+    /** Whether the browser shows a film of the game's as it was sent; one it does not show is encoded anew. */
+    showsVideo(film: Blob, width: number, height: number): Promise<boolean>;
     onProgress(progress: TenProgress): void;
 }
 
@@ -26,11 +28,12 @@ const ENCODING_WORK = 10;
 
 const workOf = ({ size, converted }: PackagedFile) => (converted?.action === 'transcode' ? size * ENCODING_WORK : size);
 
-export async function convertInto({ archive, convertGame, store, turn, onProgress }: TenConversion): Promise<TenPackage> {
+export async function convertInto({ archive, convertGame, store, turn, showsVideo, onProgress }: TenConversion): Promise<TenPackage> {
     let done = 0;
     let total = 0;
     const work = new Map<string, number>();
     const { files, notes, documents, traits } = await convertGame(archive, {
+        showsVideo,
         onVideoProgress: (path, fraction) => onProgress({ done: done + (work.get(path) ?? 0) * Math.min(1, fraction), total }),
     });
     for (const file of files) {

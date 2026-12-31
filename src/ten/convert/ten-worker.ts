@@ -17,6 +17,14 @@ const turn = () =>
         reply({ kind: 'next' });
     });
 
+/** A worker has no <video>, so the page tries the films. */
+let tried: ((shown: boolean) => void) | null = null;
+const showsVideo = (film: Blob, width: number, height: number) =>
+    new Promise<boolean>((resolve) => {
+        tried = resolve;
+        reply({ kind: 'try', film, width, height });
+    });
+
 function whyOf(error: unknown): TenFailure {
     if (error instanceof UnplayableGameError) return 'unplayable';
     if (error instanceof DamagedArchiveError) return 'damaged';
@@ -30,6 +38,10 @@ self.onmessage = async ({ data }: MessageEvent<TenRequest>) => {
         go?.();
         return;
     }
+    if (data.kind === 'tried') {
+        tried?.(data.shown);
+        return;
+    }
     const { archive, place } = data;
     try {
         const files =
@@ -39,6 +51,7 @@ self.onmessage = async ({ data }: MessageEvent<TenRequest>) => {
             convertGame,
             store: (path, blob) => putGameDataFile({ gamedataId: place, path, blob }),
             turn,
+            showsVideo,
             onProgress: (progress) => reply({ kind: 'progress', ...progress }),
         });
         reply({ kind: 'done', ...made });
