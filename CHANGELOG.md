@@ -19,7 +19,19 @@ players rely on.
   is not available, or why they are not offered.
 - The start page thanks the Tomb Engine Team, and its Source button leads to the engine
   and the converter for these games.
+
+## 1.2.3 (2026-12-31)
+
+- Tomb Raider I, II and III keep their speed on a device that shows fewer than 60
+  pictures a second. With the game's setting of 60 they ran in slow motion there.
+- After a stay in another app the game goes on where you left it. It used to play the
+  minutes you were away in one go, and Lara could be dead when you came back.
+- With a slow graphics chip the game answers your keys at once instead of seconds later.
+  Where it is still too slow to play, its picture gets coarser.
+- The menu remembers what your device can draw, so it runs smoothly from the start.
 - Safari no longer downloads the engine again during every game, 33 MB each time.
+- On a Mac, a key pressed together with Cmd no longer stays pressed in the game, and
+  neither does Caps Lock.
 
 ## 1.2.2 (2026-12-30)
 
