@@ -16,7 +16,9 @@ import { createAdapters } from './adapters';
 import { baseModOf, borrowedFiles, GameFiles, hideOtherGames, type StagedGame } from './files';
 import type { SaveNews } from './keeping';
 import { loadEngine } from './load';
+import { paceEngine } from './pace';
 import { prepareStartSettings } from './settings';
+import { fitPicture, playerSetSize, type PictureSize } from './size';
 import { EngineStoppedError } from './stopped';
 import type { TrxEngine } from './types';
 import { followViewport } from './viewport';
@@ -138,6 +140,9 @@ export async function runSession(options: SessionOptions): Promise<number> {
     const label = playedLabel(own, mod);
     const lara = createLaraTracker((counts) => report({ type: 'lara', game: label.game, ...counts }));
     let stopClock = null as (() => void) | null;
+    /** The settings file of the game that plays, and how large it is drawn. */
+    let settingsPath = '';
+    let size = null as PictureSize | null;
     // Whether the player started the game, past which the engine ending is the player leaving.
     let gamePassed = false;
     const lines: string[] = [];
@@ -204,6 +209,7 @@ export async function runSession(options: SessionOptions): Promise<number> {
         },
         storageRead: (path) => {
             if (engine === null) return;
+            settingsPath = `${path}/cfg/TR${engineNumber}X.json5`;
             const storageMod = path.slice(path.lastIndexOf('/') + 1);
             const mods = new Set([storageMod, mod, own.mod, baseModOf(own)]);
             try {
@@ -220,6 +226,8 @@ export async function runSession(options: SessionOptions): Promise<number> {
                 // The game plays with the settings it had.
                 console.error("[settings] the game's starting settings were not set:", error);
             }
+            const { fs } = engine;
+            size ??= fitPicture(engine, () => playerSetSize(fs, settingsPath));
         },
         onFlushed: () => {
             if (pushTimer !== null) clearTimeout(pushTimer);
@@ -255,6 +263,7 @@ export async function runSession(options: SessionOptions): Promise<number> {
         if (document.visibilityState === 'hidden') void saveAndPush();
     };
     const unfollow = followViewport(started);
+    const unpace = paceEngine(canvas, (waiting) => size?.shown(waiting));
     document.addEventListener('visibilitychange', onHide);
     try {
         // Every game is there for the engine to offer, but only the one
@@ -274,6 +283,8 @@ export async function runSession(options: SessionOptions): Promise<number> {
         return code;
     } finally {
         unfollow();
+        unpace();
+        size?.stop();
         document.removeEventListener('visibilitychange', onHide);
         stopClock?.();
         const flushed = flushNow();
