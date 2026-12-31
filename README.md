@@ -160,7 +160,9 @@ It also plays the games TRCustoms has for
   `ten-converter` submodule), Browse and the Library have a TEN tab.
   A game's archive downloads to the disk and a worker of its own
   (`src/ten/convert/`) turns it into files for the browser, one at a time, for
-  some reach two gigabytes. They are kept in a database of their own,
+  some reach two gigabytes. Films stay as their author sent them. The page tries each
+  one for the worker, and only what the browser does not show is converted. The files are
+  kept in a database of their own,
   `trx-suite-ten`, so an earlier version of the app never meets them.
   They play in the same frame and with the same screens as TRX's, on the newest
   build of TombEngine the server offers (`src/ten/`). The engine gets the

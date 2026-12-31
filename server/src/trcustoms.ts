@@ -247,13 +247,15 @@ export function registerTrcustomsRoutes(
      */
     const marked = <T extends CustomLevelSummary>(level: T, list: HeldBackList): T => {
         if (heldBack(list, level.id)?.on !== 'all') unplayable?.seen(level);
-        const told = markedByNeeds(list, level, unplayable?.needsOf(level.id, level.file?.id));
+        const needs = unplayable?.needsOf(level.id, level.file?.id);
+        const told = markedByNeeds(list, level, needs);
         const verdict = unplayable?.reasonFor(level.id, level.file?.id);
         const held = heldBack(list, level.id) ?? (verdict === undefined ? undefined : heldByVerdict(list, level.file!.id, verdict)) ?? told.held;
         const note = noteOn(list, level.id) ?? told.note;
         const refused = verdict ?? (held?.on === 'all' ? held.page : undefined);
         return {
             ...level,
+            ...(level.file === null || needs?.installedBytes === undefined ? {} : { file: { ...level.file, installedBytes: needs.installedBytes } }),
             ...(refused === undefined ? {} : { unplayable: refused }),
             ...(held === undefined ? {} : { held }),
             ...(note === undefined ? {} : { note }),

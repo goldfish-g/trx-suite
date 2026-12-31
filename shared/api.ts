@@ -149,6 +149,8 @@ export interface CustomLevelFile {
     id: number;
     version: number;
     sizeBytes: number;
+    /** What a game made with TombEngine takes at most once installed, where the server has looked at it. */
+    installedBytes?: number;
     /** Where to download it through this server; answers Range requests. */
     url: string;
 }

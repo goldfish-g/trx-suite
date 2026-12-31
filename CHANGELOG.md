@@ -11,6 +11,8 @@ players rely on.
   tablets and phones. Browse and the Library have a new tab for them, TEN.
 - They download from TRCustoms like the other custom levels and are made ready on your
   device. Some are large: a download of two gigabytes is possible, and takes that much room.
+  The game's page tells how much it takes once installed.
+- Films keep the size and quality their author sent, up to 1080p.
 - Play them with a keyboard, a gamepad or the touch controls. Saves go to your cloud when
   you are signed in, and films and music play as on a PC.
 - The picture gets a little coarser when a device can't keep up, and sharp again after.

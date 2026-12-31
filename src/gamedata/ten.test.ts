@@ -68,9 +68,9 @@ afterEach(() => {
     vi.restoreAllMocks();
 });
 
-const install = async () => {
+const install = async (installedBytes?: number) => {
     const { importTenGame } = await import('./imports');
-    return importTenGame(META, { kind: 'download' });
+    return importTenGame({ ...META, installedBytes }, { kind: 'download' });
 };
 
 describe('installing a TombEngine game', () => {
@@ -90,10 +90,16 @@ describe('installing a TombEngine game', () => {
     });
 
     it('does not start without the space it takes', async () => {
-        free = ARCHIVE.length * 2 - 1;
-        await expect(install()).rejects.toThrow(/^Not enough space: it needs 42 B, and this browser has 41 B left\.$/);
+        free = 48;
+        await expect(install()).rejects.toThrow(/^Not enough space: it needs 49 B, and this browser has 48 B left\.$/);
+        // Where the server told what it takes once installed, that counts beside the archive.
+        await expect(install(30)).rejects.toThrow(/^Not enough space: it needs 51 B, and this browser has 48 B left\.$/);
         expect(record()).toBeUndefined();
         expect(requests).toEqual([]);
+        await install(27);
+        await settled();
+        expect(record()).toMatchObject({ status: 'ready', sizeBytes: 2, installedBytes: undefined });
+        ten.stores.gamedata!.clear();
         // A browser that does not say how much it grants is given the chance.
         vi.stubGlobal('navigator', { onLine: true, storage: {} });
         await install();
