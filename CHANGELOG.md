@@ -5,7 +5,7 @@ where `1.0.0` shows as `1.0`. A patch (1.0.1) fixes something, a minor
 version (1.1) adds something, and a major version (2.0) changes something
 players rely on.
 
-## 1.2.3 (2026-12-31)
+## 1.2.3 (2027-01-01)
 
 - Tomb Raider I, II and III keep their speed on a device that shows fewer than 60
   pictures a second. With the game's setting of 60 they ran in slow motion there.
@@ -17,6 +17,7 @@ players rely on.
 - The menu remembers what your device can draw, so it runs smoothly from the start.
 - The flight behind the menu runs more smoothly while a game downloads.
 - Safari no longer downloads the engine again during every game, 33 MB each time.
+- Firefox gives back the memory of a game you leave with the back button. So does Safari.
 - On a Mac, a key pressed together with Cmd no longer stays pressed in the game, and
   neither does Caps Lock.
 
