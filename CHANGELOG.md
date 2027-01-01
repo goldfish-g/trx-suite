@@ -26,7 +26,7 @@ players rely on.
 - The start page thanks the Tomb Engine Team, and its Source button leads to the engine
   and the converter for these games.
 
-## 1.2.3 (2026-12-31)
+## 1.2.3 (2027-01-01)
 
 - Tomb Raider I, II and III keep their speed on a device that shows fewer than 60
   pictures a second. With the game's setting of 60 they ran in slow motion there.
@@ -38,6 +38,7 @@ players rely on.
 - The menu remembers what your device can draw, so it runs smoothly from the start.
 - The flight behind the menu runs more smoothly while a game downloads.
 - Safari no longer downloads the engine again during every game, 33 MB each time.
+- Firefox gives back the memory of a game you leave with the back button. So does Safari.
 - On a Mac, a key pressed together with Cmd no longer stays pressed in the game, and
   neither does Caps Lock.
 
