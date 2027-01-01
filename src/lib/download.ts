@@ -8,6 +8,7 @@
 
 import { dbOf } from './db';
 import { isNoRoom } from './noRoom';
+import { paced } from './paced';
 
 const PART_BYTES = 8 * 1024 * 1024;
 const MAX_WAIT_MS = 15_000;
@@ -163,6 +164,7 @@ export async function download(url: string, options: DownloadOptions = {}): Prom
     let pending: Uint8Array[] = [];
     let pendingBytes = 0;
     let keeping = resumeKey !== undefined;
+    const progress = paced<DownloadProgress>((now) => onProgress?.(now));
 
     if (resumeKey !== undefined) {
         const kept = await loadPartial(resumeKey, url);
@@ -252,7 +254,7 @@ export async function download(url: string, options: DownloadOptions = {}): Prom
                 pending.push(value);
                 pendingBytes += value.byteLength;
                 received += value.byteLength;
-                onProgress?.({ received, total });
+                progress.report({ received, total });
                 if (pendingBytes >= PART_BYTES) await keepPending();
             }
             if (total !== null && received !== total) {
@@ -262,11 +264,16 @@ export async function download(url: string, options: DownloadOptions = {}): Prom
             clearTimeout(stall);
             signal?.removeEventListener('abort', abort);
             // Stopped for good, not cut off: what it kept is being discarded, and this would stay behind.
-            if (signal?.aborted !== true) await keepPending();
+            if (signal?.aborted === true) {
+                progress.drop();
+            } else {
+                progress.flush();
+                await keepPending();
+            }
         }
     };
 
-    onProgress?.({ received, total });
+    progress.report({ received, total });
     let failures = 0;
     for (;;) {
         signal?.throwIfAborted();

@@ -4,7 +4,19 @@
 
 import * as THREE from 'three';
 import { Lens, type Subject } from './Lens';
-import { LOWEST, Sharpness, SLOWEST_PACE } from './sharpness';
+import { LOWEST, Sharpness, SLOWEST_PACE, type Kept } from './sharpness';
+
+const KEPT = 'trx-suite:menu-picture';
+
+function kept(): Kept | undefined {
+    try {
+        const value = JSON.parse(localStorage.getItem(KEPT) ?? 'null') as Partial<Kept> | null;
+        if (typeof value?.lensFailed !== 'number' || typeof value.failedAt !== 'number') return undefined;
+        return { ratio: typeof value.ratio === 'number' ? value.ratio : null, lensFailed: value.lensFailed, failedAt: value.failedAt };
+    } catch {
+        return undefined;
+    }
+}
 
 export interface Viewport {
     width: number;
@@ -32,6 +44,8 @@ export class Stage {
     foreground: Layer | null = null;
     /** Off while a screen covers the menu and only the level should show through it. */
     showForeground = true;
+    /** While the next level is fetched and built, which takes time from drawing. */
+    loading = false;
     /** Called once per frame after drawing, e.g. to place labels over 3D items. */
     onFrame: ((viewport: Viewport) => void) | null = null;
 
@@ -47,6 +61,7 @@ export class Stage {
     private crawling = 0;
     /** Drawing a level that lives is too much for this device. */
     private weak = false;
+    private kept = '';
 
     constructor(canvas: HTMLCanvasElement) {
         this.canvas = canvas;
@@ -62,7 +77,7 @@ export class Stage {
         this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
         this.renderer.toneMappingExposure = 1.05;
         // A backdrop doesn't need every pixel of a phone's dense screen.
-        this.sharpness = new Sharpness(Math.min(window.devicePixelRatio, 1.5));
+        this.sharpness = new Sharpness(Math.min(window.devicePixelRatio, 1.5), kept());
         this.renderer.setPixelRatio(this.sharpness.ratio);
         this.observer = new ResizeObserver(() => this.resize());
         this.observer.observe(canvas);
@@ -84,10 +99,12 @@ export class Stage {
             const elapsed = (now - this.last) / 1000;
             const dt = Math.min(elapsed, 0.1);
             this.last = now;
+            if (this.loading) this.sharpness.loading();
             if (this.sharpness.frame(elapsed)) {
                 this.renderer.setPixelRatio(this.sharpness.ratio);
                 this.resize();
             }
+            this.keep();
             this.mind(elapsed);
             this.draw(dt);
         };
@@ -97,6 +114,18 @@ export class Stage {
     stop(): void {
         cancelAnimationFrame(this.frame);
         this.frame = 0;
+    }
+
+    /** Kept as it changes, not to begin the next time with what is too much. */
+    private keep(): void {
+        const now = JSON.stringify(this.sharpness.kept);
+        if (now === this.kept) return;
+        this.kept = now;
+        try {
+            localStorage.setItem(KEPT, now);
+        } catch {
+            // Found out again next time.
+        }
     }
 
     /**
@@ -147,6 +176,7 @@ export class Stage {
     setBackground(layer: Stage['background']): void {
         const old = this.background;
         this.background = layer;
+        this.sharpness.loading();
         if (this.weak) layer?.standStill();
         old?.dispose();
     }
