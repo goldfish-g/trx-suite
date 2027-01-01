@@ -15,6 +15,7 @@ players rely on.
 - With a slow graphics chip the game answers your keys at once instead of seconds later.
   Where it is still too slow to play, its picture gets coarser.
 - The menu remembers what your device can draw, so it runs smoothly from the start.
+- The flight behind the menu runs more smoothly while a game downloads.
 - Safari no longer downloads the engine again during every game, 33 MB each time.
 - On a Mac, a key pressed together with Cmd no longer stays pressed in the game, and
   neither does Caps Lock.
