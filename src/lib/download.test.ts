@@ -60,6 +60,28 @@ describe('download', () => {
         expect(fetch).toHaveBeenCalledTimes(2);
         expect(new Uint8Array(await blob.arrayBuffer())).toEqual(whole);
     });
+
+    it('reports the last byte, and what arrived before the connection was lost, without a wait', async () => {
+        const whole = bytes(1000);
+        // In many small pieces, which arrive at once. The first answer breaks off in the middle.
+        const pieces = (from: number, to: number) =>
+            new ReadableStream<Uint8Array>({
+                start(controller) {
+                    for (let at = from; at < to; at += 10) controller.enqueue(whole.slice(at, at + 10));
+                    controller.close();
+                },
+            });
+        vi.stubGlobal('fetch', async (_url: string, init?: RequestInit) =>
+            new Headers(init?.headers).get('Range') === null
+                ? new Response(pieces(0, 500), { headers: { 'Content-Length': '1000' } })
+                : new Response(pieces(500, 1000), { status: 206, headers: { 'Content-Range': 'bytes 500-999/1000' } }),
+        );
+        const seen: (number | string)[] = [];
+        await download('/games/tr1.zip', { onProgress: ({ received }) => seen.push(received), onRetry: () => seen.push('lost') });
+        expect(seen.slice(seen.indexOf('lost') - 1, seen.indexOf('lost') + 1)).toEqual([500, 'lost']);
+        expect(seen.at(-1)).toBe(1000);
+        expect(seen.length).toBeLessThan(10);
+    });
 });
 
 describe('a download on a device without room', () => {

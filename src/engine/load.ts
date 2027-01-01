@@ -4,6 +4,7 @@
 
 import { getDb } from '../lib/db';
 import { downloadStored, forgetStored, type DownloadProgress, type RetryNotice, type StoredDownload } from '../lib/download';
+import { paced } from '../lib/paced';
 import { cachedAddress, refillHttpCache } from './compiled';
 import { EnginePackage, packageFits } from './package';
 import type { CreateTrx } from './types';
@@ -48,6 +49,7 @@ const TYPES: Record<(typeof FILES)[number], string> = {
 
 export async function loadEngine(version: string, options: LoadEngineOptions = {}): Promise<LoadedEngine> {
     const received = new Map<string, DownloadProgress>();
+    const sum = paced<DownloadProgress>((now) => options.onProgress?.(now));
     const reportTotal = () => {
         let done = 0;
         let total: number | null = 0;
@@ -55,7 +57,7 @@ export async function loadEngine(version: string, options: LoadEngineOptions = {
             done += progress.received;
             total = total === null || progress.total === null ? null : total + progress.total;
         }
-        options.onProgress?.({ received: done, total: received.size === FILES.length ? total : null });
+        sum.report({ received: done, total: received.size === FILES.length ? total : null });
     };
 
     const fetchFile = (name: (typeof FILES)[number], build: string) =>
@@ -68,7 +70,7 @@ export async function loadEngine(version: string, options: LoadEngineOptions = {
                 reportTotal();
             },
             httpCache: name === 'TRX.wasm',
-        });
+        }).finally(() => (options.signal?.aborted === true ? sum.drop() : sum.flush()));
     // The list of builds also says whose TRX.data this one plays with.
     await loadEngineVersions().catch(() => []);
     const dataBuild = dataBuildOf(version);
