@@ -1,7 +1,7 @@
 {
   "name": "trx-suite",
   "private": true,
-  "version": "1.2.2",
+  "version": "1.2.3",
   "license": "GPL-3.0-only",
   "type": "module",
   "packageManager": "pnpm@10.12.1",
