@@ -16,6 +16,10 @@ players rely on.
 - Play them with a keyboard, a gamepad or the touch controls. Saves go to your cloud when
   you are signed in, and films and music play as on a PC.
 - The picture gets a little coarser when a device can't keep up, and sharp again after.
+- The picture fills the screen of any phone or tablet, and a game's pictures and texts are
+  fitted to it.
+- Old games look and play as in the TombEngine they were made for: their light, inventory
+  and titles, their pulleys, spikes, keys, blocks and flames.
 - The readme an author sent along opens from the game's page.
 - A few games say what to expect: that they are too big for phones, that their online play
   is not available, or why they are not offered.
