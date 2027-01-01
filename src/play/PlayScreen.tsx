@@ -12,6 +12,7 @@ import { GameText } from '../ui/GameText';
 import { ProgressBar } from '../ui/ProgressBar';
 import { Prompt, PromptBar } from '../ui/Prompt';
 import { useStorageFullNote } from '../ui/StorageFull';
+import { letFirefoxForgetGame } from './leftGames';
 import { onMac, releaseMacKeys } from './macKeys';
 import { gameHost, leaveGame, reloadOutdatedHost } from './pages';
 import { SAVE_NOTE_MS, SAVING_AFTER_MS, SaveNote } from './SaveNote';
@@ -117,6 +118,7 @@ export function PlayScreen() {
             if (reloadOutdatedHost()) return;
             const unsupported = checkBrowserSupport();
             if (unsupported !== null) return fail(unsupported);
+            letFirefoxForgetGame();
             const profile = profileId === undefined ? undefined : await getProfile(profileId);
             if (profile === undefined) return fail('This profile does not exist any more.');
             document.title = `${profile.name} · Tombs Nexus`;
