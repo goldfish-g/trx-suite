@@ -1,4 +1,4 @@
-import type { CustomLevelDetails } from '../../shared/api.ts';
+import type { CustomLevelDetails, CustomLevelFile } from '../../shared/api.ts';
 import type { EngineNumber } from '../games/catalog';
 
 /** Where a set of game data came from. */
@@ -80,6 +80,8 @@ export interface LevelInfoRecord {
     gamedataId: string;
     details: CustomLevelDetails;
     cover: Blob | null;
+    /** A newer file its author released since, as TRCustoms was last seen with (custom/update.ts). */
+    update?: CustomLevelFile;
 }
 
 /** One file of a set of game data, at the path the engine reads it from. */
