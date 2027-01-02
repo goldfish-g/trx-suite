@@ -19,6 +19,7 @@ import { ProgressBar } from '../ui/ProgressBar';
 import { Prompt } from '../ui/Prompt';
 import { installFromCloud, playCustomLevel, removeCustomLevel } from './actions';
 import { newConversionOffered } from './convert/offer';
+import { updateOf } from './update';
 import { otherCopy } from './copies';
 import { authorsLine, lengthLabel, ratingTone } from './labels';
 
@@ -152,7 +153,10 @@ export function InstalledCard({ record, info, progress, lastPlayed, inCloud = fa
                 {formatBytes(record.sizeBytes)}
                 {lastPlayed !== null ? ` · played ${formatWhen(lastPlayed)}` : ' · not played yet'}
                 {profiles > 1 ? ` · ${profiles} profiles` : ''}
-                {newConversionOffered(record) ? (
+                {/* Updating converts it anew, so the author's update says enough. */}
+                {updateOf(record, info?.update) !== null ? (
+                    <span className="level-card__fresh">Update</span>
+                ) : newConversionOffered(record) ? (
                     <span className="level-card__fresh">New conversion available</span>
                 ) : null}
             </span>

@@ -20,10 +20,9 @@ players rely on.
 - Firefox gives back the memory of a game you leave with the back button. So does Safari.
 - On a Mac, a key pressed together with Cmd no longer stays pressed in the game, and
   neither does Caps Lock.
-- A game whose author left the speed cheat on in its settings runs at normal speed. The
-  second version of Advent Calendar 2025 - A (Not So) Peaceful Christmas ran at double
-  speed. What you have installed is right from the next start on.
-- It snows as heavily in that game as in its author's own program.
+- A (Not So) Peaceful Christmas runs at normal speed, and it snows as the author meant it to.
+- Your library says "Update" on a level that has a newer version on TRCustoms, once you
+  have come across it in Browse or opened its details.
 
 ## 1.2.2 (2026-12-30)
 

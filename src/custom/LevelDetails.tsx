@@ -21,6 +21,7 @@ import { cloudLevelFor, deleteFromCloud, useCloud } from '../cloud/sync';
 import { cloudLevelOf, cloudSaversOf } from '../cloud/view';
 import { installFromCloud, installFromTrcustoms, playCustomLevel, redownloadCustomLevel, removeCustomLevel } from './actions';
 import { newConversionOffered } from './convert/offer';
+import { noteUpdates, updateOf } from './update';
 import { fetchLevelDetails } from './api';
 import { installedCopy, otherCopy, shownRecord } from './copies';
 import { Description } from './Description';
@@ -76,7 +77,10 @@ export function LevelDetails({ summary: given, recordId, cloudMod, onClose }: Pr
     useEffect(() => {
         if (levelId === null) return;
         const controller = new AbortController();
-        fetchLevelDetails(levelId, controller.signal).then(setFetched, (error: unknown) => {
+        fetchLevelDetails(levelId, controller.signal).then((details) => {
+            setFetched(details);
+            noteUpdates([details]);
+        }, (error: unknown) => {
             // What the library keeps is enough offline.
             if (!controller.signal.aborted && stored === undefined) setProblem(error instanceof Error ? error.message : String(error));
         });
@@ -211,7 +215,7 @@ export function LevelDetails({ summary: given, recordId, cloudMod, onClose }: Pr
         facts.push(['In your library', `${formatBytes(record.sizeBytes)} · ${describeSource(record.source)}`]);
     }
     const source = record?.source;
-    const newerFile = source?.kind === 'trcustoms' && level?.file != null && level.file.version > source.version ? level.file : null;
+    const newerFile = updateOf(record, level?.file, fetched === null ? stored?.update : null);
     const sameFile = source?.kind === 'trcustoms' && level?.file != null && level.file.id === source.fileId ? level.file : undefined;
     // The converter of this version may make something better of it.
     const stale = record !== undefined && newConversionOffered(record);
@@ -285,12 +289,7 @@ export function LevelDetails({ summary: given, recordId, cloudMod, onClose }: Pr
                     {record?.reimportError !== undefined ? (
                         <p className="notice notice--error">Downloading it again failed: {record.reimportError} The level you had stays as it was.</p>
                     ) : null}
-                    {newerFile !== null && record?.status === 'ready' && source?.kind === 'trcustoms' ? (
-                        <p className="notice">
-                            TRCustoms has version {newerFile.version} of it; you have version {source.version}. Updating keeps your saves, though a save
-                            in a level the author has changed since may not load.
-                        </p>
-                    ) : stale ? (
+                    {stale && newerFile === null ? (
                         <p className="notice">
                             It was converted by an older version of the converter. Download it again to convert it with the fixes made since; your saves
                             stay.
@@ -374,7 +373,7 @@ export function LevelDetails({ summary: given, recordId, cloudMod, onClose }: Pr
                             {canRedownload && record !== undefined ? (
                                 <Prompt
                                     action="menu"
-                                    label={newerFile !== null ? `Update to version ${newerFile.version}` : 'Re-download'}
+                                    label={newerFile !== null ? 'Update' : 'Re-download'}
                                     variant={newerFile !== null || stale ? undefined : 'quiet'}
                                     className={newerFile !== null || stale ? 'prompt--accent' : undefined}
                                     global
