@@ -252,6 +252,50 @@ describe('the settings a game came with', () => {
         }
     });
 
+    describe('no longer bring what the builder left on from testing (TRCustoms 3835)', () => {
+        const mark = `${STORAGE}/cfg/starting_settings.version`;
+        const kept = `${STORAGE}/cfg/starting_settings.taken.json5`;
+        const screen = GAME.replace('starting_settings', 'device_settings');
+        const text = (settings: object) => JSON.stringify(settings, null, 2);
+        const FAST = { fps: 30, turbo_speed: 1, text_scale: 1.4 };
+        const RIGHT = { fps: 30, turbo_speed: 0, text_scale: 1.4 };
+        const levels = { 'the level as it was': { [GAME]: text(FAST) }, 'a new conversion': { [GAME]: text(RIGHT), [screen]: text({ turbo_speed: 1 }) } };
+
+        for (const [name, level] of Object.entries(levels)) {
+            it(`to a new player: ${name}`, () => {
+                const fs = memoryFs({ ...level });
+                prepare(fs);
+                expect(played(fs)).toMatchObject(RIGHT);
+            });
+
+            // Whether the profile kept the text of what it took, or only its version as before 1.2.
+            for (const withText of [true, false]) {
+                it(`and take it back from a player who has it: ${name}, ${withText ? 'text kept' : 'only the version kept'}`, () => {
+                    const start = (cfg: Record<string, unknown>) => {
+                        const fs = memoryFs({ ...level, [mark]: settingsVersion(text(FAST)), ...(withText ? { [kept]: text(FAST) } : {}), [CFG]: text({ ...FAST, text_scale: 1, ...cfg }) });
+                        prepare(fs);
+                        return fs;
+                    };
+                    const fs = start({});
+                    // The size of the text is the player's.
+                    expect(played(fs)).toMatchObject({ ...RIGHT, text_scale: 1 });
+
+                    // Who turns it on afterwards keeps it, and so does who had it at another speed.
+                    change(fs, CFG, { turbo_speed: 1 });
+                    prepare(fs);
+                    expect(played(fs)).toMatchObject({ turbo_speed: 1 });
+                    expect(played(start({ turbo_speed: -1 }))).toMatchObject({ turbo_speed: -1 });
+                });
+            }
+        }
+
+        it('and lay nothing anew where it was off', () => {
+            const fs = memoryFs({ [GAME]: text(RIGHT), [mark]: settingsVersion(text(RIGHT)), [CFG]: text({ ...RIGHT, turbo_speed: 1 }) });
+            prepare(fs);
+            expect(played(fs)).toMatchObject({ turbo_speed: 1 });
+        });
+    });
+
     describe('in the counting of an older TRX, which the present one took for none (TRCustoms 3573)', () => {
         const EARLIER = { sound_volume: 3, music_volume: 3, texture_filter: 1 };
         const NOW = { sound_volume: 0.3, music_volume: 0.3, master_volume: 1, ambient_volume: 0.3, cutscene_volume: 0.3, fmv_volume: 0.3, texture_filter: 'bilinear' };

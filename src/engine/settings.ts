@@ -149,6 +149,14 @@ const TRX_STARTS_WITH: Readonly<Record<string, readonly unknown[]>> = {
  */
 const OF_THE_SCREEN: readonly string[] = ['aspect_mode', 'enable_vsync'];
 
+/**
+ * What builders switch on to test their level, and may forget in its settings:
+ * the second version of TRCustoms 3835 came with the speed cheat on, and ran
+ * at double speed. The converter switches it off (its settings.ts has the same
+ * list); here it is for the levels installed before it did.
+ */
+const FOR_TESTING: readonly string[] = ['turbo_speed'];
+
 /** Settings that say one thing together: where one of them is the player's, all of them are. */
 const TOGETHER: readonly (readonly string[])[] = [
     ['fog_start', 'fog_end'],
@@ -206,15 +214,18 @@ function takenBefore(starting: Settings, version: string): Settings | null {
 export interface TakenSettings {
     version: string;
     text: string | null;
-    /** What the builder had set for their own screen, as the level tells it, for where the text was not kept. */
+    /** What the builder had set for their own screen and for testing, as the level tells it, for where the text was not kept. */
     screen?: string | null;
 }
 
-/** The starting settings without those for the builder's screen. */
-function forAnyScreen(starting: string): string {
+/** The starting settings without those for the builder's screen, and with what was on for testing as TRX has it. */
+function forPlayers(starting: string, usual: Settings): string {
     const settings = parseSettings(starting);
-    if (settings === null || !OF_THE_SCREEN.some((key) => key in settings)) return starting;
-    return JSON.stringify(Object.fromEntries(Object.entries(settings).filter(([key]) => !OF_THE_SCREEN.includes(key))), null, 2);
+    if (settings === null) return starting;
+    const tested = FOR_TESTING.filter((key) => key in settings && key in usual && !sameSetting(settings[key], usual[key]));
+    if (tested.length === 0 && !OF_THE_SCREEN.some((key) => key in settings)) return starting;
+    const kept = Object.entries(settings).filter(([key]) => !OF_THE_SCREEN.includes(key));
+    return JSON.stringify(Object.fromEntries(kept.map(([key, value]) => [key, tested.includes(key) ? usual[key] : value])), null, 2);
 }
 
 /**
@@ -247,6 +258,8 @@ export function withStartingSettings(text: string | null, starting: string, lang
         }
         const own = TRX_STARTS_WITH[key];
         if (own !== undefined) return !own.some((start) => sameSetting(start, current[key]));
+        // Left on by the builder, as the level tells: the player has it from an earlier conversion.
+        if (before === null && FOR_TESTING.includes(key) && key in builders && sameSetting(builders[key], current[key])) return false;
         // After earlier ones that are not known, it may be the player's.
         if (taken !== null && before === null) return true;
         return key in usual && !sameSetting(usual[key], current[key]);
@@ -265,7 +278,7 @@ export interface StartSettings {
     stringsDirs: readonly string[];
     /** Where the game keeps the settings it came with, if it has any. */
     startingSettingsPath?: string;
-    /** Where it keeps what its builder had set for their own screen, if that is not what TRX starts with. */
+    /** Where it keeps what its builder had set for their own screen and for testing, if that is not what TRX starts with. */
     deviceSettingsPath?: string;
     device: InputDevice;
     /** The player's languages, most wanted first, as the browser lists them. */
@@ -293,7 +306,7 @@ export function prepareStartSettings(fs: EngineFs, options: StartSettings): void
     let mark: string | null = null;
     const read = (file: string | undefined) => (file !== undefined && fs.analyzePath(file).exists ? decoder.decode(fs.readFile(file)) : null);
     const brought = read(options.startingSettingsPath);
-    const starting = brought === null ? null : forAnyScreen(brought);
+    const starting = brought === null ? null : forPlayers(brought, TRX_SETTINGS[options.engine] ?? {});
     let changed = false;
     if (brought !== null && starting !== null) {
         const version = settingsVersion(starting);

@@ -9,9 +9,12 @@ import type { CustomLevelSummary, LevelRemark } from '../../shared/api.ts';
  * Whether this is a phone or a tablet without a keyboard. No browser tells of
  * a keyboard, so it counts as there once one of its arrow keys was pressed.
  */
-export function useIsPhone(): boolean {
-    const keyboard = useInputDevice((state) => state.arrowKeys);
+export function isPhone(keyboard: boolean = useInputDevice.getState().arrowKeys): boolean {
     return !keyboard && matchMedia('(pointer: coarse)').matches;
+}
+
+export function useIsPhone(): boolean {
+    return isPhone(useInputDevice((state) => state.arrowKeys));
 }
 
 /** Why a file of a level, the newest unless another is named, cannot be had here; undefined when it can. */

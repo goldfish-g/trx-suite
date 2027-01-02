@@ -5,6 +5,7 @@
 import { create } from 'zustand';
 import type { CustomLevelGame, CustomLevelSort, CustomLevelSummary } from '../../shared/api.ts';
 import { fetchLevelPage } from './api';
+import { noteUpdates } from './update';
 
 export interface BrowseQuery {
     game: CustomLevelGame;
@@ -58,6 +59,7 @@ export async function loadMore(query: BrowseQuery): Promise<void> {
     put(key, { ...list, loading: true, error: null });
     try {
         const next = await fetchLevelPage(query.game, list.page + 1, query.sort, query.search);
+        noteUpdates(next.levels);
         const current = browseList(query);
         // A level that moved between pages while paging must not show twice.
         const seen = new Set(current.levels.map((level) => level.id));

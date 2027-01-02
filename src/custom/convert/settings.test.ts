@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { detectGameVersion, processFiles } from '../../../converter/client/src/converter/gamedata.ts';
 import { setupCustomGameflow } from '../../../converter/client/src/converter/gameflow.ts';
 import { STOCK_BLOBS } from '../../../converter/client/src/converter/history.generated.ts';
+import { LATER_DEFAULTS } from '../../../converter/client/src/converter/laterdefaults.ts';
 import { migrateToCurrentTRX } from '../../../converter/client/src/converter/migrate.ts';
 import { startingSettings } from '../../../converter/client/src/converter/settings.ts';
 import { settleSingleLevels, SINGLE_LEVELS, viewDistance } from '../../../converter/client/src/converter/singlelevels.ts';
@@ -83,14 +84,15 @@ function wholeTRX(extra: MappedFile[] = [], flow: Record<string, unknown> = {}):
 describe('the settings a game came with', () => {
     it('are kept for its players to start from, from the engine cfg/ above the game', async () => {
         const { read, notes } = await convert(wholeTRX(), 'custom-look');
-        const settings = JSON.parse(read('starting_settings.json5')!);
-        expect(settings).toEqual({
+        const settings = JSON.parse(read('starting_settings.json5')!) as Record<string, unknown>;
+        expect(Object.fromEntries(Object.entries(settings).filter(([key]) => !LATER_DEFAULTS.has(key)))).toEqual({
             texture_filter: 'point',
             vertex_snap_mode: '320x240',
             enable_affine_mapping: true,
             upscaling_factor: 3,
             menu_style: 'ps1',
             braid_status: 'on',
+            lighting_curve: 'flat',
         });
         expect(notes.join('\n')).toContain('cfg/TR3X.json5');
     });
@@ -140,6 +142,26 @@ describe('the settings a game came with', () => {
         expect(free.read('device_settings.json5')).toBeUndefined();
     });
 
+    // The second version of Advent Calendar 2025 - A (Not So) Peaceful Christmas (3835) ran at double speed.
+    it('have what the builder left on from testing switched off, and say so', async () => {
+        const own = (settings: object) => wholeTRX().map((file) => (file.path.endsWith('TR3X.json5') ? { ...file, data: json(settings) } : file));
+        const look = { fps: 30, enable_cheats: true, gamma: 1.5 };
+        const left = await convert(own({ ...look, turbo_speed: 1 }), 'custom-tested');
+        expect(JSON.parse(left.read('starting_settings.json5')!)).toMatchObject({ ...look, turbo_speed: 0 });
+        expect(JSON.parse(left.read('device_settings.json5')!)).toEqual({ turbo_speed: 1 });
+        expect(left.notes.join('\n')).toContain('left on from testing: turbo_speed.');
+        // Everybody else's package stays as it was, byte for byte, or they would all be offered a new conversion.
+        const off = await convert(own({ ...look, turbo_speed: 0 }), 'custom-off');
+        expect(off.read('starting_settings.json5')).toBe(left.read('starting_settings.json5'));
+        expect(off.read('device_settings.json5')).toBeUndefined();
+        expect(off.notes.join('\n')).not.toContain('testing');
+    });
+
+    it('leave alone what a game asks for itself, in its game flow', async () => {
+        const { read } = await convert(wholeTRX([], { enforced_config: { turbo_speed: 1 } }), 'custom-meant');
+        expect(JSON.parse(read('gameflow.json5')!).enforced_config).toMatchObject({ turbo_speed: 1 });
+    });
+
     // Ten archives have zeros after the last bracket, The Lost Domain (3831) for one.
     it('are read up to the first zero byte, as in TRX', async () => {
         const own = JSON.stringify({ water_color: '#0FCDFF', aspect_mode: '16:10', bar_scale: 0.8 }, null, 2);
@@ -154,7 +176,8 @@ describe('the settings a game came with', () => {
     });
 
     it('are left alone where a game has none', async () => {
-        const { read } = await convert(wholeTRX().filter((f) => !f.path.endsWith('TR3X.json5')), 'custom-nolook');
+        const files = wholeTRX().filter((f) => !f.path.endsWith('TR3X.json5')).map((f) => (f.path.endsWith('TRX.exe') ? { ...f, data: executable('TRX 1.12') } : f));
+        const { read } = await convert(files, 'custom-nolook');
         expect(read('starting_settings.json5')).toBeUndefined();
     });
 });
@@ -227,6 +250,69 @@ describe('settings from a TR1X, TR2X or TRX that counted or named them another w
         expect(started({ disable_shotgun: true, disable_magnums: true, disable_uzis: true })).toEqual({ disable_extra_guns: true });
         expect(started({ disable_shotgun: true, disable_magnums: false, disable_uzis: false })).toBeNull();
         expect(started({ enable_vertex_snap: true, enable_vertex_snap_at_upscale: true })).toEqual({ vertex_snap_mode: 'upscale-res' });
+    });
+});
+
+// Releases bring repairs and touches that start switched on. Their builders
+// never saw them in a game made before.
+describe('what TRX does by itself only since a game was made', () => {
+    const SINCE_1 = ['enable_spherical_fog'];
+    const SINCE_3 = ['fix_wade_sprint'];
+    const SINCE_11 = ['enable_swamp_sidestepping', 'enable_monkey_bar_shimmy_turn', 'fix_breakable_wall_clip', 'fix_sliding_sfx', 'enable_photo_mode_collision'];
+    const SINCE_12 = ['enable_monkey_bar_edge_deflect', 'fix_falling_glitch', 'fix_enemy_route_delay', 'fix_bird_start_pos', 'enable_ambient_crossfade', 'fix_projectile_brightness', 'enable_rain_splashes'];
+    const game = (program: Uint8Array, settings?: Record<string, unknown>): MappedFile[] => [
+        { path: 'TRX.exe', data: program },
+        { path: 'games/tr3/gameflow.json5', data: json({ levels: [{ path: 'antarc.tr2', sequence: [{ type: 'loop_game' }] }] }) },
+        { path: 'games/tr3/strings.json5', data: json({ levels: [{ title: 'Antarctica' }] }) },
+        { path: 'games/tr3/levels/antarc.tr2', data: TR3_LEVEL },
+        ...(settings ? [{ path: 'cfg/TR3X.json5', data: json(settings) }] : []),
+    ];
+    const starts = async (files: MappedFile[]): Promise<Record<string, unknown>> => {
+        const { read } = await convert(files, 'custom-later');
+        // The light of a game made before TRX had a choice of them is in lighting.test.ts.
+        return Object.fromEntries(Object.entries(JSON.parse(read('starting_settings.json5') ?? '{}') as Record<string, unknown>).filter(([key]) => key !== 'lighting_curve'));
+    };
+    const off = (keys: string[]) => Object.fromEntries(keys.map((key) => [key, false]));
+
+    it('starts switched off, by the release it was made for', async () => {
+        expect(await starts(game(executable('TRX 1.0.3')))).toEqual(off([...SINCE_1, ...SINCE_3, ...SINCE_11, ...SINCE_12]));
+        expect(await starts(game(executable('TRX 1.2.1')))).toEqual(off([...SINCE_3, ...SINCE_11, ...SINCE_12]));
+        expect(await starts(game(executable('TRX 1.3')))).toEqual(off([...SINCE_11, ...SINCE_12]));
+        expect(await starts(game(executable('TRX 1.10.2')))).toEqual(off([...SINCE_11, ...SINCE_12]));
+        expect(await starts(game(executable('TRX 1.11.1')))).toEqual(off(SINCE_12));
+        expect(await starts(game(executable('TRX 1.12')))).toEqual({});
+        expect(await starts(game(executable('TRX 1.13')))).toEqual({});
+    });
+
+    it('starts as the builder had it, where their settings file says', async () => {
+        const settings = await starts(game(executable('TRX 1.11.1'), { enable_rain_splashes: true, 'audio.enable_ambient_crossfade': true, fix_sliding_sfx: true }));
+        expect(settings).toMatchObject({ enable_rain_splashes: true, 'audio.enable_ambient_crossfade': true, fix_sliding_sfx: true, fix_bird_start_pos: false });
+        expect(settings.enable_ambient_crossfade).toBeUndefined();
+    });
+
+    it('goes by what the program knows, for a build between two releases', async () => {
+        const program = Uint8Array.from([...executable('TRX 1.11.1-57-g1f5f941'), ...encoder.encode('visuals.enable_rain_splashes\0gameplay.fix_bird_start_pos\0')]);
+        expect(await starts(game(program))).toEqual(off(SINCE_12.filter((key) => key !== 'enable_rain_splashes' && key !== 'fix_bird_start_pos')));
+        // One of the release before knows nothing of the one after the next.
+        const older = Uint8Array.from([...executable('TRX 1.10.2-304-g1f5f941'), ...encoder.encode('audio.fix_sliding_sfx\0')]);
+        expect(await starts(game(older))).toEqual(off([...SINCE_11.filter((key) => key !== 'fix_sliding_sfx'), ...SINCE_12]));
+    });
+
+    it('starts switched off in a game for TR1X, TR2X or Tomb1Main, as they had none of it', async () => {
+        const files: MappedFile[] = [
+            { path: 'TR1X.exe', data: executable('TR1X 4.15.1') },
+            { path: 'cfg/tr1/gameflow.json5', data: json({ levels: [{ path: 'data/a.phd', sequence: [{ type: 'loop_game' }] }] }) },
+            { path: 'data/a.phd', data: Uint8Array.from([0x20, ...new Uint8Array(63)]) },
+        ];
+        expect(await starts(files)).toEqual(off([...SINCE_1, ...SINCE_3, ...SINCE_11, ...SINCE_12]));
+    });
+
+    it('stays as TRX has it in a game for an original program', async () => {
+        const files: MappedFile[] = [
+            { path: 'tomb3.exe', data: Uint8Array.from([0x4d, 0x5a]) },
+            { path: 'data/antarc.tr2', data: TR3_LEVEL },
+        ];
+        expect(Object.keys(await starts(files)).filter((key) => LATER_DEFAULTS.has(key))).toEqual([]);
     });
 });
 

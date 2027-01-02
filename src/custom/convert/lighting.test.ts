@@ -1,10 +1,11 @@
 // Until TRX 1.11 Tomb Raider III had one lighting model, the one TRX calls
 // flat now, and many found it dark. Builders made up for it with the game's
 // brightness. The model TRX 1.11 brought lights rooms twice as bright on its
-// own, so a brightness chosen on the old one needs the old one with it.
+// own, so a game made before starts with the old one.
 import { describe, expect, it } from 'vitest';
 import { detectGameVersion, processFiles } from '../../../converter/client/src/converter/gamedata.ts';
 import { setupCustomGameflow } from '../../../converter/client/src/converter/gameflow.ts';
+import { LATER_DEFAULTS } from '../../../converter/client/src/converter/laterdefaults.ts';
 import { migrateToCurrentTRX } from '../../../converter/client/src/converter/migrate.ts';
 import { blackenSkies } from '../../../converter/client/src/converter/sky.ts';
 import type { MappedFile } from '../../../converter/client/src/converter/types.ts';
@@ -69,7 +70,9 @@ async function convert({ engine = 'TRX 1.9.3', shaders = OLD_SHADERS, enforced, 
         const file = out.find((f) => f.path === `games/${mod}/${name}`);
         return file === undefined ? undefined : JSON.parse(decoder.decode(file.data));
     };
-    return { enforced: read('gameflow.json5').enforced_config, settings: read('starting_settings.json5') };
+    // Without what TRX learned to do after the release of these games (settings.test.ts).
+    const settled = Object.entries(read('starting_settings.json5') ?? {}).filter(([key]) => !LATER_DEFAULTS.has(key));
+    return { enforced: read('gameflow.json5').enforced_config, settings: settled.length === 0 ? undefined : Object.fromEntries(settled) };
 }
 
 describe('a brightness chosen before TRX had lighting models', () => {
@@ -106,6 +109,18 @@ describe('a brightness chosen before TRX had lighting models', () => {
         const enforced = { game_brightness: 1.5 };
         expect((await convert({ engine: 'TRX 1.10.2', shaders: [], enforced })).enforced).toEqual({ ...enforced, lighting_curve: 'flat' });
         expect((await convert({ engine: 'TRX 1.11', shaders: [], enforced })).enforced).toEqual(enforced);
+    });
+});
+
+describe('a game made before TRX had lighting models, whose brightness is TRX\'s own', () => {
+    it('starts with the light its builder saw, which the player may change', async () => {
+        // Stonehenge (TRCustoms 3951), TRX 1.10.2: half as bright on its builder's PC.
+        const settings = { game_brightness: 1.0, gamma: 2.5 };
+        expect(await convert({ engine: 'TRX 1.10.2', enforced: settings, settings })).toEqual({ enforced: settings, settings: { ...settings, lighting_curve: 'flat' } });
+    });
+
+    it('does so without a settings file too', async () => {
+        expect(await convert({})).toEqual({ enforced: undefined, settings: { lighting_curve: 'flat' } });
     });
 });
 
@@ -222,16 +237,8 @@ describe('the lighting stays as it is', () => {
         }
     });
 
-    it('for a game made with TRX that changes nothing about it', async () => {
-        for (const engine of ['TRX 1.9.3', 'TRX 1.12']) {
-            expect(await convert({ engine, shaders: engine === 'TRX 1.12' ? NEW_SHADERS : OLD_SHADERS })).toEqual({ enforced: undefined, settings: undefined });
-        }
-    });
-
-    it('where the game keeps the brightness TRX starts with', async () => {
-        // Stonehenge (TRCustoms 3951), TRX 1.10.2.
-        const settings = { game_brightness: 1.0, gamma: 2.5 };
-        expect(await convert({ engine: 'TRX 1.10.2', enforced: settings, settings })).toEqual({ enforced: settings, settings });
+    it('for a game made with a TRX that had the choice and changes nothing about it', async () => {
+        expect(await convert({ engine: 'TRX 1.12', shaders: NEW_SHADERS })).toEqual({ enforced: undefined, settings: undefined });
     });
 
     it('where the game names a lighting model itself', async () => {

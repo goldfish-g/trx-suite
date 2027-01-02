@@ -86,6 +86,18 @@ describe("a level's own colors", () => {
         const [hub, side] = JSON.parse(read('gameflow.json5')!).levels;
         expect([hub.fog_color, hub.water_color, side.fog_color]).toEqual(['#0080FF', '#99FFFF', '#102030']);
     });
+
+    // TRCustoms 3976, whose builder has see-through fog switched on.
+    it('of the fog win over see-through fog in the settings, as up to TRX 1.10', async () => {
+        const flows = async (engine: string, extra: Record<string, unknown> = {}) => {
+            const levels = [{ ...FLOW.levels[0], fog_color: '#000000' }, { ...FLOW.levels[1], ...extra }];
+            const read = await convert(game(engine, { 'gameflow.json5': JSON.stringify({ ...FLOW, levels }) }), 'custom-fog');
+            return JSON.parse(read('gameflow.json5')!).levels.map((level: Record<string, unknown>) => level.fog_transparency);
+        };
+        expect(await flows('TRX 1.10')).toEqual([false, undefined]);
+        expect(await flows('TRX 1.10', { fog_color: '#102030', fog_transparency: true })).toEqual([false, true]);
+        expect(await flows('TRX 1.11')).toEqual([undefined, undefined]);
+    });
 });
 
 describe("Lara's allies in a builder's script", () => {
