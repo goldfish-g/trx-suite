@@ -23,6 +23,8 @@ players rely on.
 - A (Not So) Peaceful Christmas runs at normal speed, and it snows as the author meant it to.
 - Your library says "Update" on a level that has a newer version on TRCustoms, once you
   have come across it in Browse or opened its details.
+- Return To Italy Redux plays its author's own tune for a secret, and the photo mode of The
+  Alatyr Stone has its author's own poses.
 
 ## 1.2.2 (2026-12-30)
 
