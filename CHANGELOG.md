@@ -25,6 +25,8 @@ players rely on.
   is not available, or why they are not offered.
 - The start page thanks the Tomb Engine Team, and its Source button leads to the engine
   and the converter for these games.
+- A site behind Cloudflare opens without a connection too, and one with a login can be put
+  on the home screen.
 
 ## 1.2.3 (2027-01-01)
 

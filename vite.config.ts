@@ -5,6 +5,7 @@ import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { converterVersion } from './vite/converter-version';
 import { libraries } from './vite/libraries';
+import { ownScripts } from './vite/own-scripts';
 import { apiProxy } from './vite/proxy';
 import { serviceWorker, testApp } from './vite/pwa';
 import { tenConverter, tenConverterRoot, tenConverterVersion } from './vite/ten-converter';
@@ -35,7 +36,7 @@ const https =
         : undefined;
 
 export default defineConfig({
-    plugins: [react(), tenConverter(tenRoot), serviceWorker(`${root}vite/sw-template.js`, `${root}public`), notices.write(), ...(testBuild !== '' ? [testApp(testBuild, `${root}public`)] : [])],
+    plugins: [react(), tenConverter(tenRoot), serviceWorker(`${root}vite/sw-template.js`, `${root}public`), notices.write(), ownScripts(), ...(testBuild !== '' ? [testApp(testBuild, `${root}public`)] : [])],
     server: {
         headers: crossOriginIsolationHeaders,
         proxy: apiProxy(process.env.TRX_API_URL ?? 'http://localhost:3002'),
