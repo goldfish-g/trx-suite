@@ -127,6 +127,65 @@ describe('a game made for TRX 1.0 to 1.4', () => {
     });
 });
 
+// TRX looks for a game in cfg/<game>/ to this day where the archive has no
+// games/, and takes its lists from there before the ones in cfg/. Shadoofus's
+// Return To Italy Remake (TRCustoms 3987, TRX 1.12) has the number of its
+// secret's chime in one.
+describe('the lists a game keeps beside its game flow in cfg/<game>/', () => {
+    const game = (exe: string, files: Record<string, string>) => [
+        ...trx10Game(exe),
+        ...Object.entries(files).map(([path, text]) => ({ path: `Game/${path}`, data: encoder.encode(text) })),
+    ];
+    // TRX takes the last line that names a track.
+    const track = (list: string | undefined, name: string) => list?.split('\n').findLast((line) => line.split(',')[1]?.trim() === name)?.split(',')[0];
+
+    it('are the game\'s, before the engine\'s own in cfg/', async () => {
+        const { read } = await convert(game('TRX 1.12', { 'cfg/tr2/catalog_music.csv': '4, secret\n', 'cfg/catalog_music.csv': '6, secret\n' }), 'custom-lists');
+        expect(track(read('catalog_music.csv'), 'secret')).toBe('4');
+    });
+
+    it('count since TRX 1.3, as the releases before took those in cfg/', async () => {
+        for (const [exe, number] of [['TRX 1.2.1', '6'], ['TRX 1.3', '4']]) {
+            const { read } = await convert(game(exe!, { 'cfg/tr2/catalog_music.csv': '4, secret\n', 'cfg/catalog_music.csv': '6, secret\n' }), 'custom-lists');
+            expect(track(read('catalog_music.csv'), 'secret'), exe).toBe(number);
+        }
+    });
+
+    it('keep their number where TRX has another track there, further up its list', async () => {
+        const { read } = await convert(game('TRX 1.12', { 'cfg/tr2/catalog_music.csv': '18, reveal_1\n' }), 'custom-lists');
+        expect(track(read('catalog_music.csv'), 'reveal_1')).toBe('18');
+        expect(read('catalog_music.csv')).not.toContain('tr2_gym_hint_14');
+    });
+
+    it('leave those of the games the engine shipped with', async () => {
+        const { byPath } = await convert(game('TRX 1.12', { 'cfg/tr1-level/catalog_music.csv': '4, secret\n' }), 'custom-lists');
+        expect(byPath.has('games/custom-lists/catalog_music.csv')).toBe(false);
+    });
+});
+
+describe('the poses of the photo mode', () => {
+    const poses = (offset: number) => encoder.encode(JSON.stringify([{ offset: [0, offset, 0], rots: [] }]));
+    const laidOut = (files: MappedFile[]): MappedFile[] => [
+        { path: 'TRX.exe', data: executable('TRX 1.10') },
+        { path: 'games/demo/gameflow.json5', data: json({ engine: 2, extends: 'tr2', levels: [{ path: 'a.tr2', sequence: [{ type: 'loop_game' }] }] }) },
+        { path: 'games/demo/strings.json5', data: json({ levels: [{ title: 'A' }] }) },
+        { path: 'games/demo/levels/a.tr2', data: TR2_LEVEL },
+        ...files,
+    ];
+
+    it('come along where the builder made some (TRCustoms 3976), in either layout', async () => {
+        const old = await convert([...trx10Game('TRX 1.3.1'), { path: 'Game/cfg/poses.json5', data: poses(1) }], 'custom-poses');
+        expect(JSON.parse(old.read('poses.json5')!)[0].offset[1]).toBe(1);
+        const now = await convert(laidOut([{ path: 'cfg/poses.json5', data: poses(2) }]), 'custom-poses');
+        expect(JSON.parse(now.read('poses.json5')!)[0].offset[1]).toBe(2);
+    });
+
+    it('are those of the game\'s own directory where it has any', async () => {
+        const { read } = await convert(laidOut([{ path: 'cfg/poses.json5', data: poses(2) }, { path: 'games/demo/poses.json5', data: poses(3) }]), 'custom-poses');
+        expect(JSON.parse(read('poses.json5')!)[0].offset[1]).toBe(3);
+    });
+});
+
 describe('a TR1X game', () => {
     const legacyLevel = (file: string) => ({ file, type: 'normal', music: 0, sequence: [{ type: 'loop_game' }] });
 
