@@ -5,6 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import { detectGameVersion, processFiles } from '../../../converter/client/src/converter/gamedata.ts';
 import { setupCustomGameflow } from '../../../converter/client/src/converter/gameflow.ts';
+import { LATER_DEFAULTS } from '../../../converter/client/src/converter/laterdefaults.ts';
 import { migrateToCurrentTRX } from '../../../converter/client/src/converter/migrate.ts';
 import { blackenSkies } from '../../../converter/client/src/converter/sky.ts';
 import type { MappedFile } from '../../../converter/client/src/converter/types.ts';
@@ -69,7 +70,9 @@ async function convert({ engine = 'TRX 1.9.3', shaders = OLD_SHADERS, enforced, 
         const file = out.find((f) => f.path === `games/${mod}/${name}`);
         return file === undefined ? undefined : JSON.parse(decoder.decode(file.data));
     };
-    return { enforced: read('gameflow.json5').enforced_config, settings: read('starting_settings.json5') };
+    // Without what TRX learned to do after the release of these games (settings.test.ts).
+    const settled = Object.entries(read('starting_settings.json5') ?? {}).filter(([key]) => !LATER_DEFAULTS.has(key));
+    return { enforced: read('gameflow.json5').enforced_config, settings: settled.length === 0 ? undefined : Object.fromEntries(settled) };
 }
 
 describe('a brightness chosen before TRX had lighting models', () => {
