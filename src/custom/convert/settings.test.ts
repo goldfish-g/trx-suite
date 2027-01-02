@@ -92,6 +92,7 @@ describe('the settings a game came with', () => {
             upscaling_factor: 3,
             menu_style: 'ps1',
             braid_status: 'on',
+            lighting_curve: 'flat',
         });
         expect(notes.join('\n')).toContain('cfg/TR3X.json5');
     });
@@ -268,7 +269,8 @@ describe('what TRX does by itself only since a game was made', () => {
     ];
     const starts = async (files: MappedFile[]): Promise<Record<string, unknown>> => {
         const { read } = await convert(files, 'custom-later');
-        return JSON.parse(read('starting_settings.json5') ?? '{}');
+        // The light of a game made before TRX had a choice of them is in lighting.test.ts.
+        return Object.fromEntries(Object.entries(JSON.parse(read('starting_settings.json5') ?? '{}') as Record<string, unknown>).filter(([key]) => key !== 'lighting_curve'));
     };
     const off = (keys: string[]) => Object.fromEntries(keys.map((key) => [key, false]));
 
