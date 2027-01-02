@@ -26,7 +26,7 @@ players rely on.
 - Return To Italy Redux plays its author's own tune for a secret, and the photo mode of The
   Alatyr Stone has its author's own poses.
 - A level made with an older TRX starts without what TRX learned to do later, such as rain
-  that splashes, as its author played it. You can switch each of it on in the settings.
+  that splashes, as its author played it. You can switch them on in the settings.
 
 ## 1.2.2 (2026-12-30)
 
