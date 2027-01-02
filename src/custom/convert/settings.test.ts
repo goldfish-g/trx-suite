@@ -140,6 +140,26 @@ describe('the settings a game came with', () => {
         expect(free.read('device_settings.json5')).toBeUndefined();
     });
 
+    // The second version of Advent Calendar 2025 - A (Not So) Peaceful Christmas (3835) ran at double speed.
+    it('have what the builder left on from testing switched off, and say so', async () => {
+        const own = (settings: object) => wholeTRX().map((file) => (file.path.endsWith('TR3X.json5') ? { ...file, data: json(settings) } : file));
+        const look = { fps: 30, enable_cheats: true, gamma: 1.5 };
+        const left = await convert(own({ ...look, turbo_speed: 1 }), 'custom-tested');
+        expect(JSON.parse(left.read('starting_settings.json5')!)).toMatchObject({ ...look, turbo_speed: 0 });
+        expect(JSON.parse(left.read('device_settings.json5')!)).toEqual({ turbo_speed: 1 });
+        expect(left.notes.join('\n')).toContain('left on from testing: turbo_speed.');
+        // Everybody else's package stays as it was, byte for byte, or they would all be offered a new conversion.
+        const off = await convert(own({ ...look, turbo_speed: 0 }), 'custom-off');
+        expect(off.read('starting_settings.json5')).toBe(left.read('starting_settings.json5'));
+        expect(off.read('device_settings.json5')).toBeUndefined();
+        expect(off.notes.join('\n')).not.toContain('testing');
+    });
+
+    it('leave alone what a game asks for itself, in its game flow', async () => {
+        const { read } = await convert(wholeTRX([], { enforced_config: { turbo_speed: 1 } }), 'custom-meant');
+        expect(JSON.parse(read('gameflow.json5')!).enforced_config).toMatchObject({ turbo_speed: 1 });
+    });
+
     // Ten archives have zeros after the last bracket, The Lost Domain (3831) for one.
     it('are read up to the first zero byte, as in TRX', async () => {
         const own = JSON.stringify({ water_color: '#0FCDFF', aspect_mode: '16:10', bar_scale: 0.8 }, null, 2);
