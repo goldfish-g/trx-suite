@@ -28,6 +28,7 @@ players rely on.
   through.
 - A level made with an older TRX starts without what TRX learned to do later, such as rain
   that splashes, as its author played it. You can switch them on in the settings.
+- The Tomb Raider III level Stonehenge (Create a Classic: TR30) is as dark as its author saw it.
 - Scripts and modules that an author added to TRX itself now run here too.
 
 ## 1.2.2 (2026-12-30)
