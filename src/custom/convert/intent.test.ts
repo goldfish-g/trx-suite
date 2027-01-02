@@ -256,6 +256,20 @@ describe('a game laid out as a whole TRX', () => {
         expect((parseJSON5(readDropIn('gameflow.json5')!) as any).main_menu_picture).toBe('title_eu.webp');
     });
 
+    // The second version of TRCustoms 3835 has its heavy snow there.
+    it('runs the game script the builder changed beside the program, and leaves one they did not', async () => {
+        const at = (script: string) => wholeTRX().filter((f) => !f.path.endsWith('_game.lua')).concat({ path: 'CAC/scripts/_game.lua', data: encoder.encode(script) }, { path: 'CAC/scripts/weapons.lua', data: encoder.encode('-- its own\n') });
+        const changed = await convert(at(`${STOCK_GAME}\ntrx.events.on_game_start(function()\n    trx.weather.severity = 4\nend)\n`), 'custom-snow');
+        expect(changed.read('scripts/_game.lua')).toContain('trx.weather.severity = 4');
+        const stock = await convert(at(STOCK_GAME), 'custom-calm');
+        const without = await convert(wholeTRX().filter((f) => !f.path.endsWith('_game.lua')), 'custom-calm');
+        expect(stock.read('scripts/_game.lua')).toBe(without.read('scripts/_game.lua'));
+        for (const { paths } of [changed, stock]) expect(paths.some((p) => p.endsWith('weapons.lua'))).toBe(false);
+        // A game script of the game's own stays.
+        const own = await convert(wholeTRX([{ path: 'CAC/scripts/_game.lua', data: encoder.encode('trx.weather.severity = 2\n') }]), 'custom-own');
+        expect(own.read('scripts/_game.lua') ?? '').not.toContain('severity = 2');
+    });
+
     it('runs none of the original engine\'s rules for a TOMBPC.DAT it never read', async () => {
         const { read, paths } = await convert(wholeTRX(), 'custom-notombpc');
         expect(paths.some((p) => /tombpc\.dat$/i.test(p) && !p.includes('/levels/'))).toBe(false);

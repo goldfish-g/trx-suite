@@ -23,6 +23,7 @@ players rely on.
 - A game whose author left the speed cheat on in its settings runs at normal speed. The
   second version of Advent Calendar 2025 - A (Not So) Peaceful Christmas ran at double
   speed. What you have installed is right from the next start on.
+- It snows as heavily in that game as in its author's own program.
 
 ## 1.2.2 (2026-12-30)
 
