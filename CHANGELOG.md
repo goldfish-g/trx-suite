@@ -5,7 +5,7 @@ where `1.0.0` shows as `1.0`. A patch (1.0.1) fixes something, a minor
 version (1.1) adds something, and a major version (2.0) changes something
 players rely on.
 
-## 1.2.3 (2027-01-01)
+## 1.2.3 (2027-01-02)
 
 - Tomb Raider I, II and III keep their speed on a device that shows fewer than 60
   pictures a second. With the game's setting of 60 they ran in slow motion there.
@@ -23,13 +23,13 @@ players rely on.
 - A (Not So) Peaceful Christmas runs at normal speed, and it snows as the author meant it to.
 - Your library says "Update" on a level that has a newer version on TRCustoms, once you
   have come across it in Browse or opened its details.
-- Return To Italy - Shadoofus's Redux plays its author's own tune for a secret, and the photo
-  mode of The Alatyr Stone has its author's own poses. Its far rocks no longer let the sky
-  through.
-- A level made with an older TRX starts without what TRX learned to do later, such as rain
-  that splashes, as its author played it. You can switch them on in the settings.
+- Return To Italy - Shadoofus's Redux plays its author's own tune for a secret.
+- The photo mode of The Alatyr Stone has its author's own poses, and the sky no longer shows
+  through its far rocks.
+- A level made with an older TRX starts the way its author played it, without what TRX added
+  later, such as rain that splashes. You can switch that on in the game's settings.
 - The Tomb Raider III level Stonehenge (Create a Classic: TR30) is as dark as its author saw it.
-- Scripts and modules that an author added to TRX itself now run here too.
+- What an author built into TRX for their own level now works here too.
 
 ## 1.2.2 (2026-12-30)
 
