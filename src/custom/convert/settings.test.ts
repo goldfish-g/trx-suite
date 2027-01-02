@@ -255,6 +255,8 @@ describe('settings from a TR1X, TR2X or TRX that counted or named them another w
 // Releases bring repairs and touches that start switched on. Their builders
 // never saw them in a game made before.
 describe('what TRX does by itself only since a game was made', () => {
+    const SINCE_1 = ['enable_spherical_fog'];
+    const SINCE_3 = ['fix_wade_sprint'];
     const SINCE_11 = ['enable_swamp_sidestepping', 'enable_monkey_bar_shimmy_turn', 'fix_breakable_wall_clip', 'fix_sliding_sfx', 'enable_photo_mode_collision'];
     const SINCE_12 = ['enable_monkey_bar_edge_deflect', 'fix_falling_glitch', 'fix_enemy_route_delay', 'fix_bird_start_pos', 'enable_ambient_crossfade', 'fix_projectile_brightness', 'enable_rain_splashes'];
     const game = (program: Uint8Array, settings?: Record<string, unknown>): MappedFile[] => [
@@ -271,6 +273,9 @@ describe('what TRX does by itself only since a game was made', () => {
     const off = (keys: string[]) => Object.fromEntries(keys.map((key) => [key, false]));
 
     it('starts switched off, by the release it was made for', async () => {
+        expect(await starts(game(executable('TRX 1.0.3')))).toEqual(off([...SINCE_1, ...SINCE_3, ...SINCE_11, ...SINCE_12]));
+        expect(await starts(game(executable('TRX 1.2.1')))).toEqual(off([...SINCE_3, ...SINCE_11, ...SINCE_12]));
+        expect(await starts(game(executable('TRX 1.3')))).toEqual(off([...SINCE_11, ...SINCE_12]));
         expect(await starts(game(executable('TRX 1.10.2')))).toEqual(off([...SINCE_11, ...SINCE_12]));
         expect(await starts(game(executable('TRX 1.11.1')))).toEqual(off(SINCE_12));
         expect(await starts(game(executable('TRX 1.12')))).toEqual({});
@@ -297,7 +302,7 @@ describe('what TRX does by itself only since a game was made', () => {
             { path: 'cfg/tr1/gameflow.json5', data: json({ levels: [{ path: 'data/a.phd', sequence: [{ type: 'loop_game' }] }] }) },
             { path: 'data/a.phd', data: Uint8Array.from([0x20, ...new Uint8Array(63)]) },
         ];
-        expect(await starts(files)).toEqual(off([...SINCE_11, ...SINCE_12]));
+        expect(await starts(files)).toEqual(off([...SINCE_1, ...SINCE_3, ...SINCE_11, ...SINCE_12]));
     });
 
     it('stays as TRX has it in a game for an original program', async () => {
@@ -305,7 +310,7 @@ describe('what TRX does by itself only since a game was made', () => {
             { path: 'tomb3.exe', data: Uint8Array.from([0x4d, 0x5a]) },
             { path: 'data/antarc.tr2', data: TR3_LEVEL },
         ];
-        expect(Object.keys(await starts(files)).filter((key) => [...SINCE_11, ...SINCE_12].includes(key))).toEqual([]);
+        expect(Object.keys(await starts(files)).filter((key) => LATER_DEFAULTS.has(key))).toEqual([]);
     });
 });
 
