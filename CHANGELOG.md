@@ -18,6 +18,8 @@ players rely on.
 - The flight behind the menu runs more smoothly while a game downloads.
 - Safari no longer downloads the engine again during every game, 33 MB each time.
 - Firefox gives back the memory of a game you leave with the back button. So does Safari.
+- The menu goes on when a piece of its music does not load. In some browsers the page could
+  crash then.
 - On a Mac, a key pressed together with Cmd no longer stays pressed in the game, and
   neither does Caps Lock.
 - A (Not So) Peaceful Christmas runs at normal speed, and it snows as the author meant it to.

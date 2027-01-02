@@ -15,6 +15,12 @@
 // going to another game's level does, brings it back. So the music listens
 // to itself, and a theme that stays silent while it should be heard is
 // loaded again.
+//
+// The element is in the sound graph only while it has a file that loaded.
+// Where a file fails to load at first, WebKit from about May to October 2026
+// (bug 323855) looks at the file to guess its type and exchanges the element's
+// player meanwhile. If the graph asks the element for sound in that moment,
+// the page crashes.
 
 import { pcmWav } from './wav';
 import { audible, audioOutput, onWake } from './output';
@@ -37,6 +43,12 @@ const LISTEN_EVERY_MS = 250;
 
 interface Player {
     element: HTMLAudioElement;
+    /**
+     * The element's place in the sound graph, kept for as long as the page.
+     * Were it given up, the element would play past the graph at full volume,
+     * which no page can turn down on an iPhone.
+     */
+    source: MediaElementAudioSourceNode;
     /** What the element sends on, for the music to listen to itself. */
     analyser: AnalyserNode;
     samples: Float32Array<ArrayBuffer>;
@@ -65,9 +77,22 @@ function getPlayer(): Player | null {
     const analyser = output.context.createAnalyser();
     analyser.fftSize = 2048;
     const gain = output.context.createGain();
-    output.context.createMediaElementSource(element).connect(analyser).connect(gain).connect(output.music);
-    player = { element, analyser, samples: new Float32Array(analyser.fftSize), gain };
+    const source = output.context.createMediaElementSource(element);
+    analyser.connect(gain).connect(output.music);
+    element.addEventListener('loadedmetadata', () => source.connect(analyser));
+    player = { element, source, analyser, samples: new Float32Array(analyser.fftSize), gain };
     return player;
+}
+
+/** Gives the element another file, or none: out of the graph first, back in it once the file has loaded (see the top of this file). */
+function give({ element, source }: Player, url: string | null): void {
+    source.disconnect();
+    if (url !== null) {
+        element.src = url;
+        return;
+    }
+    element.removeAttribute('src');
+    element.load();
 }
 
 function load(theme: MenuTheme): Promise<Blob | null> {
@@ -86,8 +111,7 @@ function load(theme: MenuTheme): Promise<Blob | null> {
 function silence(): void {
     if (player !== null) {
         player.element.pause();
-        player.element.removeAttribute('src');
-        player.element.load();
+        give(player, null);
     }
     if (current !== null) URL.revokeObjectURL(current.url);
     current = null;
@@ -123,7 +147,7 @@ function start(key: string, blob: Blob, at = 0): void {
     playing.gain.gain.cancelScheduledValues(output.context.currentTime);
     playing.gain.gain.value = 1;
     const url = URL.createObjectURL(blob);
-    playing.element.src = url;
+    give(playing, url);
     if (at > 0) playing.element.currentTime = at;
     current = { key, blob, url };
     listening.quietSince = performance.now();
@@ -165,7 +189,7 @@ function resume(): void {
         // Nothing to play yet: start the element on silence, so it may start the theme by itself later.
         if (!primed) {
             primed = true;
-            playing.element.src = SILENCE;
+            give(playing, SILENCE);
             playing.element.play().then(
                 () => {
                     if (current === null) playing.element.pause();
