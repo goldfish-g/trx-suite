@@ -23,10 +23,12 @@ players rely on.
 - A (Not So) Peaceful Christmas runs at normal speed, and it snows as the author meant it to.
 - Your library says "Update" on a level that has a newer version on TRCustoms, once you
   have come across it in Browse or opened its details.
-- Return To Italy Redux plays its author's own tune for a secret, and the photo mode of The
-  Alatyr Stone has its author's own poses. Its far rocks no longer let the sky through.
+- Return To Italy - Shadoofus's Redux plays its author's own tune for a secret, and the photo
+  mode of The Alatyr Stone has its author's own poses. Its far rocks no longer let the sky
+  through.
 - A level made with an older TRX starts without what TRX learned to do later, such as rain
   that splashes, as its author played it. You can switch them on in the settings.
+- Scripts and modules that an author added to TRX itself now run here too.
 
 ## 1.2.2 (2026-12-30)
 
